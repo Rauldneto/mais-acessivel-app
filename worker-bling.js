@@ -40,7 +40,7 @@
 // Gatilho (Settings → Trigger Events → Cron): */5 * * * *  (PIX a cada 5 min; boletos a cada 30 min)
 // Modo: KV "modo" = "simulacao" (padrão: só anota o que faria) ou "real" (executa no Bling).
 
-const ORIGENS = ['https://rauldneto.github.io', 'http://localhost:8080', 'http://127.0.0.1:8080'];
+const ORIGENS = ['https://rauldneto.github.io', 'https://maisacessivelapp.pages.dev', 'http://localhost:8080', 'http://127.0.0.1:8080'];
 const API = 'https://api.bling.com.br/Api/v3';
 const TOKEN_URL = 'https://www.bling.com.br/Api/v3/oauth/token';
 const AUTH_URL = 'https://www.bling.com.br/Api/v3/oauth/authorize';

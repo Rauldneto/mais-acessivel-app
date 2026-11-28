@@ -4,7 +4,7 @@
 // Uso: GET https://saldo-anthropic.<sua-conta>.workers.dev/?de=2026-10-01   (de = primeiro dia, UTC)
 // Resposta: {ok:true, dias:{"2026-10-01":1.23,...}, total:12.34, ts:...}   (valores em US$)
 
-const ORIGENS = ['https://rauldneto.github.io'];
+const ORIGENS = ['https://rauldneto.github.io', 'https://maisacessivelapp.pages.dev'];
 
 export default {
   async fetch(req, env, ctx) {

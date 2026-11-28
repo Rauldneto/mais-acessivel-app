@@ -13,7 +13,7 @@
 // financeiro/emailLidos/{rastreio} no Firebase e o app mostra "📬 aberto". Nenhum dos dois é garantido (o leitor pode bloquear).
 import { connect } from 'cloudflare:sockets';
 
-const ORIGENS = ['https://rauldneto.github.io'];
+const ORIGENS = ['https://rauldneto.github.io', 'https://maisacessivelapp.pages.dev'];
 const FIREBASE = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), c => c.charCodeAt(0));
 

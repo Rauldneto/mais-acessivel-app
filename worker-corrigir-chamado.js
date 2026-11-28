@@ -11,7 +11,7 @@
 //   POST /corrigir  {chave, numero, relatorio} → dispara o robô (repository_dispatch "corrigir-chamado")
 // O próprio robô limita a 10 correções por dia e não repete chamado já tratado.
 
-const ORIGENS = ['https://rauldneto.github.io', 'http://localhost:8080', 'http://127.0.0.1:8080'];
+const ORIGENS = ['https://rauldneto.github.io', 'https://maisacessivelapp.pages.dev', 'http://localhost:8080', 'http://127.0.0.1:8080'];
 
 export default {
   async fetch(req, env) {
