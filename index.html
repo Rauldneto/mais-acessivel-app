@@ -13299,7 +13299,7 @@ function ppCategorias(){
         '<div style="margin-top:8px;padding-left:14px;border-left:3px solid #fde68a"><span class="pp-fl">Subcategorias (subtítulos dentro da seção)</span>'+
         (c.s||[]).map(function(s,j){var sn=k.sc[c.n+'|'+s[0]]||0;return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap">'+
           '<button type="button" class="pp-btn" data-sup="'+i+'_'+j+'" aria-label="Subir subcategoria"'+(j?'':' disabled')+'>↑</button><button type="button" class="pp-btn" data-sdn="'+i+'_'+j+'" aria-label="Descer subcategoria"'+(j<c.s.length-1?'':' disabled')+'>↓</button>'+
-          inp('data-sn="'+i+'_'+j+'"',s[0],'Nome da subcategoria',' style="flex:1;min-width:160px;width:auto"')+inp('data-sq="'+i+'_'+j+'"',s[1],'Nome contém… (vazio = o que sobrar)',' style="flex:1.4;min-width:180px;width:auto"')+inp('data-sf="'+i+'_'+j+'"',s[2]||'','📷 Fotos de instalação no fim (links)',' style="flex:1.2;min-width:170px;width:auto" title="Links de fotos separados por vírgula. Aparecem no fim desta subcategoria, no catálogo, como exemplos de instalação."')+
+          inp('data-sn="'+i+'_'+j+'"',s[0],'Nome da subcategoria',' style="flex:1;min-width:160px;width:auto"')+inp('data-sq="'+i+'_'+j+'"',s[1],'Nome contém… (vazio = o que sobrar)',' style="flex:1.4;min-width:180px;width:auto"')+inp('data-sf="'+i+'_'+j+'"',s[2]||'','📷 Fotos de instalação no fim (links)',' style="flex:1.2;min-width:170px;width:auto" title="Links de fotos separados por vírgula. Aparecem no fim da categoria, depois de todos os produtos, como exemplos de instalação."')+
           '<span class="pp-mut" style="font-size:12px;min-width:34px;text-align:right">'+sn+'</span><button type="button" class="pp-btn" data-sdel="'+i+'_'+j+'" style="color:#991b1b" aria-label="Excluir subcategoria">🗑</button></div>';}).join('')+
         ((k.sc[c.n+'|']||0)&&(c.s||[]).length?'<div class="pp-msg" style="color:#b45309">'+k.sc[c.n+'|']+' produto(s) desta categoria sem subcategoria. Crie uma subcategoria sem termos para recebê-los.</div>':'')+
         '<button type="button" class="pp-btn" data-sadd="'+i+'">＋ Subcategoria</button></div></div>';}).join('')+
@@ -14031,7 +14031,8 @@ function ppCatSnap(L,fixas){
   return {v:3,criado:new Date().toISOString(),por:(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'',fixas:!!fixas,
     secoes:Object.keys(sec).map(Number).sort(function(a,b){return a-b;}).map(function(i){var S=sec[i],subs=def[i]?def[i].s.map(function(x){return x.n;}):[];
       var ks=Object.keys(S).sort(function(a,b){var ia=subs.indexOf(a),ib=subs.indexOf(b);return (ia<0?999:ia)-(ib<0?999:ib);});
-      return {t:ppCatTitulo(nomes[i]),grupos:ks.map(function(k){var sd=def[i]?def[i].s.filter(function(x){return x.n===k;})[0]:null,g={s:k,cards:S[k]};if(sd&&sd.f&&sd.f.length)g.fotos=sd.f.slice(0,6);return g;})};})};
+      var gs=ks.map(function(k){return {s:k,cards:S[k]};}),fs=[];if(def[i])def[i].s.forEach(function(x){(x.f||[]).forEach(function(u){if(fs.indexOf(u)<0)fs.push(u);});});if(fs.length&&gs.length)gs[gs.length-1].fotos=fs.slice(0,6);
+      return {t:ppCatTitulo(nomes[i]),grupos:gs};})};
 }
 // Divide as seções em páginas A4 (mesma proporção do catálogo impresso: 4 cards por linha)
 function ppCatPaginas(snap){
@@ -14049,7 +14050,7 @@ function ppCatPaginas(snap){
       }
       if(g.fotos&&g.fotos.length&&L.length){
         var h0=(noPg?0:TIT),av=cur?CAP-used-h0:0;
-        if(!cur||av<ROW*0.9){nova();h0=TIT;av=CAP-h0;}
+        if(!cur||av<(PP_INST_EST==='f'?ROW*2.2:ROW*0.9)){nova();h0=TIT;av=CAP-h0;}
         var fh=Math.min(av,ROW*2.4);if(av-fh<SUB+ROW)fh=Math.min(av,ROW*3.2);
         cur.blocos.push({t:noPg?'':s.t,cont:!noPg&&!first,s:'',fotos:g.fotos,fh:fh,cards:[]});used+=h0+fh;first=false;noPg=true;
       }
