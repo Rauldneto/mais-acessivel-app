@@ -13398,7 +13398,7 @@ function ppMontaBase(){
       if(/PCD|PNE/.test(ppN(b.n)))p.rec.push('Modelo PCD');
     }
     if(b.m&&!(p._T==='t'&&bt[code])&&!(p._T==='a'&&ba[code]))p.marca=ppMarcaDe(b.n)||(ppMarcaDe(' '+b.m+' ')||marcaBling(b.m));
-    p.n=b.n;p.e=Number(b.e)||0;p.img=b.img||'';p.x=p.x||{};p.imgApp='';p.link='';p.man=false;p.bid=b.id;
+    p.n=b.n;p.e=Number(b.e)||0;p.img=b.img||'';p.x=p.x||{};p.imgApp='';p.img2='';p.link='';p.man=false;p.bid=b.id;
     p.semCod=semCod;p.dup=nomes[ppN(b.n)]>1;p.catNome=p._T==='t'?'Torneiras':p._T==='a'?'Assentos sanitários':p.categoria;
     PP.L[p._T].push(p);
   });
@@ -13412,7 +13412,7 @@ function ppAplicaEdicoes(){
       PP_CAT[T].F.forEach(function(f){if(f[0]!=='rec'&&e[f[0]]!==undefined)p[f[0]]=e[f[0]];});
       if(Array.isArray(e.rec))p.rec=e.rec.slice();
       p.x=e.x&&typeof e.x==='object'?Object.assign({},e.x):{};
-      p.imgApp=e.imgApp||'';p.link=e.link||'';
+      p.imgApp=e.imgApp||'';p.img2=e.img2||'';p.link=e.link||'';
       if(e.vinc){p.src='S';p.vinc=e.vinc;}
       p.man=!!e.man;p.fora=!!e.fora;p.manter=!!e.manter;
     });
@@ -13842,7 +13842,7 @@ function ppForm(p){
   h+='<div class="pp-sec"><div style="font-weight:700;font-size:13px;margin-bottom:8px">🖼️ Foto e link do produto</div><div style="display:grid;grid-template-columns:130px minmax(0,1fr);gap:10px">'+
     '<div id="ppIpv" class="pp-img" style="height:120px;border:1px dashed #ccc"></div><div>'+
     '<label><span class="pp-fl">Endereço da imagem (vazio = usar a foto do Bling)</span><input id="ppFimg" value="'+ppEsc(p.imgApp)+'" placeholder="https://.../foto-do-produto.jpg"></label><div id="ppIe" class="pp-msg"></div>'+
-    '<label style="display:block;margin-top:8px"><span class="pp-fl">Link da página do produto</span><input id="ppFlink" value="'+ppEsc(p.link)+'" placeholder="https://loja.com.br/torneira-xyz"></label><div id="ppLe" class="pp-msg pp-mut">Útil para marcas sem site: vai junto na ficha do cliente como “Mais detalhes”.</div>'+
+    '<label style="display:block;margin-top:8px"><span class="pp-fl">Link da página do produto</span><input id="ppFlink" value="'+ppEsc(p.link)+'" placeholder="https://loja.com.br/torneira-xyz"></label><label style="display:block;margin-top:8px"><span class="pp-fl">2ª foto (forma de fixação, verso, detalhe) — aparece na ficha do produto</span><input id="ppFimg2" value="'+ppEsc(p.img2||'')+'" placeholder="https://.../foto-fixacao.jpg"></label>'+'<div id="ppLe" class="pp-msg pp-mut">Útil para marcas sem site: vai junto na ficha do cliente como “Mais detalhes”.</div>'+
     '</div></div></div>';
   h+='<div class="pp-sec"><div style="font-weight:700;font-size:13px;margin-bottom:8px">🗂️ Categoria no catálogo</div><div class="pp-g2">'+
     '<label><span class="pp-fl">Categoria</span><select id="ppFcat">'+ppCatNomes().map(function(c){return '<option'+(c===p.catNome?' selected':'')+'>'+ppEsc(c)+'</option>';}).join('')+'</select></label>'+
@@ -13878,7 +13878,8 @@ function ppForm(p){
     ppSalvar('edicoes/'+T+'/'+ppKey(p.c),ed).then(function(){PP.edits[T][ppKey(p.c)]=ed;p.src='S';p.vinc=v;PP.erro='';PP.aviso=['Produto '+ppEsc(p.c)+' vinculado ao código '+ppEsc(v)+' do site '+ppEsc(p.marca)+'.'];ppEl('ppForm').innerHTML='';ppDraw();}).catch(ppErroSalvar);
   };
   q('#ppSave').onclick=function(){
-    var got={},bad='',iu=q('#ppFimg').value.trim(),lk=q('#ppFlink').value.trim();
+    var got={},bad='',iu=q('#ppFimg').value.trim(),lk=q('#ppFlink').value.trim(),i2=q('#ppFimg2').value.trim();
+    if(i2&&!ppOkUrl(i2))bad='Corrija o endereço da 2ª foto ou deixe vazio.';
     if(iu&&!ppOkUrl(iu))bad='Corrija o endereço da imagem ou deixe vazio.';
     if(!bad&&lk&&!ppOkUrl(lk))bad='Corrija o link da página ou deixe vazio.';
     C.F.forEach(function(fd){if(fd[0]==='rec')return;var s=f.querySelector('[data-fk="'+fd[0]+'"]');
@@ -13894,7 +13895,7 @@ function ppForm(p){
     var oldK=ppXKall();
     Object.keys(x).forEach(function(k){if(oldK.indexOf(k)<0){fresh['x:'+k+'|*']=1;msgs.push('Novo filtro <b>'+ppEsc(k)+'</b> criado com o valor '+ppEsc(x[k])+'.');}else if(!ppTodos().some(function(o){return o.x[k]===x[k];})){fresh['x:'+k+'|'+x[k]]=1;msgs.push('Novo valor <b>'+ppEsc(x[k])+'</b> em '+ppEsc(k)+'.');}});
     if(iu!==p.imgApp)msgs.push(iu?'Foto do produto atualizada pelo endereço informado.':'Foto voltou a ser a do Bling.');
-    var ed=Object.assign({},PP.edits[T][ppKey(p.c)]||{},got,{rec:rec,x:x,imgApp:iu,link:lk,man:true,cod:p.c,em:new Date().toISOString(),por:STATE.usuarioLogado||''});
+    var ed=Object.assign({},PP.edits[T][ppKey(p.c)]||{},got,{rec:rec,x:x,imgApp:iu,img2:i2,link:lk,man:true,cod:p.c,em:new Date().toISOString(),por:STATE.usuarioLogado||''});
     var nc=q('#ppFcat').value,ns=q('#ppFsub').value||'';delete ed.categoria;
     if(nc!==p.catAuto)ed.catMan=nc;else delete ed.catMan;if(ns&&ns!==subAuto(nc))ed.subMan=ns;else delete ed.subMan;
     if(nc!==p.catNome||ns!==(p.subNome||''))msgs.push('Categoria: <b>'+ppEsc(nc)+(ns?' › '+ppEsc(ns):'')+'</b>.');
@@ -13903,7 +13904,7 @@ function ppForm(p){
     if(JSON.stringify(novosCust)!==JSON.stringify(PP.cust[T]||{}))ps.push(ppSalvar('custom/'+T,novosCust));
     Promise.all(ps).then(function(){
       PP.edits[T][ppKey(p.c)]=ed;PP.cust[T]=novosCust;
-      Object.assign(p,got);p.rec=rec;p.x=x;p.imgApp=iu;p.link=lk;p.man=true;ppReclassifica();
+      Object.assign(p,got);p.rec=rec;p.x=x;p.imgApp=iu;p.img2=i2;p.link=lk;p.man=true;ppReclassifica();
       PP.erro='';PP.fresh=fresh;PP.aviso=msgs.length?msgs:['Características de '+ppEsc(p.c)+' salvas.'];
       ppEl('ppForm').innerHTML='';ppDraw();
     }).catch(function(e){btn.disabled=false;btn.textContent='Salvar';ppErroSalvar(e);});
@@ -14143,21 +14144,21 @@ function ppCatPgHtml(pg,base){
 // ----- Ficha do produto (catálogo e aba Produtos) -----
 // Card do catálogo a partir de um modelo (grupo de produtos iguais em medida/cor/marca)
 function ppCatCard(m,interno){
-  var specs={},ord=[],rec={},mk={},lk='',ims={};
+  var specs={},ord=[],rec={},mk={},lk='',ims={},f2=[];
   m.itens.forEach(function(p){
     ppSpecs(p._T,p).forEach(function(s){if(!s[1]||s[1]==='Padrão'||s[1]==='Comum'||/^Categoria$/.test(s[0]))return;if(!specs[s[0]]){specs[s[0]]={};ord.push(s[0]);}specs[s[0]][s[1]]=1;});
-    (p.rec||[]).forEach(function(r){rec[r]=1;});if(p.marca)mk[p.marca]=1;if(!lk&&p.link)lk=p.link;
+    (p.rec||[]).forEach(function(r){rec[r]=1;});if(p.marca)mk[p.marca]=1;if(!lk&&p.link)lk=p.link;if(p.img2&&ppOkUrl(p.img2)&&f2.indexOf(p.img2)<0&&f2.length<4)f2.push(p.img2);
   });
   var v=m.itens.slice().sort(function(a,b){return a.n.localeCompare(b.n,'pt',{numeric:true});}).slice(0,80).map(function(p){
     var u=ppImg(p),s=PP.ST[u],ok=u&&ppOkUrl(u)&&!(s==='fail'||(s&&s.fail));if(ok)ims[u]=1;
     var o={c:p.c,n:p.n};if(ok&&u!==m.img)o.img=u;if(interno){o.e=Number(p.e)||0;o.k=ppKeyOf(p);}return o;});
   return {n:ppTitAcento(m.tit),l:m.linha,img:m.img||'',c:m.cores||[],k:ppCatTitulo(m.cat),sub:m.sub||'',
     d:{s:ord.map(function(k){var vs=Object.keys(specs[k]);return [k,vs.length>12?vs.slice(0,12).join(', ')+' e outras':vs.join(', ')];}),
-      r:Object.keys(rec),m:Object.keys(mk),v:v,lk:lk||''}};
+      r:Object.keys(rec),m:Object.keys(mk),v:v,lk:lk||'',f:f2}};
 }
 function ppCatFicha(c,opc){
   opc=opc||{};ppCatCss();
-  var d=c.d||{s:[],r:[],m:[],v:[]},fotos=[c.img].concat((d.v||[]).map(function(x){return x.img;})).filter(function(u,i,a){return u&&a.indexOf(u)===i;}).slice(0,8);
+  var d=c.d||{s:[],r:[],m:[],v:[]},fotos=[c.img].concat(d.f||[]).concat((d.v||[]).map(function(x){return x.img;})).filter(function(u,i,a){return u&&a.indexOf(u)===i;}).slice(0,8);
   var CN={inox:'Inox',natural:'Natural',branco:'Branco',preto:'Preto',amarelo:'Amarelo',azul:'Azul',vermelho:'Vermelho',verde:'Verde',cinza:'Cinza',caramelo:'Caramelo',rose:'Rose gold'};
   var linhas=(d.s||[]).slice();
   if(c.c&&c.c.length){linhas=linhas.filter(function(r){return r[0]!=='Cor';});linhas.unshift([c.c.length>1?'Cores':'Cor',c.c.map(function(x){return CN[x]||x;}).join(', ')]);}
