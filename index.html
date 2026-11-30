@@ -21745,28 +21745,31 @@ function calcResumo(){
   ]:[]).join('\n');
 }
 
+function embNorm(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+function embOrdenadas(){return EMBALAGENS.slice().sort(function(a,b){return String(a.n||'').localeCompare(String(b.n||''),'pt-BR',{sensitivity:'base',numeric:true});});}
+function embBate(e,q){var n=embNorm(e.n+' '+(e.cod||'')),ws=embNorm(q).split(/\s+/).filter(Boolean);return ws.every(function(w){return n.indexOf(w)>=0;});}
 function renderProdsTable(){
   var tblWrap=document.createElement('div'); tblWrap.className='tbl-wrap'; tblWrap.id='prodsTable';
   var tbl=document.createElement('table');
   tbl.innerHTML='<thead><tr><th style="width:40%">Produto</th><th>Vol.</th><th>Dimensão (Comp x Larg x Alt)</th><th>Un/Vol</th><th></th></tr></thead>';
   var tbody=document.createElement('tbody');
+  var dl=document.createElement('datalist'); dl.id='embDatalist';
+  embOrdenadas().forEach(function(e){var o=document.createElement('option'); o.value=e.n; dl.appendChild(o);});
+  tblWrap.appendChild(dl);
   if(!STATE.prods||!STATE.prods.length){ tblWrap.appendChild(tbl); return tblWrap; }
   STATE.prods.forEach(function(p,i){
     var tr=document.createElement('tr');
     // produto select
     var tdP=document.createElement('td');
-    var selEl=document.createElement('select'); selEl.className='inp'; selEl.style.fontSize='11px';
-    var optBlank=document.createElement('option'); optBlank.value=''; optBlank.textContent='-- Selecione --';
-    selEl.appendChild(optBlank);
-    EMBALAGENS.forEach(function(e){
-      var o=document.createElement('option'); o.value=e.n; o.textContent=e.n;
-      if(e.n===p.nome) o.selected=true;
-      selEl.appendChild(o);
-    });
+    var selEl=document.createElement('input'); selEl.className='inp'; selEl.style.fontSize='11px'; selEl.style.width='100%';
+    selEl.setAttribute('list','embDatalist'); selEl.placeholder='Digite para buscar (qualquer parte do nome)...'; selEl.value=p.nome||'';
+    selEl.onfocus=function(){this.select();};
     selEl.onchange=function(){
-      STATE.prods[i].nome=this.value;
-      var val=this.value;
+      var val=this.value.trim();
       var emb=EMBALAGENS.find(function(e){return e.n===val;});
+      if(!emb&&val){var ach=EMBALAGENS.filter(function(e){return embBate(e,val);});if(ach.length===1)emb=ach[0];}
+      if(!emb&&val){this.value=STATE.prods[i].nome||'';return;}
+      STATE.prods[i].nome=emb?emb.n:'';
       if(emb){STATE.prods[i].dim=emb.d; STATE.prods[i].cabe=emb.c;}
       // Atualiza só a tabela de produtos e o resumo, sem render() completo
       var tbl=document.getElementById('prodsTable');
@@ -22753,7 +22756,7 @@ function renderEmb(){
   return wrap;
 }
 function buildEmbTable(wrap,cnt){
-  var filtered=EMBALAGENS.filter(function(e){return!STATE.embSrch||e.n.toLowerCase().includes(STATE.embSrch.toLowerCase());});
+  var filtered=embOrdenadas().filter(function(e){return!STATE.embSrch||embBate(e,STATE.embSrch);});
   if(cnt) cnt.textContent=filtered.length+' de '+EMBALAGENS.length+' itens';
   if(!wrap) wrap=document.getElementById('embTableWrap');
   if(!wrap) return;
