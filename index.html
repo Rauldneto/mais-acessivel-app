@@ -20527,7 +20527,7 @@ function cotHtmlImpressao(snap,codigo){
     ['Frete (CIF/FOB)',f.frete||'CIF'],['Pagador do frete (CNPJ)',pagador],
     ['Remetente — CNPJ',f.cnpjRem],['Remetente — Cidade/UF',(f.cidadeOrig||'')+(f.ufOrig?' - '+f.ufOrig:'')],['Remetente — CEP',f.cepOrig],['Remetente — Endereço',f.endRem],
     ['Destinatário — CNPJ',f.cnpjDest],['Destinatário — Cidade/UF',(f.cidadeDest||'')+(f.ufDest?' - '+f.ufDest:'')],['Destinatário — CEP',f.cepDest],['Destinatário — Endereço',f.endDest],
-    ['NF emitida',f.nfEmitida],['Valor da nota fiscal',fmtBRL(f.valorNF)],['Peso total',(f.pesoTotal||0)+' kg'],
+    ['NF emitida',f.nfEmitida],['Valor da nota fiscal',fmtBRL(f.valorNF)],['Peso total',fmtKg(f.pesoTotal)+' kg'],
     ['Embalagem',f.embalagem],['Horário de recebimento',f.horario],['Fecha para almoço',f.fechaAlmoco]
   ];
   Object.keys(f).forEach(function(k){if(conhecidos.indexOf(k)<0&&f[k]!==''&&f[k]!=null&&typeof f[k]!=='object')linhas.push([k,f[k]]);});
@@ -20683,7 +20683,7 @@ function cotDadosLinhas(snap){
     ['Frete (CIF/FOB)',f.frete||'CIF'],['Pagador do frete (CNPJ)',pagador],
     ['Remetente - CNPJ',f.cnpjRem],['Remetente - Cidade/UF',(f.cidadeOrig||'')+(f.ufOrig?' - '+f.ufOrig:'')],['Remetente - CEP',f.cepOrig],['Remetente - Endereço',f.endRem],
     ['Destinatário - CNPJ',f.cnpjDest],['Destinatário - Cidade/UF',(f.cidadeDest||'')+(f.ufDest?' - '+f.ufDest:'')],['Destinatário - CEP',f.cepDest],['Destinatário - Endereço',f.endDest],
-    ['NF emitida',f.nfEmitida],['Valor da nota fiscal',fmtBRL(f.valorNF)],['Peso total',(f.pesoTotal||0)+' kg'],
+    ['NF emitida',f.nfEmitida],['Valor da nota fiscal',fmtBRL(f.valorNF)],['Peso total',fmtKg(f.pesoTotal)+' kg'],
     ['Embalagem',f.embalagem],['Horário de recebimento',f.horario],['Fecha para almoço',f.fechaAlmoco]
   ];
   Object.keys(f).forEach(function(k){if(conhecidos.indexOf(k)<0&&f[k]!==''&&f[k]!=null&&typeof f[k]!=='object')linhas.push([k,f[k]]);});
@@ -21043,6 +21043,8 @@ function fcNumBr(s){
   else s=s.replace(',','.');
   var n=parseFloat(s);return isFinite(n)?n:0;
 }
+function pesoNum(v){var t=String(v==null?'':v).replace(/[^\d.,]/g,'');if(t.indexOf(',')>=0)t=t.replace(/\./g,'').replace(',','.');else if((t.match(/\./g)||[]).length>1){var i=t.lastIndexOf('.');t=t.slice(0,i).replace(/\./g,'')+t.slice(i);}var n=parseFloat(t);return isFinite(n)?Math.round(n*1000)/1000:0;}
+function fmtKg(v){return pesoNum(v).toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:3});}
 function fcFmtNum(n){n=Math.round(n*10)/10;return String(n).replace('.',',');}
 var FC_TIPOS=[[/^(caixa|caixas|cx|cxs)$/,'CX'],[/^(pallet|pallets|palete|paletes|palet|palets)$/,'PALLET'],[/^(pacote|pacotes|pct|pcts)$/,'PACOTE'],[/^(fardo|fardos)$/,'FARDO'],[/^(rolo|rolos)$/,'ROLO'],[/^(amarrado|amarrados)$/,'AMARRADO'],[/^(saco|sacos)$/,'SACO'],[/^(engradado|engradados)$/,'ENGRADADO'],[/^(bobina|bobinas)$/,'BOBINA'],[/^(barra|barras)$/,'BARRA'],[/^(tubo|tubos)$/,'TUBO']];
 function fcTipoVol(w){
@@ -21732,7 +21734,7 @@ function calcResumo(){
     '* Tipo de material: '+tipoMat,
     '* Valor da nota fiscal: '+fmtBRL(f.valorNF),
     '* Quantidade de volumes: '+calcTotalVol(),
-    '* Peso total: '+(f.pesoTotal||0)+' kg',
+    '* Peso total: '+fmtKg(f.pesoTotal)+' kg',
     '* Cubagem: '+calcCubagem()
   ].concat(fcAtivo()?[
     '* Fornecedor (coleta): '+(f.fornNome||'—'),
@@ -22521,7 +22523,7 @@ function renderSalvas(){
 
       // Stats
       var stats=document.createElement('div'); stats.style.cssText='display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px';
-      [['Valor NF',fmtBRL(c.valorNF)],['Volumes',(c.volumes||0)+' vol'],['Peso',(c.peso||0)+' kg'],['NF Emitida',c.nfEmitida||'—']].forEach(function(kv){
+      [['Valor NF',fmtBRL(c.valorNF)],['Volumes',(c.volumes||0)+' vol'],['Peso',fmtKg(c.peso)+' kg'],['NF Emitida',c.nfEmitida||'—']].forEach(function(kv){
         var d=document.createElement('div'); d.style.cssText='background:#f3f3f1;border-radius:5px;padding:5px 9px';
         d.innerHTML='<span class="lbl" style="margin:0">'+kv[0]+'</span><div style="font-size:12px;font-family:monospace;font-weight:600;margin-top:2px">'+kv[1]+'</div>';
         stats.appendChild(d);
@@ -22833,7 +22835,7 @@ function preencherDoBling(bd) {
   // Peso: preenche automaticamente a partir do Bling, mas o campo continua
   // 100% editável (ver mkFieldG('Peso Total (kg)',...) — parâmetro 'ro' é false)
   // para o usuário poder ajustar o valor manualmente se precisar.
-  if(bd.kg) STATE.form.pesoTotal=String(bd.kg).replace(',','.');
+  if(bd.kg){var _pk=pesoNum(bd.kg);if(_pk>0)STATE.form.pesoTotal=String(_pk);}
   // Frete: freteModalidade 0=CIF, 1=FOB
   if(bd.ft) STATE.form.frete=bd.ft;
   if(bd.freteModalidade!==undefined){
