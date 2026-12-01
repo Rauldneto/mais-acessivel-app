@@ -15510,7 +15510,8 @@ var GA_PLANO=[
     {id:'match',t:'Trocar as 13 palavras amplas por frase e exata e desligar o AI Max',d:'Depende de confirmar se a loja revende Docol e Icasa.'},
     {id:'regiao',t:'Ajustar regiões e horário ao atendimento real',d:'48% do gasto da Pesquisa foi fora de Goiás. Cruzar com as vendas antes de cortar.'},
     {id:'tendfer',t:'Remover as 2 conversões de compra do GA4 do tendfer.com.br',d:'Estão marcadas como principais e apontam para outro site.'},
-    {id:'cartao',t:'Cadastrar forma de pagamento alternativa',d:'Se o cartão atual falhar, as campanhas param.'}]},
+    {id:'cartao',t:'Cadastrar forma de pagamento alternativa',d:'Se o cartão atual falhar, as campanhas param.'},
+    {id:'display',t:'Tirar a Rede de Display da campanha de Pesquisa',d:'Em novembro, R$ 1.052 da Pesquisa foram gastos em sites parceiros (glance.com, linktr.ee e outros), não na busca do Google.'}]},
   {f:'Fase 2 · Medir lead e venda de verdade',itens:[
     {id:'codigo',t:'Botão do WhatsApp do site levar um código do clique na mensagem',d:'Ex.: "Olá! Vim pelo site, cód. A7K2".'},
     {id:'evo',t:'Evolution API registrar o lead com campanha e palavra-chave',d:''},
@@ -15553,7 +15554,7 @@ function gaCss(){
   '.ga-alert{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;margin-bottom:12px}'+
   '.ga-item{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid #f0efee}.ga-item:last-child{border-bottom:0}.ga-item input{margin-top:2px;width:17px;height:17px;flex-shrink:0;cursor:pointer}.ga-item.feito .ga-t{text-decoration:line-through;color:#78716c}.ga-t{font-weight:600}'+
   '.ga-bar{height:8px;background:#f0efee;border-radius:99px;overflow:hidden;margin-top:6px}.ga-bar i{display:block;height:100%;background:#34c759}'+
-  '.ga-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.ga-a{color:#007aff;font-weight:700;text-decoration:none}'+
+  '.ga-btn{border:0;background:#007aff;color:#fff;border-radius:8px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}.ga-btn.sec{background:#f5f5f4;color:#1c1917;border:1px solid #e7e5e4}.ga-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.ga-a{color:#007aff;font-weight:700;text-decoration:none}'+
   '@media(max-width:640px){.ga-wrap{padding:0 12px 30px}.ga-hide-m{display:none}}';
   document.head.appendChild(st);
 }
@@ -15572,10 +15573,10 @@ function gaCarregar(){
 function gaStatus(it){var c=GA.check&&GA.check[it.id];if(c&&typeof c.ok==='boolean')return c;return {ok:!!it.ok,u:it.ok?'Claude (auditoria)':'',em:it.em||''};}
 function gaDraw(){
   var root=document.getElementById('gaRoot');if(!root)return;
-  var subs=[['geral','📊 Visão geral'],['plano','✅ Plano de ação'],['organico','🌱 Orgânico']];
+  var subs=[['geral','📊 Visão geral'],['regioes','📍 Regiões'],['plano','✅ Plano de ação'],['organico','🌱 Tráfego orgânico']];
   var h='<div class="ga-sub">'+subs.map(function(s){return '<button type="button" data-a="sub" data-v="'+s[0]+'" class="'+(GA.sub===s[0]?'on':'')+'">'+s[1]+'</button>';}).join('')+'</div>';
   if(GA.erro)h+='<div class="ga-alert">⚠️ '+gaEsc(GA.erro)+'</div>';
-  if(GA.sub==='plano')h+=gaPlano();else if(GA.sub==='organico')h+=gaOrganico();else h+=gaGeral();
+  if(GA.sub==='plano')h+=gaPlano();else if(GA.sub==='organico')h+=gaOrganico();else if(GA.sub==='regioes')h+=gaRegioes();else h+=gaGeral();
   root.innerHTML=h;
 }
 function gaGeral(){
@@ -15613,17 +15614,109 @@ function gaPlano(){
   });
   return h+'<div class="ga-muted">Marcar ou desmarcar fica salvo para toda a equipe.</div>';
 }
-function gaOrganico(){
-  var cor={'Alta':'ga-ok','Média':'ga-warn','Baixa':'ga-off'};
-  var h='<div class="ga-card"><h3>O que é tráfego orgânico</h3><p style="margin:6px 0 0">É o cliente que chega pelo Google <b>sem você pagar o clique</b>: aparece no Maps, nos resultados normais da busca (abaixo dos anúncios) ou vem das redes sociais. O trabalho para aparecer ali se chama <b>SEO</b>. Demora meses para dar resultado, mas cada cliente que vem por ali custa zero em anúncio, e as buscas que você ganha no orgânico podem sair do Google Ads.</p>'+
-    '<p class="ga-muted" style="margin:8px 0 0">O Google diz que a posição local depende de três coisas: relevância (ficha completa), distância de quem busca e destaque (avaliações e sites que citam a empresa). Não dá para pagar por posição local.</p></div>';
-  h+='<div class="ga-grid">'+GA_ORG.map(function(o){return '<div class="ga-card" style="margin:0"><h3>'+gaEsc(o.t)+' <span class="ga-pill '+cor[o.p]+'">Prioridade '+o.p+'</span></h3><div>'+gaEsc(o.d)+'</div></div>';}).join('')+'</div>';
+// Regiões (Pesquisa, 1 a 30/11/2026, relatório "Locais correspondentes"). Substituído pelo script diário na Fase 4.
+var GA_REG={
+  periodo:'1 a 30/11/2026',
+  estados:[
+    {n:'Goiás',uf:'GO',cl:293,cu:993.24,cv:52},{n:'Minas Gerais',uf:'MG',cl:288,cu:551.42,cv:34},{n:'Pará',uf:'PA',cl:116,cu:225.30,cv:10},
+    {n:'Ceará',uf:'CE',cl:107,cu:202.89,cv:6},{n:'Bahia',uf:'BA',cl:96,cu:187.87,cv:11},{n:'Distrito Federal',uf:'DF',cl:71,cu:191.46,cv:8},
+    {n:'Mato Grosso',uf:'MT',cl:57,cu:103.28,cv:5},{n:'Paraná',uf:'PR',cl:41,cu:92.59,cv:5},{n:'Amazonas',uf:'AM',cl:38,cu:70.86,cv:5},
+    {n:'Mato Grosso do Sul',uf:'MS',cl:32,cu:75.20,cv:2},{n:'Tocantins',uf:'TO',cl:15,cu:26.54,cv:1}],
+  cidades:[
+    {n:'Fortaleza',uf:'CE',cl:107,cu:202.89,cv:6},{n:'Brasília',uf:'DF',cl:68,cu:186.25,cv:8},{n:'Belo Horizonte',uf:'MG',cl:59,cu:112.92,cv:9},
+    {n:'Curitiba',uf:'PR',cl:41,cu:92.59,cv:5},{n:'Manaus',uf:'AM',cl:38,cu:70.86,cv:5},{n:'Salvador',uf:'BA',cl:24,cu:41.58,cv:3},
+    {n:'Campo Grande',uf:'MS',cl:16,cu:43.50,cv:1},{n:'Juiz de Fora',uf:'MG',cl:14,cu:26.43,cv:0},{n:'Goiânia',uf:'GO',cl:13,cu:49.05,cv:2},
+    {n:'Contagem',uf:'MG',cl:9,cu:29.29,cv:1},{n:'Santa Luzia',uf:'MG',cl:9,cu:14.96,cv:2},{n:'Rio Verde',uf:'GO',cl:8,cu:27.83,cv:3},
+    {n:'Palmas',uf:'TO',cl:8,cu:14.00,cv:1},{n:'Ananindeua',uf:'PA',cl:8,cu:21.89,cv:0},{n:'Parauapebas',uf:'PA',cl:7,cu:13.01,cv:3}]
+};
+function gaRegioes(){
+  var R=GA_REG,ord=GA.regOrd||'cv',lista=(GA.regNivel==='cid'?R.cidades:R.estados).slice();
+  lista.forEach(function(x){x.cpa=x.cv?x.cu/x.cv:null;});
+  var totCv=R.estados.reduce(function(a,x){return a+x.cv;},0),totCu=R.estados.reduce(function(a,x){return a+x.cu;},0);
+  lista.sort(function(a,b){if(ord==='cpa'){return (a.cpa==null?1e9:a.cpa)-(b.cpa==null?1e9:b.cpa);}return b[ord]-a[ord];});
+  var max=Math.max.apply(null,lista.map(function(x){return x[ord==='cpa'?'cv':ord]||0;}))||1;
+  var btn=function(a,v,l,on){return '<button type="button" data-a="'+a+'" data-v="'+v+'" class="'+(on?'on':'')+'">'+l+'</button>';};
+  var h='<div class="ga-card"><h3>De onde vêm os leads do Google Ads</h3><div class="ga-muted">Campanha de Pesquisa, '+gaEsc(R.periodo)+'. "Leads" aqui são as conversões do Google (clique no WhatsApp do site) até a Fase 2 medir mensagens de verdade.</div>'+
+    '<div class="ga-kpis"><div class="ga-kpi"><span class="ga-muted">Goiás · leads</span><b>'+R.estados[0].cv+' ('+Math.round(R.estados[0].cv/totCv*100)+'%)</b></div>'+
+    '<div class="ga-kpi"><span class="ga-muted">Fora de Goiás · leads</span><b>'+(totCv-R.estados[0].cv)+' ('+Math.round((totCv-R.estados[0].cv)/totCv*100)+'%)</b></div>'+
+    '<div class="ga-kpi"><span class="ga-muted">Fora de Goiás · gasto</span><b>'+gaBRL(totCu-R.estados[0].cu)+'</b></div>'+
+    '<div class="ga-kpi"><span class="ga-muted">Estados alcançados</span><b>'+R.estados.length+'</b></div></div>'+
+    '<div class="ga-sub" style="margin:4px 0 0">'+btn('regNivel','uf','Por estado',GA.regNivel!=='cid')+btn('regNivel','cid','Por cidade',GA.regNivel==='cid')+
+    '<span style="width:12px"></span>'+btn('regOrd','cv','Mais leads',ord==='cv')+btn('regOrd','cu','Mais gasto',ord==='cu')+btn('regOrd','cpa','Lead mais barato',ord==='cpa')+'</div>'+
+    '<table class="ga-tab"><thead><tr><th>'+(GA.regNivel==='cid'?'Cidade':'Estado')+'</th><th class="ga-hide-m" style="width:30%"></th><th class="n">Leads</th><th class="n">Cliques</th><th class="n">Gasto</th><th class="n">Custo/lead</th></tr></thead><tbody>'+
+    lista.map(function(x){var v=x[ord==='cpa'?'cv':ord]||0;return '<tr><td><b>'+gaEsc(x.n)+'</b> <span class="ga-muted">'+x.uf+'</span></td><td class="ga-hide-m"><div class="ga-bar" style="margin:4px 0 0"><i style="width:'+Math.round(v/max*100)+'%;background:#007aff"></i></div></td><td class="n">'+x.cv+'</td><td class="n">'+x.cl+'</td><td class="n">'+gaBRL(x.cu)+'</td><td class="n">'+(x.cpa==null?'<span class="ga-pill ga-warn">sem lead</span>':gaBRL(x.cpa))+'</td></tr>';}).join('')+
+    '</tbody></table>'+(GA.regNivel==='cid'?'<div class="ga-muted" style="margin-top:8px">Só cerca de metade dos cliques vem com cidade identificada (quando o anúncio mira o estado inteiro, o Google não detalha a cidade). Por isso Goiânia aparece pequena aqui, mas Goiás lidera por estado.</div>':'')+'</div>';
+  h+='<div class="ga-card"><h3>Leitura rápida</h3><ul style="margin:6px 0 0;padding-left:18px;line-height:1.6">'+
+    '<li>Goiás traz mais leads e o custo por lead fica perto da média (R$ 19,10).</li>'+
+    '<li>Minas Gerais é o segundo estado e sai mais barato que Goiás (R$ 16,22 por lead).</li>'+
+    '<li>Os leads mais caros vêm de Mato Grosso do Sul (R$ 37,60) e Ceará (R$ 33,82, quase tudo Fortaleza). Tocantins e Pará também passam de R$ 22.</li>'+
+    '<li>Antes de cortar uma região, vale cruzar com os fretes e vendas do Bling: estado com lead caro pode ter ticket alto.</li></ul></div>';
   return h;
+}
+
+// ---------------- Tráfego orgânico (conteúdo diário) ----------------
+// organico/posts.json no próprio repositório: uma tarefa agendada gera o conteúdo do dia toda manhã.
+// O status "publicado" fica no Firebase: leadsOnline/organico/feito/{data}_{canal}
+var GO={dados:null,feito:null,carr:false,erro:'',dia:null,guia:false};
+function goCarregar(){
+  if(GO.carr)return;GO.carr=true;
+  var p1=fetch('organico/posts.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('arquivo '+r.status);return r.json();});
+  var p2=fetch(FIREBASE_DB+'/leadsOnline/organico/feito.json').then(function(r){return r.ok?r.json():{};}).catch(function(){return {};});
+  Promise.all([p1,p2]).then(function(v){GO.dados=v[0]||{dias:[]};GO.feito=v[1]||{};GO.erro='';})
+    .catch(function(e){GO.dados=GO.dados||{dias:[]};GO.feito=GO.feito||{};GO.erro='Não consegui ler o conteúdo do dia ('+e.message+').';})
+    .then(function(){GO.carr=false;if(STATE.modulo==='mod29'&&GA.sub==='organico')gaDraw();});
+}
+function goHoje(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function goFmt(iso){var p=String(iso||'').split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:iso;}
+function gaOrganico(){
+  if(!GO.dados){goCarregar();return '<div class="ga-card ga-muted" style="text-align:center">Carregando o conteúdo de hoje…</div>';}
+  var dias=(GO.dados.dias||[]).slice().sort(function(a,b){return a.data<b.data?1:-1;});
+  var sel=GO.dia||(dias[0]&&dias[0].data);var d=dias.filter(function(x){return x.data===sel;})[0];
+  var h='';
+  if(GO.erro)h+='<div class="ga-alert">⚠️ '+gaEsc(GO.erro)+'</div>';
+  h+='<div class="ga-card"><h3>🌱 Tráfego orgânico · conteúdo do dia</h3><div class="ga-muted">Todo dia de manhã sai aqui um conteúdo pronto. Copie, publique no canal indicado e marque como publicado. Publicar com frequência é o que faz a empresa subir no Google sem pagar clique.</div>';
+  if(dias.length>1)h+='<div class="ga-sub" style="margin:10px 0 0">'+dias.slice(0,7).map(function(x){var n=(x.itens||[]).length,f=(x.itens||[]).filter(function(it){return GO.feito[x.data+'_'+it.canal]&&GO.feito[x.data+'_'+it.canal].ok;}).length;return '<button type="button" data-a="goDia" data-v="'+x.data+'" class="'+(x.data===sel?'on':'')+'">'+(x.data===goHoje()?'Hoje':goFmt(x.data).slice(0,5))+' '+(f===n&&n?'✅':f+'/'+n)+'</button>';}).join('')+'</div>';
+  h+='</div>';
+  if(!d){h+='<div class="ga-card ga-muted">Ainda não há conteúdo gerado.</div>';}
+  else{
+    if(d.tema)h+='<div class="ga-muted" style="margin:0 0 8px 2px">Tema de '+goFmt(d.data)+': <b>'+gaEsc(d.tema)+'</b></div>';
+    (d.itens||[]).forEach(function(it,i){
+      var k=d.data+'_'+it.canal,f=GO.feito[k];
+      h+='<div class="ga-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h3>'+gaEsc(it.titulo||it.canal)+'</h3><div class="ga-muted">'+gaEsc(it.onde||'')+'</div></div>'+
+        (f&&f.ok?'<span class="ga-pill ga-ok">Publicado · '+gaEsc(f.u||'')+'</span>':'<span class="ga-pill ga-warn">Pendente</span>')+'</div>'+
+        '<div id="goTx'+i+'" style="white-space:pre-wrap;background:#fafaf9;border:1px solid #f0efee;border-radius:8px;padding:10px 12px;margin:10px 0;line-height:1.5">'+gaEsc(it.texto||'')+'</div>'+
+        (it.foto?'<div class="ga-muted" style="margin-bottom:10px">📷 Foto sugerida: '+gaEsc(it.foto)+'</div>':'')+
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ga-btn" data-a="goCopiar" data-v="'+i+'">📋 Copiar texto</button>'+
+        (it.link?'<a class="ga-btn sec" href="'+gaEsc(it.link)+'" target="_blank" rel="noopener">Abrir '+gaEsc(it.canal)+' ↗</a>':'')+
+        '<button type="button" class="ga-btn sec" data-a="goFeito" data-v="'+gaEsc(it.canal)+'" data-d="'+d.data+'">'+(f&&f.ok?'Desmarcar':'✔ Marcar como publicado')+'</button></div></div>';
+    });
+  }
+  var cor={'Alta':'ga-ok','Média':'ga-warn','Baixa':'ga-off'};
+  h+='<div class="ga-card"><button type="button" data-a="goGuia" style="border:0;background:none;padding:0;font:inherit;font-weight:700;cursor:pointer;color:#007aff">'+(GO.guia?'▲':'▼')+' O que é tráfego orgânico e por onde começar</button>';
+  if(GO.guia){
+    h+='<p style="margin:10px 0 0">É o cliente que chega pelo Google <b>sem você pagar o clique</b>: Maps, resultados normais da busca (abaixo dos anúncios) ou redes sociais. O trabalho para aparecer ali se chama <b>SEO</b>. Demora meses, mas cada cliente que vem por ali custa zero em anúncio.</p>'+
+      '<p class="ga-muted" style="margin:8px 0 10px">O Google diz que a posição local depende de relevância (ficha completa), distância de quem busca e destaque (avaliações e sites que citam a empresa). Não dá para pagar por posição local.</p>'+
+      '<div class="ga-grid">'+GA_ORG.map(function(o){return '<div class="ga-card" style="margin:0"><h3>'+gaEsc(o.t)+' <span class="ga-pill '+cor[o.p]+'">Prioridade '+o.p+'</span></h3><div>'+gaEsc(o.d)+'</div></div>';}).join('')+'</div>';
+  }
+  return h+'</div>';
 }
 function gaClick(ev){
   var b=ev.target.closest('[data-a]');if(!b)return;
-  if(b.getAttribute('data-a')==='sub'){GA.sub=b.getAttribute('data-v');gaDraw();window.scrollTo(0,0);}
+  var a=b.getAttribute('data-a'),v=b.getAttribute('data-v');
+  if(a==='sub'){GA.sub=v;if(v==='organico')goCarregar();gaDraw();window.scrollTo(0,0);}
+  else if(a==='regNivel'){GA.regNivel=v;gaDraw();}
+  else if(a==='regOrd'){GA.regOrd=v;gaDraw();}
+  else if(a==='goDia'){GO.dia=v;gaDraw();}
+  else if(a==='goGuia'){GO.guia=!GO.guia;gaDraw();}
+  else if(a==='goCopiar'){var el=document.getElementById('goTx'+v);if(!el)return;var t=el.innerText;
+    var ok=function(){b.textContent='✅ Copiado';setTimeout(function(){b.textContent='📋 Copiar texto';},1800);};
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok).catch(function(){prompt('Copie o texto:',t);});else prompt('Copie o texto:',t);}
+  else if(a==='goFeito'){var k=b.getAttribute('data-d')+'_'+v,atual=GO.feito[k],novo=atual&&atual.ok?{ok:false,u:rvMeGa(),ts:Date.now()}:{ok:true,u:rvMeGa(),ts:Date.now()};
+    GO.feito[k]=novo;gaDraw();
+    fetch(FIREBASE_DB+'/leadsOnline/organico/feito/'+k+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(novo)})
+      .then(function(r){if(!r.ok)throw new Error('Firebase '+r.status);GO.erro='';}).catch(function(e){GO.feito[k]=atual;GO.erro='Não consegui salvar ('+e.message+').';gaDraw();});}
 }
+function rvMeGa(){return typeof rvMe==='function'?rvMe():(STATE.usuarioLogado||'');}
 function gaChange(ev){
   var i=ev.target;if(!i.matches||!i.matches('input[type=checkbox][data-id]'))return;
   var id=i.getAttribute('data-id'),v={ok:i.checked,u:(typeof rvMe==='function'?rvMe():(STATE.usuarioLogado||'')),em:new Date().toLocaleDateString('pt-BR'),ts:Date.now()};
