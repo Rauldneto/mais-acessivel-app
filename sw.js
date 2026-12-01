@@ -50,7 +50,7 @@ self.addEventListener('push', function(e) {
       var m = novosChat[k]; vistos.push(m.id); mostrou++;
       await self.registration.showNotification((m.av ? '🔔 Aviso de ' : '💬 ') + (m.nome || m.de || 'Mais Acessível'), {
         body: m.txt || 'Nova mensagem no Chat.', tag: 'cht-' + (m.conv || m.id), renotify: true, requireInteraction: !!m.av,
-        icon: 'logo.jpg', data: { url: new URL('./#chat', self.registration.scope).href, tipo: 'abrirChat' } });
+        icon: 'logo.jpg', data: m.conv === 'site' ? { url: new URL('./#site', self.registration.scope).href } : { url: new URL('./#chat', self.registration.scope).href, tipo: 'abrirChat' } });
     }
     // Pagamentos confirmados
     var novosPag = avisos.filter(function(a) { return vistos.indexOf(a.id) < 0; }).slice(0, 3);

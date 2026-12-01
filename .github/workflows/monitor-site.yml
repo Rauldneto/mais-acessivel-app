@@ -1,0 +1,43 @@
+name: Monitor do site
+
+# Confere o site maisacessivel.com.br e grava em Firebase leadsOnline/site (aba Lead › Site do app).
+#  - a cada 10 minutos: está no ar? Se cair, avisa no celular (push do app) e por e-mail do GitHub; avisa de novo quando voltar.
+#  - todo dia 06:23 (Brasília): qualidade (PageSpeed, SEO, imagens pesadas, links quebrados, certificado).
+# Rodar à mão: aba Actions › Monitor do site › Run workflow.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'status ou qualidade'
+        required: true
+        default: 'status'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor-site-${{ github.event.schedule == '23 9 * * *' && 'q' || inputs.modo || 's' }}
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Conferir
+        env:
+          PSI_KEY: ${{ secrets.PSI_KEY }}
+        run: |
+          MODO="${{ inputs.modo }}"
+          if [ "${{ github.event.schedule }}" = "23 9 * * *" ]; then MODO=qualidade; fi
+          node site/monitor.mjs "${MODO:-status}"
