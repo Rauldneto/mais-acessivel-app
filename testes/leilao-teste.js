@@ -89,6 +89,9 @@ function lvCapitalizar(s){return String(s||'').toLowerCase().replace(/(^|[\s\/(-
 // Tira CPF/CNPJ e nomes de partes do texto antes de guardar (não precisamos deles)
 function lvLimparTexto(t){
   return String(t||'').replace(/\s+/g,' ')
+    .replace(/Detalhes N[ãa]o Informados/gi,' ')
+    .replace(/[A-ZÀ-Ý][A-Za-zÀ-ÿ]+(?:\s[A-ZÀ-Ýa-zà-ÿ]+){0,2}\s*:\s*N[ãa]o informad[oa]s?/g,' ')
+    .replace(/\s{2,}/g,' ')
     .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g,'')
     .replace(/\b\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2}\b/g,'')
     .replace(/(Executad[oa]s?|Exequente|Requerid[oa]|Devedor(?:es)?|Propriet[aá]ri[oa]|Fiel Deposit[aá]rio)\s*:\s*.{0,90}?(?=\s(?:CPF|CNPJ|[A-ZÀ-Ý][a-zà-ÿ]+(?:\s[A-ZÀ-Ý]?[a-zà-ÿ]+)?\s?:)|$)/g,'$1: — ')
@@ -104,7 +107,7 @@ var LV_TIPO_REGRAS=[
   ['Apartamento',/\b(apartamentos?|apto|flat|cobertura|kitnet|kitinete|studio|loft)\b/],
   ['Sobrado',/\bsobrados?\b/],
   ['Casa',/\b(casas?|residencia|geminad[ao]s?|edicula)\b/],
-  ['Sala/Loja',/\b(salas?|lojas?|escritorio|consultorio|ponto comercial|box comercial)\b/],
+  ['Sala/Loja',/\b(salas?|lojas?|escritorio|consultorio|ponto comercial)\b|\bbox/],
   ['Galpão/Prédio',/\b(galpao|galpoes|predio|edificio comercial|pavilhao|industrial|armazem|barracao|hotel|posto de combustivel)\b/],
   ['Lote/Terreno',/\b(terrenos?|lotes?|area urbana|area de terras|imovel com area|area de \d)/]
 ];
@@ -129,14 +132,34 @@ function lvQtd(t,re){
 }
 // Lê "1.000,00 m²", "92M2", "300 metros quadrados" e devolve o número
 function lvM2(s){var n=lvNum(s);return n!=null&&n>0&&n<1e9?n:null;}
+// Lê fichas no formato "Rótulo: valor" (ex.: Leilões Brasil: "Quartos: 2 Suítes: 1 Situação Ocupação: Ocupado")
+function lvRotulo(txt,rot){
+  var m=String(txt||'').match(new RegExp('(?:^|[\\s.;])(?:'+rot+')\\s*:\\s*([^:]{1,160}?)(?=\\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ]+(?:\\s+[A-Za-zÀ-ÿ]+){0,2}\\s*:|$)'));
+  if(!m)return null;var v=m[1].trim();
+  return !v||/^n[ãa]o informad/i.test(v)?null:v;
+}
 function lvExtrair(it){
+  if(it.desc)it.desc=lvLimparTexto(it.desc);
+  var fic={};
+  if(it.desc){
+    var rv=function(r){return lvRotulo(it.desc,r);};
+    var n1=function(v){var n=v&&parseInt(v,10);return n>0&&n<50?n:null;};
+    fic.quartos=n1(rv('Quartos|Dormit[óo]rios'));fic.suites=n1(rv('Su[íi]tes'));fic.vagas=n1(rv('Vagas Garagem|Vagas'));
+    var pi=rv('Piscinas?');if(pi)fic.piscina=/^(sim|\d)/i.test(pi)&&!/^0/.test(pi)?true:null;
+    var oc=rv('Situa[çc][ãa]o Ocupa[çc][ãa]o|Ocupa[çc][ãa]o');if(oc)fic.ocupacao=/desocup|livre|vago/i.test(oc)?'Desocupado':(/ocupad/i.test(oc)?'Ocupado':null);
+    fic.areaTerreno=lvM2(rv('[ÁA]rea (?:do )?Terreno'));
+    fic.areaConstruida=lvM2(rv('[ÁA]rea Constru[íi]da|[ÁA]rea Privativa|[ÁA]rea [ÚU]til'));
+    var en=rv('Endere[çc]o');if(en&&!it.endereco)it.endereco=lvTitulo(en.replace(/\s+Matr[íi]cula.*$/i,''));
+    var bb=rv('Bairro');if(bb)fic.bairro=lvCapitalizar(bb);
+    if(it.endereco&&!it.uf){var cu0=lvCidadeUF(it.endereco);if(cu0.uf){it.cidade=cu0.cidade;it.uf=cu0.uf;}}
+  }
   var bruto=[it.titulo,it.tipoTxt,it.endereco,it.desc].filter(Boolean).join(' . ');
   var t=lvSemAcento(bruto);
   var c={};
   // --- condomínio ---
   c.condominio=/condominio (fechado|horizontal|residencial)|em condominio|loteamento fechado|residencial fechado|condominio [a-z]/.test(t)&&!/^\s*(fazenda|gleba)/.test(t)?true:null;
   // --- quadra / lote ---
-  var mq=bruto.match(/\b(?:quadra|qd\.?)\s*(?:n[º°o.]*\s*)?([0-9]{1,4}[A-Z]?|[A-Z]{1,2}-?[0-9]{0,3})\b/i);
+  var mq=bruto.match(/\b(?:[Qq]uadra|QUADRA|[Qq][Dd]\.?)(?![a-zA-Z])\s*(?:[Nn][º°o.]*\s*)?([0-9]{1,4}[A-Z]?|[A-Z]{1,2}-?[0-9]{1,3}|[A-Z])\b/);
   if(mq){c.quadra=mq[1].toUpperCase();
     var perto=bruto.slice(Math.max(0,mq.index-90),mq.index+90);
     var ml=perto.match(/\b(?:lote|lt\.?|lts\.?)\s*(?:de terras\s*)?(?:de\s+)?(?:n[º°o.]*\s*)?([0-9]{1,4}[A-Z]?(?:\s*\/\s*[0-9]{1,4})?)\b/i);
@@ -193,13 +216,17 @@ function lvExtrair(it){
   if(!it.avaliacao){var mv=bruto.match(/avaliad[oa]\s*(?:em|por)?\s*:?\s*R\$\s*([\d.,]+)|(?:valor\s+de\s+)?avalia[çc][ãa]o\s*:?\s*R\$\s*([\d.,]+)/i);if(mv)c.avaliacao=lvNum(mv[1]||mv[2]);}
   // --- cidade se ainda faltar ---
   if(!it.uf){var cu=lvAcharLocal(bruto);if(cu.uf){c.cidade=cu.cidade;c.uf=cu.uf;}}
+  Object.keys(fic).forEach(function(k){if(fic[k]!=null)c[k]=fic[k];});
+  if(c.suites&&(!c.quartos||c.quartos<c.suites))c.quartos=c.suites;
   Object.keys(c).forEach(function(k){if(c[k]==null&&it[k]!=null&&k!=='fin')delete c[k];});
   Object.assign(it,c);
   it.tipo=lvClassificar(it);
   if(it.tipo==='Apartamento')it.areaTerreno=null;
   // preço por m²: apto/casa/sobrado/sala pela área construída; resto pelo terreno
   var area=/Apartamento|Casa|Sobrado|Sala/.test(it.tipo)?(it.areaConstruida||it.areaTerreno):(it.areaTerreno||it.areaConstruida);
-  it.m2=it.valor&&area?Math.round(it.valor/area):null;
+  var rural=/Fazenda|Chácara/.test(it.tipo);
+  it.m2=it.valor&&area&&!rural?Math.round(it.valor/area):null;
+  it.porHa=it.valor&&it.hectares&&rural?Math.round(it.valor/it.hectares):null;
   it.praca=it.valor2&&it.data1&&it.data1<Date.now()?2:(it.valor1&&it.valor2?1:null);
   return it;
 }
@@ -781,6 +808,7 @@ function lvHtmlCard(it){
         (it.vista?'<div style="font-size:11.5px;color:#15803d;font-weight:700">À vista: '+lvMoeda(it.vista)+'</div>':'')+
         (it.avaliacao&&!valores?'<div style="font-size:11.5px;color:#78716c">Avaliação: '+lvMoeda(it.avaliacao)+'</div>':'')+
         (it.m2?'<div style="font-size:11.5px;color:#78716c">'+lvMoeda(it.m2)+'/m²</div>':'')+
+        (it.porHa?'<div style="font-size:11.5px;color:#78716c">'+lvMoeda(it.porHa)+'/hectare</div>':'')+
         '<div style="font-size:12px;color:#57534e;margin-top:4px">🗓️ '+lvFmtData(it.data)+'</div>'+
       '</div>'+
       '<div style="display:flex;gap:6px;margin-top:6px">'+
