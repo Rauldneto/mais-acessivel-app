@@ -15683,7 +15683,10 @@ function grNoFiltro(x){
   var a=GR.alvos||[],n=gaNorm(x.nome);
   var cid=a.filter(function(t){return t.sit==='incluído'&&t.tipo!=='State'&&t.tipo!=='Federal District'&&gaNorm(t.nome)===n&&(!t.uf||!x.uf||t.uf===x.uf);})[0];
   if(cid)return cid;
-  return a.filter(function(t){return t.sit==='incluído'&&(t.tipo==='State'||t.tipo==='Federal District')&&t.uf===x.uf;})[0]||null;
+  var est=a.filter(function(t){return t.sit==='incluído'&&(t.tipo==='State'||t.tipo==='Federal District')&&t.uf===x.uf;})[0];
+  if(est)return est;
+  if(GR.nivel!=='cid'){var cs=a.filter(function(t){return t.sit==='incluído'&&t.uf===x.uf;});if(cs.length)return {parcial:true,nomes:cs.map(function(t){return t.nome;})};}
+  return null;
 }
 function gaNorm(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();}
 function grExpansao(an){
@@ -15744,7 +15747,7 @@ function gaRegioes(){
     '<div style="overflow-x:auto"><table class="ga-tab"><thead><tr><th>'+(GR.nivel==='cid'?'Cidade':'Estado')+'</th><th class="ga-hide-m" style="min-width:110px">Buscas</th><th class="n">Cliques</th><th class="n">Leads</th><th class="n">Custo/lead</th><th class="n">Gasto/dia hoje</th><th class="n">Sugerido/dia</th><th class="n">Ajuste de lance</th></tr></thead><tbody>'+
     L.map(function(x){var f=grNoFiltro(x);
       var aj=x.aj==null?(x.acao==='novo'?'<span class="ga-pill ga-warn">nova região</span>':'—'):'<span class="ga-pill '+(x.acao==='mais'?'ga-ok':x.acao==='menos'?'ga-red':'ga-off')+'">'+(x.aj>0?'+':'')+x.aj+'%</span>';
-      return '<tr'+(x.semCid?' style="opacity:.6"':'')+'><td><b>'+gaEsc(x.nome)+'</b> <span class="ga-muted">'+gaEsc(x.uf||'')+'</span>'+(x.semCid?'':f?'<div class="ga-muted" style="font-size:11px">no filtro'+(f.aj?' · ajuste atual '+(f.aj>0?'+':'')+f.aj+'%':'')+'</div>':'<div style="font-size:11px;color:#b45309">fora do filtro</div>')+'</td>'+
+      return '<tr'+(x.semCid?' style="opacity:.6"':'')+'><td><b>'+gaEsc(x.nome)+'</b> <span class="ga-muted">'+gaEsc(x.uf||'')+'</span>'+(x.semCid?'':f&&f.parcial?'<div class="ga-muted" style="font-size:11px">no filtro só: '+gaEsc(f.nomes.join(', '))+'</div>':f?'<div class="ga-muted" style="font-size:11px">no filtro'+(f.aj?' · ajuste atual '+(f.aj>0?'+':'')+f.aj+'%':'')+'</div>':'<div style="font-size:11px;color:#b45309">fora do filtro</div>')+'</td>'+
         '<td class="ga-hide-m">'+x.b.toLocaleString('pt-BR')+' <span class="ga-muted">('+Math.round(x.shB*100)+'%)</span><div class="ga-bar" style="margin:3px 0 0"><i style="width:'+Math.round(x.b/maxB*100)+'%;background:#007aff"></i></div></td>'+
         '<td class="n">'+x.cl+'</td><td class="n">'+Math.round(x.cv)+'</td><td class="n">'+(x.cpa==null?'<span class="ga-pill ga-warn">sem lead</span>':gaBRL(x.cpa))+'</td>'+
         '<td class="n">'+gaBRL(x.atual)+'</td><td class="n"><b>'+(x.sug==null?'—':gaBRL(x.sug))+'</b></td><td class="n">'+aj+'</td></tr>';}).join('')+
