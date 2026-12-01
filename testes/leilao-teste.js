@@ -106,7 +106,7 @@ var LV_TIPO_REGRAS=[
   ['Fazenda/Gleba',/\b(fazendas?|glebas?|hectares?|alqueires?|imovel rural|area rural|zona rural|propriedade rural|agricola|pastagem)\b/],
   ['Apartamento',/\b(apartamentos?|apto|flat|cobertura|kitnet|kitinete|studio|loft)\b/],
   ['Sobrado',/\bsobrados?\b/],
-  ['Casa',/\b(casas?|residencia|geminad[ao]s?|edicula)\b/],
+  ['Casa',/\b(casas?|residencia|geminad[ao]s?|edicula|imovel residencial|unidade residencial)\b/],
   ['Sala/Loja',/\b(salas?|lojas?|escritorio|consultorio|ponto comercial)\b|\bbox/],
   ['Galpão/Prédio',/\b(galpao|galpoes|predio|edificio comercial|pavilhao|industrial|armazem|barracao|hotel|posto de combustivel)\b/],
   ['Lote/Terreno',/\b(terrenos?|lotes?|area urbana|area de terras|imovel com area|area de \d)/]
@@ -195,7 +195,7 @@ function lvExtrair(it){
   c.suites=lvQtd(t,new RegExp(nq+'\\s*(?:\\(\\w+\\)\\s*)?suites?'));
   if(c.suites&&(!c.quartos||c.quartos<c.suites))c.quartos=c.suites;
   c.vagas=lvQtd(t,new RegExp(nq+'\\s*(?:\\(\\w+\\)\\s*)?vagas?'))||lvQtd(t,/garagem (?:p\/|para) (?:ate )?(\d{1,2}) (?:carros|veiculos)/)||(/vaga de garagem|com garagem|e garagem/.test(t)?1:null);
-  c.piscina=/piscina/.test(t)?true:null;
+  c.piscina=/piscina/.test(t.replace(/piscinas?\s*:\s*(nao|0)\b[^.]*/g,''))?true:null;
   // --- modalidade ---
   var com=lvSemAcento(it.comitente||'');
   if(it.modalidade)c.modalidade=it.modalidade;
