@@ -1,0 +1,53 @@
+<script>
+/*
+ * Mais Acessível — código de origem no WhatsApp (Fase 2 do Leads Online)
+ * Tag "HTML personalizado" do Google Tag Manager, acionador: All Pages.
+ * - Quem chega por anúncio do Google (gclid/gbraid/wbraid ou utm_medium=cpc) recebe um código G-XXXX;
+ *   os demais visitantes recebem S-XXXX (orgânico, direto, redes).
+ * - O código fica guardado no navegador por 90 dias (o clique pago mais recente vence).
+ * - Todo botão/link de WhatsApp do site passa a levar "Ref: G-XXXX" no fim da mensagem.
+ * - Links sem texto (wa.me/message/...) viram api.whatsapp.com/send com a mensagem padrão + código.
+ * Nada é enviado a servidor nenhum por esta tag.
+ */
+(function () {
+  var TEL = '556235173971', CHAVE = 'ma_origem', DIAS = 90;
+  var MSG_PADRAO = 'Olá acabei de conhecer o site da Mais Acessivel, quero saber mais!';
+  function ler() { try { var o = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (o && Date.now() - o.ts < DIAS * 864e5) return o; } catch (e) {} return null; }
+  function gravar(o) { try { localStorage.setItem(CHAVE, JSON.stringify(o)); } catch (e) {} }
+  function novoCodigo(p) { var c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = ''; for (var i = 0; i < 4; i++) s += c.charAt(Math.floor(Math.random() * c.length)); return p + '-' + s; }
+
+  var q = new URLSearchParams(location.search);
+  var clique = q.get('gclid') || q.get('gbraid') || q.get('wbraid');
+  var pago = !!clique || (/google/i.test(q.get('utm_source') || '') && /cpc|ppc|paid/i.test(q.get('utm_medium') || ''));
+  var o = ler();
+  if (pago) o = { cod: novoCodigo('G'), ts: Date.now(), gclid: clique || '', camp: q.get('utm_campaign') || '', termo: q.get('utm_term') || '', pagina: location.pathname };
+  else if (!o) o = { cod: novoCodigo('S'), ts: Date.now(), ref: document.referrer ? new URL(document.referrer).hostname : 'direto', pagina: location.pathname };
+  gravar(o);
+  window.dataLayer = window.dataLayer || [];
+  window.dataLayer.push({ event: 'ma_origem', ma_codigo: o.cod, ma_pago: o.cod.charAt(0) === 'G' });
+
+  var marca = 'Ref: ' + o.cod;
+  function comCodigo(txt) { txt = txt || MSG_PADRAO; return txt.indexOf('Ref: ') >= 0 ? txt : txt + '\n\n' + marca; }
+  function ajustarUrl(url) {
+    try {
+      var u = new URL(url, location.href);
+      if (!/(^|\.)(wa\.me|whatsapp\.com)$/i.test(u.hostname)) return url;
+      if (/^\/message\//.test(u.pathname)) return 'https://api.whatsapp.com/send?phone=' + TEL + '&text=' + encodeURIComponent(comCodigo(''));
+      if (/^\/\d+$/.test(u.pathname) && u.hostname.indexOf('wa.me') >= 0) { u.searchParams.set('text', comCodigo(u.searchParams.get('text'))); return u.toString(); }
+      if (/\/send/.test(u.pathname)) { u.searchParams.set('text', comCodigo(u.searchParams.get('text'))); return u.toString(); }
+    } catch (e) {}
+    return url;
+  }
+  // botão flutuante do C2TI: usa a variável global zap_mensagem
+  function ajustarFlutuante() { if (typeof window.zap_mensagem === 'string') window.zap_mensagem = comCodigo(window.zap_mensagem); }
+  ajustarFlutuante(); document.addEventListener('DOMContentLoaded', ajustarFlutuante);
+  // links <a> (Compre pelo WhatsApp, ícones): ajusta no clique, antes de abrir
+  document.addEventListener('click', function (ev) {
+    var a = ev.target && ev.target.closest && ev.target.closest('a[href]');
+    if (a && /wa\.me|whatsapp\.com/i.test(a.href)) a.href = ajustarUrl(a.href);
+  }, true);
+  // window.open (ícone do topo e outros botões)
+  var abrir = window.open;
+  window.open = function (url) { var args = Array.prototype.slice.call(arguments); if (typeof url === 'string') args[0] = ajustarUrl(url); return abrir.apply(window, args); };
+})();
+</script>
