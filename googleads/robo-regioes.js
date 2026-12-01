@@ -6,7 +6,11 @@
  *   alvos → filtro atual de cada campanha: locais incluídos/excluídos e ajuste de lance
  *   meta  → data da última atualização e orçamento diário das campanhas
  * O app (Lead › Google Ads › Regiões) lê essa planilha e filtra pelo período escolhido.
- * O robô só LÊ a conta. Ele não muda lances, orçamentos nem locais.
+ *   resumo/alertas/termos → números de ontem x média de 7 dias, alertas e termos que gastam sem converter
+ *   execucoes → mudanças aplicadas pelo robô
+ * Mudanças: o robô só aplica o que estiver em googleads/aprovadas.json com status "aprovada"
+ * (gravado pelo Claude depois que o Raul aprovou na conversa). Cada id é aplicado uma única vez.
+ * Pode rodar de hora em hora: a coleta é leve e as aprovações entram em até 1 hora.
  */
 var NOME_PLANILHA = 'Mais Acessível · Robô Google Ads';
 var DIAS = 180;
@@ -101,6 +105,8 @@ function main() {
     DriveApp.getFileById(ss.getId()).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   }
   grava(ss, 'geo', geo); grava(ss, 'alvos', alv); grava(ss, 'meta', meta);
+  gravaResumo(ss, tz);
+  aplicaAprovadas(ss, tz);
   Logger.log('Planilha: ' + ss.getUrl());
   Logger.log('ID para colar no app: ' + ss.getId());
   Logger.log('Linhas geo: ' + (geo.length - 1) + ' · alvos: ' + (alv.length - 1));
@@ -111,4 +117,92 @@ function grava(ss, nomeAba, dados) {
   if (dados.length) sh.getRange(1, 1, dados.length, dados[0].length).setValues(dados);
   var p = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
   if (p && ss.getSheets().length > 1) ss.deleteSheet(p);
+}
+
+// ---------------- Resumo diário, alertas e termos ----------------
+function linhasCampanhas(onde) {
+  var out = {}, it = AdsApp.search('SELECT campaign.name, campaign.status, metrics.cost_micros, metrics.clicks, metrics.impressions, ' +
+    'metrics.conversions FROM campaign WHERE ' + onde + " AND campaign.status != 'REMOVED'");
+  while (it.hasNext()) { var r = it.next(), m = r.metrics || {}, n = r.campaign.name;
+    var o = out[n] || (out[n] = { nome: n, status: r.campaign.status, gasto: 0, cliques: 0, impr: 0, conv: 0 });
+    o.gasto += Number(m.costMicros || 0) / 1e6; o.cliques += Number(m.clicks || 0); o.impr += Number(m.impressions || 0); o.conv += Number(m.conversions || 0); }
+  return out;
+}
+function soma(obj) { var t = { gasto: 0, cliques: 0, impr: 0, conv: 0 }; Object.keys(obj).forEach(function (k) { var o = obj[k]; t.gasto += o.gasto; t.cliques += o.cliques; t.impr += o.impr; t.conv += o.conv; }); return t; }
+function r2(v) { return Math.round(v * 100) / 100; }
+function gravaResumo(ss, tz) {
+  var hoje = new Date(), d = function (n) { return Utilities.formatDate(new Date(hoje.getTime() - n * 864e5), tz, 'yyyy-MM-dd'); };
+  var ontem = linhasCampanhas("segments.date = '" + d(1) + "'"), sete = linhasCampanhas("segments.date BETWEEN '" + d(8) + "' AND '" + d(2) + "'");
+  var o = soma(ontem), s7 = soma(sete), m = { gasto: s7.gasto / 7, cliques: s7.cliques / 7, impr: s7.impr / 7, conv: s7.conv / 7 };
+  var cpa = o.conv ? o.gasto / o.conv : null, cpaM = s7.conv ? s7.gasto / s7.conv : null, cpc = o.cliques ? o.gasto / o.cliques : null, cpcM = s7.cliques ? s7.gasto / s7.cliques : null;
+  var res = [['chave', 'valor'], ['gerado', Utilities.formatDate(hoje, tz, "yyyy-MM-dd'T'HH:mm")], ['ref', d(1)],
+    ['gasto', r2(o.gasto)], ['conv', r2(o.conv)], ['cliques', o.cliques], ['impr', o.impr], ['cpc', cpc == null ? '' : r2(cpc)], ['cpa', cpa == null ? '' : r2(cpa)],
+    ['m7_gasto', r2(m.gasto)], ['m7_conv', r2(m.conv)], ['m7_cliques', r2(m.cliques)], ['m7_impr', r2(m.impr)], ['m7_cpc', cpcM == null ? '' : r2(cpcM)], ['m7_cpa', cpaM == null ? '' : r2(cpaM)]];
+  Object.keys(ontem).forEach(function (k) { var c = ontem[k]; res.push(['campanha:' + c.nome, c.status + ' | gasto ' + r2(c.gasto) + ' | conv ' + r2(c.conv) + ' | cliques ' + c.cliques]); });
+  // orçamento e status das ativas
+  var orc = {}, it = AdsApp.search("SELECT campaign.name, campaign_budget.amount_micros FROM campaign WHERE campaign.status = 'ENABLED'");
+  while (it.hasNext()) { var r = it.next(); orc[r.campaign.name] = Number(r.campaignBudget.amountMicros || 0) / 1e6; }
+  var alertas = [['nivel', 'texto']];
+  Object.keys(orc).forEach(function (n) {
+    var c = ontem[n];
+    if (!c || c.impr === 0) alertas.push(['crítica', 'Campanha ativa sem nenhuma impressão ontem: ' + n]);
+    else if (orc[n] && c.gasto < orc[n] * 0.5) alertas.push(['alta', n + ' gastou só R$ ' + r2(c.gasto) + ' de R$ ' + orc[n] + ' de orçamento ontem']);
+  });
+  if (cpc && cpcM && cpc > cpcM * 1.3) alertas.push(['alta', 'CPC de ontem R$ ' + r2(cpc) + ' está ' + Math.round((cpc / cpcM - 1) * 100) + '% acima da média de 7 dias (R$ ' + r2(cpcM) + ')']);
+  if (cpa && cpaM && cpa > cpaM * 1.3 && o.conv >= 2) alertas.push(['alta', 'Custo por conversão de ontem R$ ' + r2(cpa) + ' está ' + Math.round((cpa / cpaM - 1) * 100) + '% acima da média (R$ ' + r2(cpaM) + ')']);
+  if (m.conv >= 2 && o.conv < m.conv * 0.5) alertas.push(['alta', 'Conversões de ontem (' + r2(o.conv) + ') caíram mais de 50% frente à média de 7 dias (' + r2(m.conv) + ')']);
+  var rep = AdsApp.search("SELECT campaign.name, ad_group.name, ad_group_ad.ad.id FROM ad_group_ad WHERE ad_group_ad.status = 'ENABLED' AND campaign.status = 'ENABLED' AND ad_group_ad.policy_summary.approval_status = 'DISAPPROVED'");
+  while (rep.hasNext()) { var a = rep.next(); alertas.push(['crítica', 'Anúncio reprovado em ' + a.campaign.name + ' › ' + a.adGroup.name]); }
+  var termos = [['termo', 'campanha', 'cliques', 'gasto', 'conversoes']];
+  var tq = AdsApp.search("SELECT search_term_view.search_term, campaign.name, metrics.clicks, metrics.cost_micros, metrics.conversions FROM search_term_view " +
+    "WHERE segments.date BETWEEN '" + d(7) + "' AND '" + d(1) + "' AND metrics.cost_micros > 0 ORDER BY metrics.cost_micros DESC LIMIT 60");
+  while (tq.hasNext()) { var t = tq.next(), mt = t.metrics || {}; if (Number(mt.conversions || 0) > 0) continue;
+    termos.push([t.searchTermView.searchTerm, t.campaign.name, Number(mt.clicks || 0), r2(Number(mt.costMicros || 0) / 1e6), 0]); if (termos.length > 16) break; }
+  grava(ss, 'resumo', res); grava(ss, 'alertas', alertas); grava(ss, 'termos', termos);
+}
+
+// ---------------- Aplicar mudanças aprovadas ----------------
+var URL_APROVADAS = 'https://rauldneto.github.io/mais-acessivel-app/googleads/aprovadas.json';
+function aplicaAprovadas(ss, tz) {
+  var lista;
+  try { lista = JSON.parse(UrlFetchApp.fetch(URL_APROVADAS + '?t=' + Date.now(), { muteHttpExceptions: true }).getContentText()).acoes || []; }
+  catch (e) { Logger.log('Sem aprovadas.json: ' + e); return; }
+  var sh = ss.getSheetByName('execucoes') || ss.insertSheet('execucoes');
+  if (sh.getLastRow() === 0) sh.appendRow(['id', 'quando', 'resultado', 'detalhe']);
+  var feitos = {}; if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r) { feitos[r[0]] = 1; });
+  lista.forEach(function (a) {
+    if (a.status !== 'aprovada' || feitos[a.id]) return;
+    var res = 'ok', det = '';
+    try { det = executa(a.acao || {}); } catch (e) { res = 'erro'; det = String(e && e.message || e); }
+    sh.appendRow([a.id, Utilities.formatDate(new Date(), tz, "yyyy-MM-dd'T'HH:mm"), res, det]);
+    Logger.log(a.id + ': ' + res + ' ' + det);
+  });
+}
+function campanha(nome) {
+  var it = AdsApp.campaigns().withCondition("campaign.name = '" + String(nome).replace(/'/g, "\\'") + "'").get();
+  if (!it.hasNext()) throw new Error('campanha não encontrada: ' + nome); return it.next();
+}
+function semAc(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+function executa(ac) {
+  var c = campanha(ac.campanha);
+  if (ac.tipo === 'negativa') {
+    var t = String(ac.texto || '').trim(); if (!t) throw new Error('texto vazio');
+    var kw = ac.correspondencia === 'exata' ? '[' + t + ']' : ac.correspondencia === 'ampla' ? t : '"' + t + '"';
+    c.createNegativeKeyword(kw); return 'negativa ' + kw + ' em ' + ac.campanha;
+  }
+  if (ac.tipo === 'lance_local') {
+    var it = c.targeting().targetedLocations().get(), alvo = null;
+    while (it.hasNext()) { var l = it.next(); if (semAc(l.getName()) === semAc(ac.local)) { alvo = l; break; } }
+    if (!alvo) throw new Error('local não está no filtro: ' + ac.local);
+    var antes = alvo.getBidModifier(); alvo.setBidModifier(1 + Number(ac.ajuste_pct) / 100);
+    return ac.local + ': ' + Math.round((antes - 1) * 100) + '% → ' + ac.ajuste_pct + '%';
+  }
+  if (ac.tipo === 'adicionar_local') {
+    var b = c.addLocation(Number(ac.geo_id), 1 + Number(ac.ajuste_pct || 0) / 100);
+    if (!b.isSuccessful()) throw new Error('não consegui incluir o local ' + ac.geo_id); return 'local ' + ac.geo_id + ' incluído';
+  }
+  if (ac.tipo === 'pausar_campanha') { c.pause(); return 'pausada'; }
+  if (ac.tipo === 'ativar_campanha') { c.enable(); return 'ativada'; }
+  if (ac.tipo === 'orcamento') { var orc = c.getBudget(), ant = orc.getAmount(); orc.setAmount(Number(ac.valor)); return 'orçamento R$ ' + ant + ' → R$ ' + ac.valor; }
+  throw new Error('tipo de ação desconhecido: ' + ac.tipo);
 }
