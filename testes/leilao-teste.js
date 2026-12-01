@@ -407,10 +407,17 @@ function lvGenericoCartoes(d,base,host){
     if(!achou||usados.indexOf(achou.el)>=0)return;
     usados.push(achou.el);
     var el2=achou.el,txt=el2.textContent.replace(/\s+/g,' ').trim();
-    var h=el2.querySelector('h1,h2,h3,h4,h5,.titulo,.title,[class*=titulo],[class*=title]');
-    var titulo=(h&&h.textContent.replace(/\s+/g,' ').trim())||'';
-    if(titulo.length<12){var ps=Array.prototype.map.call(el2.querySelectorAll('p,a,span,div'),function(x){return x.children.length?'':x.textContent.replace(/\s+/g,' ').trim();}).filter(function(s){return s.length>=15&&!/R\$/.test(s);});
-      ps.sort(function(a,b){return b.length-a.length;});titulo=(titulo?titulo+' - ':'')+(ps[0]||txt.slice(0,120));}
+    var ruim=/R\$|^(lance|maior lance|lance inicial|lotes? em destaque|ver (mais|detalhes)|detalhes|encerra|aberto|\d+[ºª]? (pra[çc]a|leil))/i;
+    var hs=Array.prototype.map.call(el2.querySelectorAll('h1,h2,h3,h4,h5,.titulo,.title,[class*=titulo],[class*=title]'),function(x){return x.textContent.replace(/\s+/g,' ').trim();}).filter(function(s){return s.length>=8&&!ruim.test(s);});
+    var titulo=hs[0]||'';
+    if(titulo.length<20){var ps=Array.prototype.map.call(el2.querySelectorAll('p,a,span,div,li,strong'),function(x){return x.children.length?'':x.textContent.replace(/\s+/g,' ').trim();}).filter(function(s){return s.length>=15&&!ruim.test(s);});
+      ps.sort(function(a,b){return b.length-a.length;});if(ps[0])titulo=titulo&&ps[0].indexOf(titulo)<0?titulo+' - '+ps[0]:ps[0];}
+    if(!titulo)return;
+    // descarta menus, planos, categorias e veículos
+    var lk=lvSemAcento(achou.link),tt=lvSemAcento(titulo+' '+txt.slice(0,400));
+    if(/checkout|assinatura|planos?\b|cadastro|login|precoinicio|categoria|leiloes-(judiciais|extrajudiciais)$/.test(lk))return;
+    if(/^(imoveis (de|ate|acima)|judicial \d|extrajudicial \d|mensal|anual)/.test(lvSemAcento(titulo)))return;
+    if(/\b(veiculo|automovel|carro|moto(cicleta)?|caminhao|onibus|trator|ano \d{4} modelo|placa [a-z]{3})\b/.test(tt)&&!lvTipoDe(titulo))return;
     var vals=(txt.match(/R\$\s*[\d.]+(?:,\d{2})?/g)||[]).map(lvNum).filter(function(v){return v&&v>=1000;});
     var datas=(txt.match(/\d{2}\/\d{2}\/\d{4}(?:\D{1,6}\d{1,2}[:h]\d{2})?/g)||[]).map(lvDataBR).filter(Boolean);
     var img=el2.querySelector('img');var src=img?(img.getAttribute('data-src')||img.getAttribute('data-lazy-src')||img.getAttribute('src')||''):'';
@@ -917,8 +924,14 @@ function lvHtmlDiagnostico(n){
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">';
   sug.slice(0,8).forEach(function(s){h+='<button data-lv-tirar="'+s[0]+'" style="'+lvBtn('#fff','#92400e','1.5px solid #fcd34d')+';padding:6px 12px">✕ '+lvEsc(LV_ROTULOS[s[0]]||s[0])+' → '+s[1]+' imóve'+(s[1]===1?'l':'is')+'</button>';});
   if(semI!=null&&semI>n)h+='<button data-lv-tirar="semInfo" style="'+lvBtn('#fff','#92400e','1.5px solid #fcd34d')+';padding:6px 12px">Incluir sem a informação → '+semI+' imóveis</button>';
-  if(!sug.length&&!(semI>n))h+='<span>Mesmo tirando um filtro de cada vez continua vazio. Tente <b>Limpar filtros</b> e ir colocando aos poucos.</span>';
-  return h+'</div><div style="font-size:12px;margin-top:8px;color:#92400e">Lembre: muitos anúncios não dizem se aceitam financiamento, quantos quartos têm etc. Esses filtros cortam bastante.</div></div>';
+  h+='</div>';
+  // funil: aplica os filtros um a um e mostra onde o número cai
+  var c=lvFiltrosVazios();c.semInfo=f0.semInfo;c.encerrados=f0.encerrados;LV.f=c;
+  var passos=['<b>'+lvFiltrar().length+'</b> imóveis no total'];
+  ativos.forEach(function(k){c[k]=JSON.parse(JSON.stringify(f0[k]));LV.f=JSON.parse(JSON.stringify(c));var m=lvFiltrar().length;passos.push(lvEsc(LV_ROTULOS[k]||k)+': <b style="color:'+(m?'#78350f':'#b91c1c')+'">'+m+'</b>');});
+  LV.f=f0;
+  h+='<div style="margin-top:10px;font-size:12.5px;line-height:1.7">Onde o número cai: '+passos.join(' → ')+'</div>';
+  return h+'<div style="font-size:12px;margin-top:8px;color:#92400e">Lembre: muitos anúncios não dizem se aceitam financiamento, quantos quartos têm etc. Esses filtros cortam bastante.</div></div>';
 }
 
 function lvDraw(){
