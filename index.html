@@ -15626,6 +15626,14 @@ function grNomeUf(uf,orig){return GR_UF[uf]||String(orig||uf||'?').replace(/^Sta
 function grNomeCid(n){var k=gaNorm(n);return GR_CID[k]||n;}
 // ajustes de lance que valiam ANTES das mudanças de 01/12/2026 (para períodos que terminam antes dessa data)
 var GR_AJ_ANTES={'2026-12-01':{GO:20,DF:10}};
+// regiões cujo lance mudou: ficam 7 dias "em teste" antes de receber nova sugestão
+var GR_TESTE={'2026-12-01':['MG','BA','AM','CE','DF','MS','TO']};
+function grEmTeste(x){
+  var hoje=grIso(new Date()),fim=null;
+  Object.keys(GR_TESTE).forEach(function(dt){if(GR_TESTE[dt].indexOf(x.uf)>=0){var d=new Date(dt+'T12:00:00');d.setDate(d.getDate()+7);var f=grIso(d);if(hoje<f&&(!fim||f>fim))fim=f;}});
+  Object.keys(GR.pedidos||{}).forEach(function(k){var p=GR.pedidos[k];if(!p||!p.acao||!x.alvo||gaNorm(p.acao.local)!==gaNorm(x.alvo.nome))return;var d=new Date(String(p.em).slice(0,10)+'T12:00:00');d.setDate(d.getDate()+7);var f=grIso(d);if(hoje<f&&(!fim||f>fim))fim=f;});
+  return fim;
+}
 var GR_SNAP_ESTADOS=[['GO','Goiás',4675,293,993.24,52],['MG','Minas Gerais',5380,288,551.42,34],['PA','Pará',2355,116,225.30,10],['CE','Ceará',1636,107,202.89,6],
   ['BA','Bahia',2242,96,187.87,11],['DF','Distrito Federal',1046,71,191.46,8],['MT','Mato Grosso',921,57,103.28,5],['PR','Paraná',759,41,92.59,5],
   ['AM','Amazonas',804,38,70.86,5],['MS','Mato Grosso do Sul',676,32,75.20,2],['TO','Tocantins',181,15,26.54,1]];
@@ -15697,6 +15705,7 @@ function grAnalise(){
     var ajPer=x.ajAtual;Object.keys(GR_AJ_ANTES).forEach(function(dt){if(ate<dt)ajPer=(GR_AJ_ANTES[dt][x.uf]!=null?GR_AJ_ANTES[dt][x.uf]:0);});
     var tot=Math.round((((1+ajPer/100)*(1+x.aj/100))-1)*100/5)*5;x.ajNovo=Math.max(-50,Math.min(50,tot));
     var d=x.ajNovo-x.ajAtual;x.acao=d>=10?'mais':d<=-10?'menos':'manter';
+    var t=grEmTeste(x);if(t&&x.acao!=='manter'){x.acao='teste';x.testeAte=t;}
   });
   return {L:L,T:T,dias:dias,orc:orc,ctrM:ctrM,txM:txM};
 }
@@ -15706,7 +15715,7 @@ function grAlvoDe(x){
   if(f.parcial){var cs=grAlvosCamp().filter(function(t){return t.sit==='incluído'&&t.uf===x.uf;});return cs.length===1?cs[0]:null;}
   return f;
 }
-function grAlvosCamp(){var vis={};return (GR.alvos||[]).filter(function(t){if(GR.camp&&t.camp!==GR.camp)return false;var k=gaNorm(t.nome)+'|'+t.uf+'|'+t.sit;if(vis[k])return false;vis[k]=1;return true;});}
+function grAlvosCamp(){var vis={},out=[];(GR.alvos||[]).forEach(function(t){if(GR.camp&&t.camp!==GR.camp)return;var k=gaNorm(t.nome)+'|'+t.uf+'|'+t.sit;if(k in vis){if(Math.abs(t.aj||0)>Math.abs(out[vis[k]].aj||0))out[vis[k]]=t;return;}vis[k]=out.length;out.push(t);});return out;}
 function grNoFiltro(x){
   var a=grAlvosCamp(),n=gaNorm(x.nome);
   var cid=a.filter(function(t){return t.sit==='incluído'&&t.tipo!=='State'&&t.tipo!=='Federal District'&&gaNorm(t.nome)===n&&(!t.uf||!x.uf||t.uf===x.uf);})[0];
@@ -15750,6 +15759,7 @@ function grStatusPedido(id){
 function grRecomendacao(an){
   var base=an.L.filter(function(x){return !x.semCid&&x.aj!=null;});
   var acoes=base.filter(function(x){return x.acao==='mais'||x.acao==='menos';}).sort(function(a,b){return Math.abs(b.ajNovo-b.ajAtual)-Math.abs(a.ajNovo-a.ajAtual);});
+  var teste=base.filter(function(x){return x.acao==='teste';});
   var ok=base.filter(function(x){return x.acao==='manter';}),info=base.filter(function(x){return x.acao==='info'&&Math.abs(x.aj)>=10;});
   var cpaM=an.T.cv?an.T.g/an.T.cv:0;GR._acoes=acoes;
   var h='<div class="ga-card" style="border-color:#bfdbfe;background:#f8fbff"><h3>🎯 Sugestões para '+gaEsc(GR.camp||'a conta')+' · '+gaBRL(an.orc)+'/dia</h3>'+
@@ -15765,6 +15775,7 @@ function grRecomendacao(an){
       '<div class="ga-muted">'+gaEsc(por.charAt(0).toUpperCase()+por.slice(1))+' · '+x.cl+' cliques e '+Math.round(x.cv)+' leads no período.</div>'+
       (st?'<div style="margin-top:3px"><span class="ga-pill '+st.c+'">'+gaEsc(st.t)+'</span></div>':'')+'</div></label>';}).join('')+'</div>'+
     (GR.fonte==='robo'?'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ga-btn" data-a="grAplicar">✔ Aplicar marcadas</button><button type="button" class="ga-btn sec" data-a="grMarcarTodas">Marcar todas</button></div>':'');
+  if(teste.length)h+='<div style="margin-top:10px"><b>Em teste (lance mudou há pouco, espero 7 dias para medir):</b> '+teste.map(function(x){return gaEsc(x.nome)+' até '+goFmt(x.testeAte).slice(0,5);}).join(', ')+'.</div>';
   if(ok.length)h+='<div style="margin-top:10px"><b>Já estão no ponto:</b> '+ok.map(function(x){return gaEsc(x.nome)+' ('+(x.ajAtual>0?'+':'')+x.ajAtual+'%)';}).join(', ')+'.</div>';
   if(info.length)h+='<div class="ga-muted" style="margin-top:8px">Sem ajuste automático (o estado tem mais de uma cidade no filtro ou não está no filtro): '+info.map(function(x){return gaEsc(x.nome)+' '+(x.aj>0?'+':'')+x.aj+'%';}).join(', ')+'. Me peça na conversa se quiser mexer nesses.</div>';
   return h+'</div>';

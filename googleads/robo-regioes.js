@@ -196,11 +196,10 @@ function executa(ac) {
     c.createNegativeKeyword(kw); return 'negativa ' + kw + ' em ' + ac.campanha;
   }
   if (ac.tipo === 'lance_local') {
-    var it = c.targeting().targetedLocations().get(), alvo = null;
-    while (it.hasNext()) { var l = it.next(); if (semAc(l.getName()) === semAc(ac.local)) { alvo = l; break; } }
-    if (!alvo) throw new Error('local não está no filtro: ' + ac.local);
-    var antes = alvo.getBidModifier(); alvo.setBidModifier(1 + Number(ac.ajuste_pct) / 100);
-    return ac.local + ': ' + Math.round((antes - 1) * 100) + '% → ' + ac.ajuste_pct + '%';
+    var it = c.targeting().targetedLocations().get(), n = 0, antes = null;
+    while (it.hasNext()) { var l = it.next(); if (semAc(l.getName()) === semAc(ac.local)) { if (antes === null) antes = l.getBidModifier(); l.setBidModifier(1 + Number(ac.ajuste_pct) / 100); n++; } }
+    if (!n) throw new Error('local não está no filtro: ' + ac.local);
+    return ac.local + ': ' + Math.round((antes - 1) * 100) + '% → ' + ac.ajuste_pct + '%' + (n > 1 ? ' (' + n + ' locais com esse nome)' : '');
   }
   if (ac.tipo === 'adicionar_local') {
     var b = c.addLocation(Number(ac.geo_id), 1 + Number(ac.ajuste_pct || 0) / 100);
