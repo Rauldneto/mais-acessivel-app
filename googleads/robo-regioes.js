@@ -13,7 +13,7 @@
  * Pode rodar de hora em hora: a coleta é leve e as aprovações entram em até 1 hora.
  */
 var NOME_PLANILHA = 'Mais Acessível · Robô Google Ads';
-var DIAS = 180;
+var DIAS = 90;
 
 var UF = {
   'acre':'AC','alagoas':'AL','amapa':'AP','amazonas':'AM','bahia':'BA','ceara':'CE','federal district':'DF','distrito federal':'DF',
