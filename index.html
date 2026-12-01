@@ -15619,7 +15619,13 @@ function gaPlano(){
 // ---------------- Regiões: período editável, filtro atual e análise de investimento ----------------
 // Fonte: planilha do robô do Google Ads (googleads/robo-regioes.js), lida pelo link de leitura.
 // Sem planilha ligada, usa o retrato manual de 1 a 30/11/2026 (só por estado, período fixo).
-var GR={cfg:null,geo:null,alvos:null,meta:null,carr:false,erro:'',fonte:'',nivel:'uf',ord:'sug',de:'',ate:'',orc:null,uf:''};
+var GR={cfg:null,geo:null,alvos:null,meta:null,carr:false,erro:'',fonte:'',nivel:'uf',ord:'sug',de:'',ate:'',orc:null,uf:'',camp:'',camps:[],exec:{},pedidos:{},marc:{}};
+var GR_UF={AC:'Acre',AL:'Alagoas',AP:'Amapá',AM:'Amazonas',BA:'Bahia',CE:'Ceará',DF:'Distrito Federal',ES:'Espírito Santo',GO:'Goiás',MA:'Maranhão',MT:'Mato Grosso',MS:'Mato Grosso do Sul',MG:'Minas Gerais',PA:'Pará',PB:'Paraíba',PR:'Paraná',PE:'Pernambuco',PI:'Piauí',RJ:'Rio de Janeiro',RN:'Rio Grande do Norte',RS:'Rio Grande do Sul',RO:'Rondônia',RR:'Roraima',SC:'Santa Catarina',SP:'São Paulo',SE:'Sergipe',TO:'Tocantins'};
+var GR_CID={'goiania':'Goiânia','brasilia':'Brasília','anapolis':'Anápolis','aparecida de goiania':'Aparecida de Goiânia','sao paulo':'São Paulo','belem':'Belém','cuiaba':'Cuiabá','araguaina':'Araguaína','uberlandia':'Uberlândia','florianopolis':'Florianópolis','vitoria':'Vitória','macapa':'Macapá','maceio':'Maceió','joao pessoa':'João Pessoa','sao luis':'São Luís','goianesia':'Goianésia','luziania':'Luziânia','valparaiso de goias':'Valparaíso de Goiás','aguas lindas de goias':'Águas Lindas de Goiás','jatai':'Jataí','catalao':'Catalão','ribeirao das neves':'Ribeirão das Neves','pocos de caldas':'Poços de Caldas','rondonopolis':'Rondonópolis','varzea grande':'Várzea Grande','ribeirao preto':'Ribeirão Preto','sao jose dos campos':'São José dos Campos','ceilandia':'Ceilândia','aguas claras':'Águas Claras'};
+function grNomeUf(uf,orig){return GR_UF[uf]||String(orig||uf||'?').replace(/^State of /,'').replace('Federal District','Distrito Federal');}
+function grNomeCid(n){var k=gaNorm(n);return GR_CID[k]||n;}
+// ajustes de lance que valiam ANTES das mudanças de 01/12/2026 (para períodos que terminam antes dessa data)
+var GR_AJ_ANTES={'2026-12-01':{GO:20,DF:10}};
 var GR_SNAP_ESTADOS=[['GO','Goiás',4675,293,993.24,52],['MG','Minas Gerais',5380,288,551.42,34],['PA','Pará',2355,116,225.30,10],['CE','Ceará',1636,107,202.89,6],
   ['BA','Bahia',2242,96,187.87,11],['DF','Distrito Federal',1046,71,191.46,8],['MT','Mato Grosso',921,57,103.28,5],['PR','Paraná',759,41,92.59,5],
   ['AM','Amazonas',804,38,70.86,5],['MS','Mato Grosso do Sul',676,32,75.20,2],['TO','Tocantins',181,15,26.54,1]];
@@ -15639,6 +15645,10 @@ function grCarregar(){
       GR.geo=v[0].map(function(r){return {data:r.data,camp:r.campanha,uf:r.uf,estado:r.estado,cidade:r.cidade,b:grNum(r.buscas),cl:grNum(r.cliques),g:grNum(r.gasto),cv:grNum(r.conversoes)};});
       GR.alvos=v[1].filter(function(r){return r.status==='ENABLED';}).map(function(r){return {camp:r.campanha,nome:r.local,tipo:r.tipo_local,uf:r.uf,sit:r.situacao,aj:grNum(r.ajuste_lance_pct)};});
       GR.meta={};v[2].forEach(function(r){GR.meta[r.chave]=r.valor;});GR.fonte='robo';
+      var cs={};GR.alvos.forEach(function(a){cs[a.camp]=1;});GR.camps=Object.keys(cs).sort();
+      if(!GR.camp||GR.camps.indexOf(GR.camp)<0)GR.camp=GR.camps.filter(function(c){return /pesquisa|search/i.test(c);})[0]||GR.camps[0]||'';
+      grSheet(GR.cfg.sheetId,'execucoes').then(function(ex){GR.exec={};ex.forEach(function(e){GR.exec[e.id]=e;});if(STATE.modulo==='mod29'&&GA.sub==='regioes')gaDraw();}).catch(function(){});
+      gaFb('pedidos').then(function(p){GR.pedidos=p||{};if(STATE.modulo==='mod29'&&GA.sub==='regioes')gaDraw();}).catch(function(){});
       var datas=GR.geo.map(function(r){return r.data;}).sort();
       GR.min=datas[0]||'';GR.max=datas[datas.length-1]||'';
       if(!GR.ate)GR.ate=GR.max;if(!GR.de){var d=new Date(GR.ate+'T12:00:00');d.setDate(d.getDate()-29);GR.de=grIso(d)<GR.min?GR.min:grIso(d);}
@@ -15649,7 +15659,7 @@ function grSnapshot(){
   GR.fonte='snap';GR.de='2026-11-01';GR.ate='2026-11-30';GR.min=GR.de;GR.max=GR.ate;
   GR.geo=GR_SNAP_ESTADOS.map(function(e){return {data:'2026-11-15',camp:'CAMPANHA PESQUISA GOOGLE',uf:e[0],estado:e[1],cidade:'',b:e[2],cl:e[3],g:e[4],cv:e[5]};});
   GR.alvos=GR_SNAP_ALVOS.map(function(a){return {camp:'CAMPANHA PESQUISA GOOGLE',nome:a[0],tipo:a[1],uf:a[2],sit:'incluído',aj:null};});
-  GR.meta={orcamento_total:115};GR.nivel='uf';
+  GR.meta={orcamento_total:115};GR.nivel='uf';GR.camp='CAMPANHA PESQUISA GOOGLE';GR.camps=[GR.camp];
 }
 // Agrupa o período escolhido e faz a conta de investimento
 function grAnalise(){
@@ -15657,14 +15667,15 @@ function grAnalise(){
   GR.geo.forEach(function(r){
     if(GR.fonte==='robo'&&(r.data<de||r.data>ate))return;
     if(GR.uf&&r.uf!==GR.uf)return;
+    if(GR.camp&&r.camp!==GR.camp)return;
     var k=nivel==='cid'?(r.cidade||'(cidade não identificada)')+'|'+r.uf:r.uf||'?';
-    var o=m[k]||(m[k]={nome:nivel==='cid'?(r.cidade||'(cidade não identificada)'):(r.estado||r.uf),uf:r.uf,b:0,cl:0,g:0,cv:0,semCid:nivel==='cid'&&!r.cidade});
+    var o=m[k]||(m[k]={nome:nivel==='cid'?(r.cidade?grNomeCid(r.cidade):'(cidade não identificada)'):grNomeUf(r.uf,r.estado),uf:r.uf,b:0,cl:0,g:0,cv:0,semCid:nivel==='cid'&&!r.cidade});
     o.b+=r.b;o.cl+=r.cl;o.g+=r.g;o.cv+=r.cv;
   });
   var L=Object.keys(m).map(function(k){return m[k];});
   var T=L.reduce(function(a,x){a.b+=x.b;a.cl+=x.cl;a.g+=x.g;a.cv+=x.cv;return a;},{b:0,cl:0,g:0,cv:0});
   var ctrM=T.b?T.cl/T.b:0,txM=T.cl?T.cv/T.cl:0,K1=200,K2=30;
-  var orc=grNum(GR.meta&&GR.meta.orcamento_total)||115;
+  var orc=grNum(GR.meta&&GR.meta['orcamento:'+GR.camp])||grNum(GR.meta&&GR.meta.orcamento_total)||115;
   var base=L.filter(function(x){return !x.semCid;});
   base.forEach(function(x){
     x.ctrS=(x.cl+K1*ctrM)/(x.b+K1);x.txS=(x.cl?(x.cv+K2*txM)/(x.cl+K2):txM);
@@ -15679,60 +15690,98 @@ function grAnalise(){
     else{var a=Math.round(((fs/fa)-1)*100/5)*5;x.aj=Math.max(-50,Math.min(50,a))||0;x.acao=x.aj>=10?'mais':x.aj<=-10?'menos':'manter';}
   });
   L.forEach(function(x){if(x.semCid){x.sug=null;x.atual=x.g/dias;x.cpa=x.cv?x.g/x.cv:null;x.shB=T.b?x.b/T.b:0;x.acao='—';}});
+  // aj = mudança relativa. Vira ajuste TOTAL de lance sobre o que valia no período e é comparado com o de hoje.
+  base.forEach(function(x){
+    x.alvo=grAlvoDe(x);x.ajAtual=x.alvo?(x.alvo.aj||0):null;
+    if(x.aj==null||!x.alvo){x.acao=x.aj==null?x.acao:'info';return;}
+    var ajPer=x.ajAtual;Object.keys(GR_AJ_ANTES).forEach(function(dt){if(ate<dt)ajPer=(GR_AJ_ANTES[dt][x.uf]!=null?GR_AJ_ANTES[dt][x.uf]:0);});
+    var tot=Math.round((((1+ajPer/100)*(1+x.aj/100))-1)*100/5)*5;x.ajNovo=Math.max(-50,Math.min(50,tot));
+    var d=x.ajNovo-x.ajAtual;x.acao=d>=10?'mais':d<=-10?'menos':'manter';
+  });
   return {L:L,T:T,dias:dias,orc:orc,ctrM:ctrM,txM:txM};
 }
+// Local do filtro que controla o lance desta linha: o próprio estado/cidade, ou a única cidade do estado no filtro
+function grAlvoDe(x){
+  var f=grNoFiltro(x);if(!f)return null;
+  if(f.parcial){var cs=grAlvosCamp().filter(function(t){return t.sit==='incluído'&&t.uf===x.uf;});return cs.length===1?cs[0]:null;}
+  return f;
+}
+function grAlvosCamp(){var vis={};return (GR.alvos||[]).filter(function(t){if(GR.camp&&t.camp!==GR.camp)return false;var k=gaNorm(t.nome)+'|'+t.uf+'|'+t.sit;if(vis[k])return false;vis[k]=1;return true;});}
 function grNoFiltro(x){
-  var a=GR.alvos||[],n=gaNorm(x.nome);
+  var a=grAlvosCamp(),n=gaNorm(x.nome);
   var cid=a.filter(function(t){return t.sit==='incluído'&&t.tipo!=='State'&&t.tipo!=='Federal District'&&gaNorm(t.nome)===n&&(!t.uf||!x.uf||t.uf===x.uf);})[0];
   if(cid)return cid;
   var est=a.filter(function(t){return t.sit==='incluído'&&(t.tipo==='State'||t.tipo==='Federal District')&&t.uf===x.uf;})[0];
   if(est)return est;
-  if(GR.nivel!=='cid'){var cs=a.filter(function(t){return t.sit==='incluído'&&t.uf===x.uf;});if(cs.length)return {parcial:true,nomes:cs.map(function(t){return t.nome;})};}
+  if(GR.nivel!=='cid'){var cs=a.filter(function(t){return t.sit==='incluído'&&t.uf===x.uf;});if(cs.length)return {parcial:true,nomes:cs.map(function(t){return grNomeCid(t.nome);})};}
   return null;
 }
 function gaNorm(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();}
 function grExpansao(an){
   // 1) cidade alvo com muita busca e lead barato → abrir o estado / cidades vizinhas
   // 2) estado alvo inteiro → cidades com mais busca e lead bom viram alvo próprio com ajuste positivo
-  var out=[],a=GR.alvos||[],cpaM=an.T.cv?an.T.g/an.T.cv:null;
-  var porUf={};(GR.geo||[]).forEach(function(r){if(GR.fonte==='robo'&&(r.data<GR.de||r.data>GR.ate))return;if(!r.cidade)return;var k=r.uf+'|'+r.cidade;var o=porUf[k]||(porUf[k]={uf:r.uf,nome:r.cidade,b:0,cl:0,g:0,cv:0});o.b+=r.b;o.cl+=r.cl;o.g+=r.g;o.cv+=r.cv;});
+  var out=[],a=grAlvosCamp(),cpaM=an.T.cv?an.T.g/an.T.cv:null;
+  var porUf={};(GR.geo||[]).forEach(function(r){if(GR.fonte==='robo'&&(r.data<GR.de||r.data>GR.ate))return;if(!r.cidade)return;if(GR.camp&&r.camp!==GR.camp)return;var k=r.uf+'|'+r.cidade;var o=porUf[k]||(porUf[k]={uf:r.uf,nome:r.cidade,b:0,cl:0,g:0,cv:0});o.b+=r.b;o.cl+=r.cl;o.g+=r.g;o.cv+=r.cv;});
   var cids=Object.keys(porUf).map(function(k){return porUf[k];});
   a.filter(function(t){return t.sit==='incluído'&&t.tipo==='City';}).forEach(function(t){
     var c=cids.filter(function(x){return gaNorm(x.nome)===gaNorm(t.nome);})[0];
     var estadoInteiro=a.some(function(s){return s.sit==='incluído'&&s.uf===t.uf&&(s.tipo==='State'||s.tipo==='Federal District');});
     if(c&&!estadoInteiro&&c.b>=300&&c.cv>0&&cpaM&&c.g/c.cv<=cpaM*1.2)
-      out.push({t:'Ampliar '+t.nome+' ('+t.uf+')',d:c.b.toLocaleString('pt-BR')+' buscas e lead a '+gaBRL(c.g/c.cv)+' (média '+gaBRL(cpaM)+'). Hoje só a cidade está no filtro: vale incluir as cidades vizinhas ou o estado inteiro com lance menor.'});
+      out.push({t:'Ampliar '+grNomeCid(t.nome)+' ('+t.uf+')',d:c.b.toLocaleString('pt-BR')+' buscas e lead a '+gaBRL(c.g/c.cv)+' (média '+gaBRL(cpaM)+'). Hoje só a cidade está no filtro: vale incluir as cidades vizinhas ou o estado inteiro com lance menor.'});
   });
   a.filter(function(t){return t.sit==='incluído'&&(t.tipo==='State'||t.tipo==='Federal District');}).forEach(function(t){
-    var dentro=cids.filter(function(x){return x.uf===t.uf;}).sort(function(x,y){return y.b-x.b;});
+    var dentro=cids.filter(function(x){return x.uf===t.uf;}).sort(function(x,y){return y.b-x.b;});if(dentro.length<2)return;
     var tot=dentro.reduce(function(s,x){return s+x.b;},0)||1;
     dentro.slice(0,3).forEach(function(x){
       var ja=a.some(function(s){return s.sit==='incluído'&&s.tipo==='City'&&gaNorm(s.nome)===gaNorm(x.nome);});
       var tx=x.cl?x.cv/x.cl:0;
-      if(!ja&&x.b/tot>=0.15&&x.cl>=10&&tx>=an.txM)out.push({t:'Destacar '+x.nome+' dentro de '+t.nome,d:Math.round(x.b/tot*100)+'% das buscas do estado e taxa de lead de '+(tx*100).toFixed(1).replace('.',',')+'% (média '+(an.txM*100).toFixed(1).replace('.',',')+'%). Adicionar a cidade como local próprio permite dar +15% a +30% de lance só nela.'});
+      if(!ja&&x.b/tot>=0.15&&x.cl>=10&&tx>=an.txM)out.push({t:'Destacar '+grNomeCid(x.nome)+' dentro de '+grNomeUf(t.uf,t.nome),d:Math.round(x.b/tot*100)+'% das buscas do estado e taxa de lead de '+(tx*100).toFixed(1).replace('.',',')+'% (média '+(an.txM*100).toFixed(1).replace('.',',')+'%). Adicionar a cidade como local próprio permite dar +15% a +30% de lance só nela.'});
     });
   });
   return out;
 }
 
+function grPedidoId(x){return 'lance-'+GR.ate+'-'+gaNorm((x.alvo&&x.alvo.nome)||x.nome).replace(/[^a-z0-9]+/g,'-')+'-'+String(x.ajNovo).replace('-','m');}
+function grStatusPedido(id){
+  var e=GR.exec[id];if(e)return e.resultado==='ok'?{c:'ga-ok',t:'✅ aplicada '+String(e.quando||'').replace('T',' ').slice(5,16)}:{c:'ga-red',t:'⚠️ erro: '+String(e.detalhe||'').slice(0,60)};
+  var p=GR.pedidos[id];if(p&&p.status==='aprovada')return {c:'ga-warn',t:'⏳ na fila (entra em até 1 hora)'};
+  return null;
+}
 function grRecomendacao(an){
   var base=an.L.filter(function(x){return !x.semCid&&x.aj!=null;});
-  var mais=base.filter(function(x){return x.acao==='mais';}).sort(function(a,b){return (b.sug-b.proj)-(a.sug-a.proj);});
-  var menos=base.filter(function(x){return x.acao==='menos';}).sort(function(a,b){return (a.sug-a.proj)-(b.sug-b.proj);});
-  var manter=base.filter(function(x){return x.acao==='manter';});
-  var cpaM=an.T.cv?an.T.g/an.T.cv:0;
-  var parc=function(x){var f=grNoFiltro(x);return f&&f.parcial?' Hoje só '+f.nomes.join(', ')+' está no filtro: dá para abrir mais cidades desse estado.':'';};
-  var li=function(x,tipo){
-    var por=tipo==='mais'?(x.cpa!=null&&x.cpa<cpaM?'lead a '+gaBRL(x.cpa)+', abaixo da média de '+gaBRL(cpaM):Math.round(x.shB*100)+'% das buscas e taxa de lead acima da média'):
-      (x.cpa==null?'sem leads no período':'lead a '+gaBRL(x.cpa)+', acima da média de '+gaBRL(cpaM));
-    return '<li><b>'+gaEsc(x.nome)+'</b> '+(x.aj>0?'+':'')+x.aj+'% no lance · de '+gaBRL(x.proj)+' para <b>'+gaBRL(x.sug)+'/dia</b>. '+gaEsc(por.charAt(0).toUpperCase()+por.slice(1))+'.'+gaEsc(tipo==='mais'?parc(x):'')+'</li>';};
-  var ganho=mais.reduce(function(a,x){return a+(x.sug-x.proj);},0);
-  var h='<div class="ga-card" style="border-color:#bfdbfe;background:#f8fbff"><h3>🎯 Recomendação para '+gaBRL(an.orc)+'/dia</h3><div class="ga-muted">Com base em '+an.dias+' dias ('+goFmt(GR.de)+' a '+goFmt(GR.ate)+'). Leads = conversões do Google até a Fase 2 medir mensagens reais.</div>';
-  if(mais.length)h+='<div style="margin-top:10px"><b style="color:#166534">Investir mais</b><ul style="margin:4px 0 0;padding-left:18px;line-height:1.6">'+mais.map(function(x){return li(x,'mais');}).join('')+'</ul></div>';
-  if(menos.length)h+='<div style="margin-top:10px"><b style="color:#991b1b">Investir menos</b><ul style="margin:4px 0 0;padding-left:18px;line-height:1.6">'+menos.map(function(x){return li(x,'menos');}).join('')+'</ul></div>';
-  if(manter.length)h+='<div style="margin-top:10px"><b>Manter como está:</b> '+manter.map(function(x){return gaEsc(x.nome);}).join(', ')+'.</div>';
-  if(mais.length)h+='<div class="ga-muted" style="margin-top:10px">Isso move cerca de '+gaBRL(ganho)+'/dia das regiões caras para as que trazem lead mais barato, sem aumentar o orçamento.</div>';
+  var acoes=base.filter(function(x){return x.acao==='mais'||x.acao==='menos';}).sort(function(a,b){return Math.abs(b.ajNovo-b.ajAtual)-Math.abs(a.ajNovo-a.ajAtual);});
+  var ok=base.filter(function(x){return x.acao==='manter';}),info=base.filter(function(x){return x.acao==='info'&&Math.abs(x.aj)>=10;});
+  var cpaM=an.T.cv?an.T.g/an.T.cv:0;GR._acoes=acoes;
+  var h='<div class="ga-card" style="border-color:#bfdbfe;background:#f8fbff"><h3>🎯 Sugestões para '+gaEsc(GR.camp||'a conta')+' · '+gaBRL(an.orc)+'/dia</h3>'+
+    '<div class="ga-muted">Base: '+an.dias+' dias ('+goFmt(GR.de)+' a '+goFmt(GR.ate)+'), custo médio por lead '+gaBRL(cpaM)+'. Marque as que você aprova e toque em <b>Aplicar marcadas</b>: o robô aplica no Google Ads em até 1 hora e o resultado aparece aqui.</div>';
+  if(!acoes.length)h+='<div style="margin-top:10px">Nenhum ajuste de lance necessário neste período: os lances de hoje já estão perto do ideal.</div>';
+  else h+='<div style="margin-top:8px">'+acoes.map(function(x,i){
+    var id=grPedidoId(x),st=grStatusPedido(id),cor=x.acao==='mais'?'#166534':'#991b1b';
+    var por=x.cpa==null?'sem leads no período':'lead a '+gaBRL(x.cpa)+(x.cpa<cpaM?' (abaixo da média)':' (acima da média)');
+    var onde=x.alvo&&gaNorm(x.alvo.nome)!==gaNorm(x.nome)?' (no filtro: '+grNomeCid(x.alvo.nome)+')':'';
+    return '<label class="ga-item" style="cursor:'+(st?'default':'pointer')+'"><input type="checkbox" data-rec="'+i+'"'+(st?' disabled checked':(GR.marc[id]?' checked':''))+'><div style="flex:1">'+
+      '<div class="ga-t"><span style="color:'+cor+'">'+(x.acao==='mais'?'▲ Investir mais':'▼ Investir menos')+'</span> · '+gaEsc(x.nome)+gaEsc(onde)+'</div>'+
+      '<div>Lance '+(x.ajAtual>0?'+':'')+x.ajAtual+'% → <b>'+(x.ajNovo>0?'+':'')+x.ajNovo+'%</b> · verba de '+gaBRL(x.proj)+' para <b>'+gaBRL(x.sug)+'/dia</b></div>'+
+      '<div class="ga-muted">'+gaEsc(por.charAt(0).toUpperCase()+por.slice(1))+' · '+x.cl+' cliques e '+Math.round(x.cv)+' leads no período.</div>'+
+      (st?'<div style="margin-top:3px"><span class="ga-pill '+st.c+'">'+gaEsc(st.t)+'</span></div>':'')+'</div></label>';}).join('')+'</div>'+
+    (GR.fonte==='robo'?'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ga-btn" data-a="grAplicar">✔ Aplicar marcadas</button><button type="button" class="ga-btn sec" data-a="grMarcarTodas">Marcar todas</button></div>':'');
+  if(ok.length)h+='<div style="margin-top:10px"><b>Já estão no ponto:</b> '+ok.map(function(x){return gaEsc(x.nome)+' ('+(x.ajAtual>0?'+':'')+x.ajAtual+'%)';}).join(', ')+'.</div>';
+  if(info.length)h+='<div class="ga-muted" style="margin-top:8px">Sem ajuste automático (o estado tem mais de uma cidade no filtro ou não está no filtro): '+info.map(function(x){return gaEsc(x.nome)+' '+(x.aj>0?'+':'')+x.aj+'%';}).join(', ')+'. Me peça na conversa se quiser mexer nesses.</div>';
   return h+'</div>';
+}
+function grAplicar(btn){
+  var sel=(GR._acoes||[]).filter(function(x){var id=grPedidoId(x);return GR.marc[id]&&!grStatusPedido(id);});
+  if(!sel.length){alert('Marque pelo menos uma sugestão.');return;}
+  var txt=sel.map(function(x){return '• '+x.nome+': lance '+(x.ajAtual>0?'+':'')+x.ajAtual+'% → '+(x.ajNovo>0?'+':'')+x.ajNovo+'%';}).join('\n');
+  if(!confirm('Aplicar no Google Ads ('+GR.camp+'):\n\n'+txt+'\n\nO robô aplica em até 1 hora. Dá para desfazer depois.'))return;
+  btn.disabled=true;btn.textContent='Enviando…';
+  var quem=rvMeGa(),agora=new Date().toISOString();
+  Promise.all(sel.map(function(x){var id=grPedidoId(x);
+    var ped={id:id,titulo:(x.acao==='mais'?'Investir mais':'Investir menos')+' · '+x.nome+': lance '+x.ajAtual+'% → '+x.ajNovo+'%',status:'aprovada',aprovado_por:quem,em:agora,
+      acao:{tipo:'lance_local',campanha:GR.camp,local:x.alvo.nome,ajuste_pct:x.ajNovo},antes:{periodo:GR.de+' a '+GR.ate,cliques:x.cl,leads:Math.round(x.cv),gasto:Math.round(x.g*100)/100,cpa:x.cpa==null?null:Math.round(x.cpa*100)/100,ajuste:x.ajAtual}};
+    return gaFb('pedidos/'+id,'PUT',ped).then(function(){GR.pedidos[id]=ped;delete GR.marc[id];});}))
+    .then(function(){alert('Pronto! '+sel.length+' mudança(s) na fila. O robô aplica em até 1 hora e o status aparece aqui.');gaDraw();})
+    .catch(function(e){alert('Não consegui enviar: '+e.message);btn.disabled=false;btn.textContent='✔ Aplicar marcadas';});
 }
 // ---------------- 📱 Hoje: resumo diário do gestor (googleads/diario.json, escrito pela rotina diária) ----------------
 var GH={dados:null,carr:false,erro:'',idx:0};
@@ -15790,6 +15839,7 @@ function gaRegioes(){
     '<label>De<br><input type="date" data-g="de" value="'+GR.de+'" min="'+GR.min+'" max="'+GR.max+'"'+(robo?'':' disabled')+' class="ga-in"></label>'+
     '<label>Até<br><input type="date" data-g="ate" value="'+GR.ate+'" min="'+GR.min+'" max="'+GR.max+'"'+(robo?'':' disabled')+' class="ga-in"></label>'+
     (robo?'<div class="ga-sub" style="margin:0">'+btn('grPre','7','7 dias')+btn('grPre','30','30 dias')+btn('grPre','90','90 dias')+'</div>':'')+
+    (GR.camps.length>1?'<label>Campanha<br><select data-g="camp" class="ga-in">'+GR.camps.map(function(c){return '<option'+(GR.camp===c?' selected':'')+'>'+gaEsc(c)+'</option>';}).join('')+'</select></label>':'')+
     '<label>Estado<br><select data-g="uf" class="ga-in"><option value="">Todos</option>'+Object.keys(ufs).sort().map(function(u){return '<option'+(GR.uf===u?' selected':'')+'>'+u+'</option>';}).join('')+'</select></label>'+
     '<div><span class="ga-muted">Orçamento da conta</span><br><b style="font-size:15px">'+gaBRL(an.orc)+'/dia</b> <span class="ga-muted">'+(robo?'lido do Google Ads':'Pesquisa, desde 30/11')+'</span></div></div>'+
     '<div class="ga-sub" style="margin:10px 0 0">'+btn('grNivel','uf','Por estado',GR.nivel!=='cid')+(robo?btn('grNivel','cid','Por cidade',GR.nivel==='cid'):'')+'</div>'+
@@ -15799,9 +15849,9 @@ function gaRegioes(){
     '<div class="ga-kpi"><span class="ga-muted">Gasto · por dia</span><b>'+gaBRL(T.g)+'</b><span class="ga-muted">'+gaBRL(T.g/an.dias)+'/dia em '+an.dias+' dias</span></div></div></div>';
   h+=grRecomendacao(an);
   // Filtro atual
-  var inc=(GR.alvos||[]).filter(function(t){return t.sit==='incluído';}),exc=(GR.alvos||[]).filter(function(t){return t.sit!=='incluído';});
-  var chip=function(t){return '<span class="ga-chip">'+gaEsc(t.nome)+(t.uf&&t.tipo!=='State'?' <i>'+t.uf+'</i>':'')+(t.tipo==='State'||t.tipo==='Federal District'?' <i>estado</i>':'')+(t.aj?' <b class="'+(t.aj>0?'up':'dn')+'">'+(t.aj>0?'+':'')+t.aj+'%</b>':'')+'</span>';};
-  h+='<div class="ga-card"><h3>Filtro de regiões hoje na conta</h3><div class="ga-muted">Onde os anúncios podem aparecer'+(robo?' (lido pelo robô em '+gaEsc(String(GR.meta.atualizado||'').replace('T',' ').slice(0,16))+')':' (lido em 01/12/2026)')+'.</div>'+
+  var inc=grAlvosCamp().filter(function(t){return t.sit==='incluído';}),exc=grAlvosCamp().filter(function(t){return t.sit!=='incluído';});
+  var chip=function(t){return '<span class="ga-chip">'+gaEsc(t.tipo==='City'?grNomeCid(t.nome):grNomeUf(t.uf,t.nome))+(t.uf&&t.tipo!=='State'?' <i>'+t.uf+'</i>':'')+(t.tipo==='State'||t.tipo==='Federal District'?' <i>estado</i>':'')+(t.aj?' <b class="'+(t.aj>0?'up':'dn')+'">'+(t.aj>0?'+':'')+t.aj+'%</b>':'')+'</span>';};
+  h+='<div class="ga-card"><h3>Filtro de regiões hoje na conta</h3><div class="ga-muted">Onde os anúncios de '+gaEsc(GR.camp||'todas as campanhas')+' podem aparecer'+(robo?' · 🤖 robô atualizado em '+gaEsc(String(GR.meta.atualizado||'').replace('T',' ').slice(0,16)):' (lido em 01/12/2026)')+'.</div>'+
     '<div style="margin-top:8px"><b>Incluídos ('+inc.length+')</b><div class="ga-chips">'+inc.map(chip).join('')+'</div></div>'+
     (exc.length?'<div style="margin-top:8px"><b>Excluídos ('+exc.length+')</b><div class="ga-chips">'+exc.map(chip).join('')+'</div></div>':'')+'</div>';
   // Tabela + investimento
@@ -15824,7 +15874,7 @@ function gaRegioes(){
   // Expansão
   var ex=grExpansao(an);
   h+='<div class="ga-card"><h3>Onde abrir mais regiões</h3>'+(ex.length?ex.map(function(e){return '<div class="ga-item"><div>📍</div><div><div class="ga-t">'+gaEsc(e.t)+'</div><div class="ga-muted">'+gaEsc(e.d)+'</div></div></div>';}).join(''):'<div class="ga-muted">'+(robo?'Nenhuma sugestão neste período.':'As sugestões por cidade aparecem quando o robô diário estiver ligado (ele traz as buscas de cada cidade dentro dos estados).')+'</div>')+
-    '<div class="ga-muted" style="margin-top:8px">Nada aqui muda a conta sozinho. As mudanças são aplicadas no Google Ads com a sua aprovação.</div></div>';
+    '<div class="ga-muted" style="margin-top:8px">Abrir cidades novas ainda é feito por mim pelo Chrome: me peça na conversa a que você quer.</div></div>';
   return h;
 }
 // ---------------- Tráfego orgânico (conteúdo diário) ----------------
@@ -15879,6 +15929,8 @@ function gaClick(ev){
   if(a==='sub'){GA.sub=v;if(v==='organico')goCarregar();if(v==='hoje')ghCarregar();gaDraw();window.scrollTo(0,0);}
   else if(a==='ghDia'){GH.idx=Math.max(0,+v);gaDraw();window.scrollTo(0,0);}
   else if(a==='grNivel'){GR.nivel=v;gaDraw();}
+  else if(a==='grMarcarTodas'){(GR._acoes||[]).forEach(function(x){var id=grPedidoId(x);if(!grStatusPedido(id))GR.marc[id]=1;});gaDraw();}
+  else if(a==='grAplicar'){grAplicar(b);}
   else if(a==='grOrd'){GR.ord=v;gaDraw();}
   else if(a==='grPre'){var d=new Date(GR.max+'T12:00:00');GR.ate=GR.max;d.setDate(d.getDate()-(+v-1));GR.de=grIso(d)<GR.min?GR.min:grIso(d);gaDraw();}
   else if(a==='grCfg'){var id=prompt('Cole o ID da planilha do robô do Google Ads (aparece no log do script):',(GR.cfg&&GR.cfg.sheetId)||'');if(id==null)return;id=id.trim().replace(/^.*\/d\/([^/]+).*$/,'$1');
@@ -15895,8 +15947,10 @@ function gaClick(ev){
 }
 function rvMeGa(){return typeof rvMe==='function'?rvMe():(STATE.usuarioLogado||'');}
 function gaChange(ev){
+  var rec=ev.target.getAttribute&&ev.target.getAttribute('data-rec');
+  if(rec!=null){var x=(GR._acoes||[])[+rec];if(x){var id=grPedidoId(x);if(ev.target.checked)GR.marc[id]=1;else delete GR.marc[id];}return;}
   var g=ev.target.getAttribute&&ev.target.getAttribute('data-g');
-  if(g){var v=ev.target.value;if(g==='orc')GR.orc=Math.max(0,Number(v)||0);else if(g==='uf')GR.uf=v;else if(v){GR[g]=v;if(GR.de>GR.ate){var t=GR.de;GR.de=GR.ate;GR.ate=t;}}gaDraw();return;}
+  if(g){var v=ev.target.value;if(g==='orc')GR.orc=Math.max(0,Number(v)||0);else if(g==='uf')GR.uf=v;else if(g==='camp')GR.camp=v;else if(v){GR[g]=v;if(GR.de>GR.ate){var t=GR.de;GR.de=GR.ate;GR.ate=t;}}gaDraw();return;}
   var i=ev.target;if(!i.matches||!i.matches('input[type=checkbox][data-id]'))return;
   var id=i.getAttribute('data-id'),v={ok:i.checked,u:(typeof rvMe==='function'?rvMe():(STATE.usuarioLogado||'')),em:new Date().toLocaleDateString('pt-BR'),ts:Date.now()};
   GA.check=GA.check||{};var antes=GA.check[id];GA.check[id]=v;gaDraw();

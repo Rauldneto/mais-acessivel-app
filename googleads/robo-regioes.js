@@ -163,10 +163,15 @@ function gravaResumo(ss, tz) {
 
 // ---------------- Aplicar mudanças aprovadas ----------------
 var URL_APROVADAS = 'https://rauldneto.github.io/mais-acessivel-app/googleads/aprovadas.json';
+var URL_PEDIDOS = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com/leadsOnline/googleAds/pedidos.json';
 function aplicaAprovadas(ss, tz) {
-  var lista;
+  var lista = [];
   try { lista = JSON.parse(UrlFetchApp.fetch(URL_APROVADAS + '?t=' + Date.now(), { muteHttpExceptions: true }).getContentText()).acoes || []; }
-  catch (e) { Logger.log('Sem aprovadas.json: ' + e); return; }
+  catch (e) { Logger.log('Sem aprovadas.json: ' + e); }
+  // pedidos marcados pelo Raul no app (Lead › Google Ads › Regiões › Aplicar marcadas)
+  try { var ped = JSON.parse(UrlFetchApp.fetch(URL_PEDIDOS, { muteHttpExceptions: true }).getContentText()) || {};
+        Object.keys(ped).forEach(function (k) { if (ped[k] && ped[k].acao) lista.push(ped[k]); }); }
+  catch (e) { Logger.log('Sem pedidos do app: ' + e); }
   var sh = ss.getSheetByName('execucoes') || ss.insertSheet('execucoes');
   if (sh.getLastRow() === 0) sh.appendRow(['id', 'quando', 'resultado', 'detalhe']);
   var feitos = {}; if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().forEach(function (r) { feitos[r[0]] = 1; });
