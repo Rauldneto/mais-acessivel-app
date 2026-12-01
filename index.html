@@ -9068,7 +9068,7 @@ function lvFiltrosVazios(){return {q:'',uf:'',cidade:'',bairro:'',quadra:'',lote
   m2max:'',semInfo:true,encerrados:false,ordem:'data'};}
 var LV={ext:null,sites:null,carregandoSites:false,coleta:{},rodando:false,limite:48,novosSites:'',addMsg:'',addRodando:false,
   mostrarSites:true,f:lvFiltrosVazios()};
-try{var _lvf=JSON.parse(localStorage.getItem('ma_leilao_filtros')||'null');if(_lvf){LV.f=Object.assign(LV.f,_lvf);LV.f.tipos=(LV.f.tipos||[]).filter(function(t){return LV_TIPOS.indexOf(t)>=0;});}}catch(_e){}
+try{var _lvf=JSON.parse(localStorage.getItem('ma_leilao_filtros')||'null');if(_lvf){Object.keys(_lvf).forEach(function(k){if(!(k in LV.f))delete _lvf[k];});LV.f=Object.assign(LV.f,_lvf);LV.f.tipos=(LV.f.tipos||[]).filter(function(t){return LV_TIPOS.indexOf(t)>=0;});}}catch(_e){}
 LV.vista='lista';LV.mostrarFiltros=true;try{var _lvmf=localStorage.getItem('ma_leilao_filtros_aberto');if(_lvmf!==null)LV.mostrarFiltros=_lvmf==='1';}catch(_e){}
 try{var _lvv=localStorage.getItem('ma_leilao_vista');if(_lvv)LV.vista=_lvv;}catch(_e){}
 try{var _lvs=localStorage.getItem('ma_leilao_sites_aberto');if(_lvs!==null)LV.mostrarSites=_lvs==='1';}catch(_e){}
@@ -9267,6 +9267,7 @@ function lvExtrair(it){
   if(c.suites&&(!c.quartos||c.quartos<c.suites))c.quartos=c.suites;
   Object.keys(c).forEach(function(k){if(c[k]==null&&it[k]!=null&&k!=='fin')delete c[k];});
   Object.assign(it,c);
+  it.cidade=lvLimparCidade(it.cidade);
   it.tipo=lvClassificar(it);
   if(it.tipo==='Apartamento')it.areaTerreno=null;
   // lote/rural: "área privativa" é a do terreno
@@ -9278,6 +9279,13 @@ function lvExtrair(it){
   it.porHa=it.valor&&it.hectares&&rural?Math.round(it.valor/it.hectares):null;
   it.praca=it.valor2&&it.data1&&it.data1<Date.now()?2:(it.valor1&&it.valor2?1:null);
   return it;
+}
+// "no município de Peixe" -> "Peixe"; texto longo demais não é cidade
+function lvLimparCidade(c){
+  c=String(c||'').trim();if(!c)return '';
+  c=c.replace(/^.*\b(?:munic[ií]pio|cidade|comarca|zona rural|distrito)\s+de\s+/i,'').replace(/^(?:em|na|no|de)\s+/i,'').trim();
+  var w=c.split(/\s+/);if(w.length>5||c.length>40||/im[oó]vel|direitos|lote|quadra|rua|fazenda/i.test(c))return '';
+  return c;
 }
 var LV_PREF_BAIRRO='(?:setor|st\\.|jardim|jd\\.?|residencial|res\\.|parque|pq\\.|vila|vl\\.|conjunto|cj\\.|loteamento|chacaras|recanto|bairro|nucleo|alphaville)';
 function lvBairro(bruto,it){
@@ -9449,10 +9457,17 @@ function lvGenericoCartoes(d,base,host){
     if(!achou||usados.indexOf(achou.el)>=0)return;
     usados.push(achou.el);
     var el2=achou.el,txt=el2.textContent.replace(/\s+/g,' ').trim();
-    var h=el2.querySelector('h1,h2,h3,h4,h5,.titulo,.title,[class*=titulo],[class*=title]');
-    var titulo=(h&&h.textContent.replace(/\s+/g,' ').trim())||'';
-    if(titulo.length<12){var ps=Array.prototype.map.call(el2.querySelectorAll('p,a,span,div'),function(x){return x.children.length?'':x.textContent.replace(/\s+/g,' ').trim();}).filter(function(s){return s.length>=15&&!/R\$/.test(s);});
-      ps.sort(function(a,b){return b.length-a.length;});titulo=(titulo?titulo+' - ':'')+(ps[0]||txt.slice(0,120));}
+    var ruim=/R\$|^(lance|maior lance|lance inicial|lotes? em destaque|ver (mais|detalhes)|detalhes|encerra|aberto|\d+[ºª]? (pra[çc]a|leil))/i;
+    var hs=Array.prototype.map.call(el2.querySelectorAll('h1,h2,h3,h4,h5,.titulo,.title,[class*=titulo],[class*=title]'),function(x){return x.textContent.replace(/\s+/g,' ').trim();}).filter(function(s){return s.length>=8&&!ruim.test(s);});
+    var titulo=hs[0]||'';
+    if(titulo.length<20){var ps=Array.prototype.map.call(el2.querySelectorAll('p,a,span,div,li,strong'),function(x){return x.children.length?'':x.textContent.replace(/\s+/g,' ').trim();}).filter(function(s){return s.length>=15&&!ruim.test(s);});
+      ps.sort(function(a,b){return b.length-a.length;});if(ps[0])titulo=titulo&&ps[0].indexOf(titulo)<0?titulo+' - '+ps[0]:ps[0];}
+    if(!titulo)return;
+    // descarta menus, planos, categorias e veículos
+    var lk=lvSemAcento(achou.link),tt=lvSemAcento(titulo+' '+txt.slice(0,400));
+    if(/checkout|assinatura|planos?\b|cadastro|login|precoinicio|categoria|leiloes-(judiciais|extrajudiciais)$/.test(lk))return;
+    if(/^(imoveis (de|ate|acima)|judicial \d|extrajudicial \d|mensal|anual)/.test(lvSemAcento(titulo)))return;
+    if(/\b(veiculo|automovel|carro|moto(cicleta)?|caminhao|onibus|trator|ano \d{4} modelo|placa [a-z]{3})\b/.test(tt)&&!lvTipoDe(titulo))return;
     var vals=(txt.match(/R\$\s*[\d.]+(?:,\d{2})?/g)||[]).map(lvNum).filter(function(v){return v&&v>=1000;});
     var datas=(txt.match(/\d{2}\/\d{2}\/\d{4}(?:\D{1,6}\d{1,2}[:h]\d{2})?/g)||[]).map(lvDataBR).filter(Boolean);
     var img=el2.querySelector('img');var src=img?(img.getAttribute('data-src')||img.getAttribute('data-lazy-src')||img.getAttribute('src')||''):'';
@@ -9629,7 +9644,9 @@ function lvDesconto(it){
   return null;
 }
 function lvFiltrar(){
-  var f=LV.f,si=f.semInfo!==false,q=lvSemAcento(f.q).split(/\s+/).filter(Boolean);
+  var f=LV.f,si=f.semInfo!==false;
+  // busca livre: vírgula ou "ou" separa alternativas (basta uma bater); dentro de cada uma, todas as palavras
+  var q=lvSemAcento(f.q).split(/\s*(?:,|;|\bou\b)\s*/).map(function(t){return t.split(/\s+/).filter(function(w){return w&&!/^(de|da|do|das|dos|e)$/.test(w);});}).filter(function(a){return a.length;});
   var cid=lvSemAcento(f.cidade).trim(),bai=lvSemAcento(f.bairro).trim(),qd=lvSemAcento(f.quadra).trim(),lt=lvSemAcento(f.lote).trim();
   var N=function(k){return lvNum(f[k]);};
   var vmin=N('vmin'),vmax=N('vmax'),dmin=N('desc'),atMin=N('atMin'),atMax=N('atMax'),acMin=N('acMin'),acMax=N('acMax'),haMin=N('haMin'),haMax=N('haMax'),
@@ -9643,7 +9660,9 @@ function lvFiltrar(){
     var semLocal=!it.uf&&!it.cidade;
     if(f.uf&&it.uf!==f.uf&&!(semLocal&&si))return false;
     if(cid&&lvSemAcento(it.cidade+' '+it.titulo+' '+it.endereco).indexOf(cid)<0&&!(semLocal&&si))return false;
-    if(bai){var tb=lvSemAcento((it.bairro||'')+' '+it.titulo+' '+(it.endereco||''));if(tb.indexOf(bai)<0&&!(!it.bairro&&si))return false;}
+    if(bai){var tb=lvSemAcento((it.bairro||'')+' '+it.titulo+' '+(it.endereco||'')+' '+(it.desc||'').slice(0,800));
+      var ok=bai.split(/\s*[,;]\s*/).filter(Boolean).some(function(b){return tb.indexOf(b.trim())>=0;});
+      if(!ok&&!(!it.bairro&&si))return false;}
     if(qd&&lvSemAcento(it.quadra||'')!==qd&&!(it.quadra==null&&si))return false;
     if(lt&&lvSemAcento(it.lote||'').split('/').indexOf(lt)<0&&lvSemAcento(it.lote||'')!==lt&&!(it.lote==null&&si))return false;
     if(f.condominio==='sim'&&it.condominio!==true)return false;
@@ -9670,7 +9689,8 @@ function lvFiltrar(){
     if(!igual(it.ocupacao,f.ocupacao))return false;
     if(!igual(it.debitos,f.debitos))return false;
     if(!faixa(it.m2,null,m2max))return false;
-    if(q.length){var t=lvSemAcento([it.titulo,it.cidade,it.uf,it.bairro,it.endereco,it.tipo,it.site,it.comitente,it.desc].join(' '));for(var i=0;i<q.length;i++)if(t.indexOf(q[i])<0)return false;}
+    if(q.length){var t=lvSemAcento([it.titulo,it.cidade,it.uf,it.bairro,it.endereco,it.tipo,it.site,it.comitente,it.desc].join(' '));
+      if(!q.some(function(ws){return ws.every(function(w){return t.indexOf(w)>=0;});}))return false;}
     return true;
   });
   var o=f.ordem;
@@ -9775,7 +9795,7 @@ function lvHtmlFiltros(todos){
   if(!LV.mostrarFiltros)return '<div style="'+LV_CARD+'">'+topo+'</div>';
   return '<div style="'+LV_CARD+'">'+topo+dl+
     '<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">'+
-      '<div style="flex:1;min-width:220px"><label style="'+LV_LBL+'">Busca livre (procura também na descrição)</label>'+lvInp('q','ex.: setor bueno, piscina, esquina, 3 quartos...')+'</div>'+
+      '<div style="flex:1;min-width:220px"><label style="'+LV_LBL+'">Busca livre (procura também na descrição)</label>'+lvInp('q','ex.: parque das flores, urias magalhães (vírgula = um OU outro)')+'</div>'+
       '<div style="min-width:190px"><label style="'+LV_LBL+'">Ordenar por</label>'+lvOpt('ordem',[['data','Data do leilão'],['menor','Menor valor'],['maior','Maior valor'],['desconto','Maior desconto'],['m2','Menor preço por m²'],['area','Maior área']])+'</div>'+
       '<button data-lv="limpar" style="'+lvBtn('#fff','#57534e','1.5px solid #e7e5e4')+'">Limpar filtros'+(nAt?' ('+nAt+')':'')+'</button>'+
     '</div>'+
@@ -9785,7 +9805,7 @@ function lvHtmlFiltros(todos){
     '<div style="'+g+'">'+
       lvCampo('Estado',lvOpt('uf',ufs))+
       lvCampo('Cidade',lvInp('cidade','ex.: Goiânia',false,'lvDlCid'))+
-      lvCampo('Bairro / setor',lvInp('bairro','ex.: Setor Bueno',false,'lvDlBai'))+
+      lvCampo('Bairro / setor',lvInp('bairro','ex.: Setor Bueno, Jardim América',false,'lvDlBai'))+
       lvCampo('Quadra',lvInp('quadra','ex.: 39'))+
       lvCampo('Lote',lvInp('lote','ex.: 14'))+
       lvCampo('Condomínio',lvOpt('condominio',[['','Tanto faz'],['sim','Só em condomínio'],['nao','Fora de condomínio']]))+
@@ -9937,6 +9957,34 @@ function lvBaixarPlanilha(){
   document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);
 }
 
+var LV_ROTULOS={q:'Busca livre',uf:'Estado',cidade:'Cidade',bairro:'Bairro',quadra:'Quadra',lote:'Lote',condominio:'Condomínio',tipos:'Tipo de imóvel',
+  atMin:'Terreno mín.',atMax:'Terreno máx.',acMin:'Construída mín.',acMax:'Construída máx.',haMin:'Hectares mín.',haMax:'Hectares máx.',quartos:'Quartos',suites:'Suítes',vagas:'Vagas',
+  piscina:'Piscina',modalidade:'Modalidade',praca:'Praça',vmin:'Valor mín.',vmax:'Valor máx.',de:'Data de',ate:'Data até',desc:'Desconto',fin:'Aceita financiamento',fgts:'Aceita FGTS',
+  parc:'Aceita parcelamento',ocupacao:'Ocupação',debitos:'Dívidas',m2max:'Preço por m²'};
+// Mostra quais filtros estão zerando o resultado e quantos imóveis apareceriam sem cada um
+function lvHtmlDiagnostico(n){
+  var f0=LV.f,vaz=lvFiltrosVazios(),ORD=['uf','cidade','bairro','quadra','lote','condominio','tipos','atMin','atMax','acMin','acMax','haMin','haMax','quartos','suites','vagas','piscina','vmin','vmax','m2max','desc','modalidade','praca','ocupacao','debitos','de','ate','fin','fgts','parc','q'],
+    ativos=ORD.filter(function(k){if(k==='ordem'||k==='semInfo'||k==='encerrados')return false;var a=f0[k];return Array.isArray(a)?a.length:(a&&a!==vaz[k]);});
+  var sug=[];
+  ativos.forEach(function(k){var c=JSON.parse(JSON.stringify(f0));c[k]=vaz[k];LV.f=c;var m=lvFiltrar().length;if(m>n)sug.push([k,m]);});
+  var semI=null;if(f0.semInfo===false){var c2=JSON.parse(JSON.stringify(f0));c2.semInfo=true;LV.f=c2;semI=lvFiltrar().length;}
+  LV.f=f0;
+  sug.sort(function(a,b){return b[1]-a[1];});
+  var h='<div style="'+LV_CARD+';border-color:#fde68a;background:#fffbeb;color:#78350f;font-size:13.5px">'+
+    '<b>'+(n?'Poucos imóveis':'Nenhum imóvel')+' com todos esses filtros juntos.</b> Os sites foram lidos; quem está cortando os resultados são os filtros. Clique para tirar um:'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">';
+  sug.slice(0,8).forEach(function(s){h+='<button data-lv-tirar="'+s[0]+'" style="'+lvBtn('#fff','#92400e','1.5px solid #fcd34d')+';padding:6px 12px">✕ '+lvEsc(LV_ROTULOS[s[0]]||s[0])+' → '+s[1]+' imóve'+(s[1]===1?'l':'is')+'</button>';});
+  if(semI!=null&&semI>n)h+='<button data-lv-tirar="semInfo" style="'+lvBtn('#fff','#92400e','1.5px solid #fcd34d')+';padding:6px 12px">Incluir sem a informação → '+semI+' imóveis</button>';
+  h+='</div>';
+  // funil: aplica os filtros um a um e mostra onde o número cai
+  var c=lvFiltrosVazios();c.semInfo=f0.semInfo;c.encerrados=f0.encerrados;LV.f=c;
+  var passos=['<b>'+lvFiltrar().length+'</b> imóveis no total'];
+  ativos.forEach(function(k){c[k]=JSON.parse(JSON.stringify(f0[k]));LV.f=JSON.parse(JSON.stringify(c));var m=lvFiltrar().length;passos.push(lvEsc(LV_ROTULOS[k]||k)+': <b style="color:'+(m?'#78350f':'#b91c1c')+'">'+m+'</b>');});
+  LV.f=f0;
+  h+='<div style="margin-top:10px;font-size:12.5px;line-height:1.7">Onde o número cai: '+passos.join(' → ')+'</div>';
+  return h+'<div style="font-size:12px;margin-top:8px;color:#92400e">Lembre: muitos anúncios não dizem se aceitam financiamento, quantos quartos têm etc. Esses filtros cortam bastante.</div></div>';
+}
+
 function lvDraw(){
   var root=document.getElementById('lvRoot');if(!root)return;
   // preserva foco/cursor ao redesenhar enquanto o usuário digita
@@ -9970,7 +10018,7 @@ function lvDraw(){
         '<div style="display:flex;border:1.5px solid #e7e5e4;border-radius:8px;overflow:hidden">'+vb('lista','☰ Lista')+vb('cartoes','▦ Cartões')+'</div>'+
         (res.length?'<button data-lv="planilha" style="'+lvBtn('#fff','#15803d','1.5px solid #bbf7d0')+';padding:6px 12px">⬇️ Baixar planilha</button>':'')+
       '</div></div>';
-    if(!res.length)h+='<div style="'+LV_CARD+';text-align:center;color:#78716c">Nenhum imóvel com esses filtros. Tente afrouxar algum ou ligar "Incluir imóveis sem a informação filtrada".</div>';
+    if(res.length<3)h+=lvHtmlDiagnostico(res.length);
     if(LV.vista==='cartoes')h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px">'+mostra.map(lvHtmlCard).join('')+'</div>';
     else h+='<style>@media(max-width:640px){#lvRoot .lvLinha{grid-template-columns:84px 1fr!important}#lvRoot .lvLinha>a:first-child{width:84px!important;height:70px!important;line-height:70px!important}#lvRoot .lvLinhaPreco{grid-column:1/-1;align-items:stretch!important;text-align:left!important;flex-direction:row!important;flex-wrap:wrap;justify-content:space-between}}</style>'+
       '<div style="display:flex;flex-direction:column;gap:10px">'+mostra.map(lvHtmlLinha).join('')+'</div>';
@@ -9990,6 +10038,8 @@ function lvDraw(){
     else if(a==='ext'){STATE.showExtPanel=true;render();}
     else if(a==='limpar'){var o=LV.f.ordem;LV.f=lvFiltrosVazios();LV.f.ordem=o;lvSalvarFiltros();LV.limite=48;lvDraw();}
   };});
+  root.querySelectorAll('[data-lv-tirar]').forEach(function(b){b.onclick=function(){var k=b.getAttribute('data-lv-tirar');
+    if(k==='semInfo')LV.f.semInfo=true;else LV.f[k]=lvFiltrosVazios()[k];lvSalvarFiltros();LV.limite=48;lvDraw();};});
   root.querySelectorAll('[data-lv-vista]').forEach(function(b){b.onclick=function(){LV.vista=b.getAttribute('data-lv-vista');try{localStorage.setItem('ma_leilao_vista',LV.vista);}catch(e){}lvDraw();};});
   var inpN=root.querySelector('#lvNovosSites');
   if(inpN){inpN.oninput=function(){LV.novosSites=inpN.value;};inpN.onkeydown=function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))lvAdicionarSites();};}
