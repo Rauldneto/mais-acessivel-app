@@ -15784,9 +15784,14 @@ function grAplicar(btn){
     .catch(function(e){alert('Não consegui enviar: '+e.message);btn.disabled=false;btn.textContent='✔ Aplicar marcadas';});
 }
 // ---------------- 📱 Hoje: resumo diário do gestor (googleads/diario.json, escrito pela rotina diária) ----------------
-var GH={dados:null,carr:false,erro:'',idx:0};
+var GH={dados:null,carr:false,erro:'',idx:0,vivo:null};
 function ghCarregar(){
   if(GH.carr)return;GH.carr=true;
+  gaFb('config').then(function(c){if(!c||!c.sheetId)return;
+    return Promise.all([grSheet(c.sheetId,'resumo'),grSheet(c.sheetId,'alertas'),grSheet(c.sheetId,'meta')]).then(function(v){
+      var r={};v[0].forEach(function(x){r[x.chave]=x.valor;});var m={};v[2].forEach(function(x){m[x.chave]=x.valor;});
+      GH.vivo={r:r,alertas:v[1],atualizado:m.atualizado||r.gerado};if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();});
+  }).catch(function(){});
   fetch('googleads/diario.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('arquivo '+r.status);return r.json();})
     .then(function(d){GH.dados=d||{dias:[]};GH.erro='';}).catch(function(e){GH.dados=GH.dados||{dias:[]};GH.erro='Não consegui ler o resumo diário ('+e.message+').';})
     .then(function(){GH.carr=false;if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();});
@@ -15796,11 +15801,26 @@ function ghVar(a,b,menorMelhor){
   var p=Math.round((a/b-1)*100);if(!p)return '<span class="gh-v">= média</span>';
   var bom=menorMelhor?p<0:p>0;return '<span class="gh-v '+(bom?'ok':'mau')+'">'+(p>0?'▲ +':'▼ ')+p+'% vs média 7d</span>';
 }
+function ghVivo(completo){
+  var V=GH.vivo;if(!V)return '';var r=V.r,n=function(k){return r[k]===''||r[k]==null?null:grNum(r[k]);};
+  var h='<div class="ga-card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3>🤖 Robô do Google Ads</h3><span class="ga-pill ga-ok">ao vivo · atualizado '+gaEsc(String(V.atualizado||'').replace('T',' ').slice(5,16))+'</span></div>';
+  if(completo){
+    var tile=function(l,v,vr){return '<div class="ga-kpi"><span class="ga-muted">'+l+'</span><b>'+v+'</b>'+(vr||'')+'</div>';};
+    h+='<div class="ga-muted">Ontem ('+goFmt(r.ref)+') comparado com a média dos 7 dias anteriores. Inclui todas as campanhas.</div><div class="ga-kpis gh-kpis">'+
+      tile('Gasto',gaBRL(n('gasto')),ghVar(n('gasto'),n('m7_gasto'),false).replace(/ ok| mau/,''))+tile('Leads (conv.)',n('conv'),ghVar(n('conv'),n('m7_conv'),false))+
+      tile('Custo/lead',n('cpa')!=null?gaBRL(n('cpa')):'—',ghVar(n('cpa'),n('m7_cpa'),true))+tile('Cliques',n('cliques'),ghVar(n('cliques'),n('m7_cliques'),false))+
+      tile('CPC médio',n('cpc')!=null?gaBRL(n('cpc')):'—',ghVar(n('cpc'),n('m7_cpc'),true))+tile('Buscas',n('impr'),ghVar(n('impr'),n('m7_impr'),false))+'</div>';
+  }
+  var al=V.alertas||[];
+  h+=al.length?al.map(function(a){var c={'crítica':'ga-red','alta':'ga-warn'}[a.nivel]||'ga-off';return '<div class="ga-item"><span class="ga-pill '+c+'" style="flex-shrink:0">'+gaEsc(a.nivel)+'</span><div>'+gaEsc(a.texto)+'</div></div>';}).join(''):'<div class="ga-muted" style="margin-top:6px">Sem alertas agora.</div>';
+  return h+'</div>';
+}
 function gaHoje(){
   if(!GH.dados){ghCarregar();return '<div class="ga-card ga-muted" style="text-align:center">Carregando o resumo de hoje…</div>';}
   var dias=(GH.dados.dias||[]).slice().sort(function(a,b){return a.data<b.data?1:-1;}),d=dias[GH.idx]||dias[0];
   var h='';if(GH.erro)h+='<div class="ga-alert">⚠️ '+gaEsc(GH.erro)+'</div>';
-  if(!d)return h+'<div class="ga-card"><h3>📱 Resumo diário</h3><div class="ga-muted">O primeiro resumo sai na próxima rotina diária do gestor (todo dia de manhã). Aqui vão aparecer os resultados de ontem, alertas, mudanças propostas e o efeito das mudanças já feitas.</div></div>';
+  h+=ghVivo(!d);
+  if(!d)return h+'<div class="ga-card"><h3>📱 Resumo do gestor</h3><div class="ga-muted">A análise completa (propostas, efeito das mudanças e orgânico) sai todo dia às 7h41 e chega no seu celular. Acima, os números ao vivo do robô.</div></div>';
   var k=d.kpis||{},m=d.media7||{};
   h+='<div class="gh-top"><div><div class="gh-tit">Google Ads · '+goFmt(d.ref||d.data)+'</div><div class="ga-muted">Resumo gerado em '+gaEsc(String(d.gerado||'').replace('T',' ').slice(0,16))+'</div></div>'+
     (dias.length>1?'<div class="gh-nav"><button type="button" data-a="ghDia" data-v="'+(GH.idx+1)+'"'+(GH.idx>=dias.length-1?' disabled':'')+'>‹</button><button type="button" data-a="ghDia" data-v="'+(GH.idx-1)+'"'+(GH.idx<=0?' disabled':'')+'>›</button></div>':'')+'</div>';
