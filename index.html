@@ -15662,7 +15662,7 @@ function grAnalise(){
   var L=Object.keys(m).map(function(k){return m[k];});
   var T=L.reduce(function(a,x){a.b+=x.b;a.cl+=x.cl;a.g+=x.g;a.cv+=x.cv;return a;},{b:0,cl:0,g:0,cv:0});
   var ctrM=T.b?T.cl/T.b:0,txM=T.cl?T.cv/T.cl:0,K1=200,K2=30;
-  var orc=GR.orc!=null?GR.orc:(grNum(GR.meta&&GR.meta.orcamento_total)||115);
+  var orc=grNum(GR.meta&&GR.meta.orcamento_total)||115;
   var base=L.filter(function(x){return !x.semCid;});
   base.forEach(function(x){
     x.ctrS=(x.cl+K1*ctrM)/(x.b+K1);x.txS=(x.cl?(x.cv+K2*txM)/(x.cl+K2):txM);
@@ -15670,7 +15670,7 @@ function grAnalise(){
   });
   var P=base.reduce(function(a,x){return a+x.peso;},0)||1,G=base.reduce(function(a,x){return a+x.g;},0)||1;
   base.forEach(function(x){
-    x.sug=orc*x.peso/P;x.atual=x.g/dias;x.cpa=x.cv?x.g/x.cv:null;x.shB=T.b?x.b/T.b:0;
+    x.sug=orc*x.peso/P;x.atual=x.g/dias;x.proj=orc*x.g/G;x.cpa=x.cv?x.g/x.cv:null;x.shB=T.b?x.b/T.b:0;
     // ajuste compara a FATIA sugerida com a fatia que a região já leva do gasto (independe do total do orçamento)
     var fs=x.peso/P,fa=x.g/G;
     if(x.atual<0.5){x.aj=null;x.acao=x.sug>=1?'novo':'—';}
@@ -15712,6 +15712,26 @@ function grExpansao(an){
   });
   return out;
 }
+
+function grRecomendacao(an){
+  var base=an.L.filter(function(x){return !x.semCid&&x.aj!=null;});
+  var mais=base.filter(function(x){return x.acao==='mais';}).sort(function(a,b){return (b.sug-b.proj)-(a.sug-a.proj);});
+  var menos=base.filter(function(x){return x.acao==='menos';}).sort(function(a,b){return (a.sug-a.proj)-(b.sug-b.proj);});
+  var manter=base.filter(function(x){return x.acao==='manter';});
+  var cpaM=an.T.cv?an.T.g/an.T.cv:0;
+  var parc=function(x){var f=grNoFiltro(x);return f&&f.parcial?' Hoje só '+f.nomes.join(', ')+' está no filtro: dá para abrir mais cidades desse estado.':'';};
+  var li=function(x,tipo){
+    var por=tipo==='mais'?(x.cpa!=null&&x.cpa<cpaM?'lead a '+gaBRL(x.cpa)+', abaixo da média de '+gaBRL(cpaM):Math.round(x.shB*100)+'% das buscas e taxa de lead acima da média'):
+      (x.cpa==null?'sem leads no período':'lead a '+gaBRL(x.cpa)+', acima da média de '+gaBRL(cpaM));
+    return '<li><b>'+gaEsc(x.nome)+'</b> '+(x.aj>0?'+':'')+x.aj+'% no lance · de '+gaBRL(x.proj)+' para <b>'+gaBRL(x.sug)+'/dia</b>. '+gaEsc(por.charAt(0).toUpperCase()+por.slice(1))+'.'+gaEsc(tipo==='mais'?parc(x):'')+'</li>';};
+  var ganho=mais.reduce(function(a,x){return a+(x.sug-x.proj);},0);
+  var h='<div class="ga-card" style="border-color:#bfdbfe;background:#f8fbff"><h3>🎯 Recomendação para '+gaBRL(an.orc)+'/dia</h3><div class="ga-muted">Com base em '+an.dias+' dias ('+goFmt(GR.de)+' a '+goFmt(GR.ate)+'). Leads = conversões do Google até a Fase 2 medir mensagens reais.</div>';
+  if(mais.length)h+='<div style="margin-top:10px"><b style="color:#166534">Investir mais</b><ul style="margin:4px 0 0;padding-left:18px;line-height:1.6">'+mais.map(function(x){return li(x,'mais');}).join('')+'</ul></div>';
+  if(menos.length)h+='<div style="margin-top:10px"><b style="color:#991b1b">Investir menos</b><ul style="margin:4px 0 0;padding-left:18px;line-height:1.6">'+menos.map(function(x){return li(x,'menos');}).join('')+'</ul></div>';
+  if(manter.length)h+='<div style="margin-top:10px"><b>Manter como está:</b> '+manter.map(function(x){return gaEsc(x.nome);}).join(', ')+'.</div>';
+  if(mais.length)h+='<div class="ga-muted" style="margin-top:10px">Isso move cerca de '+gaBRL(ganho)+'/dia das regiões caras para as que trazem lead mais barato, sem aumentar o orçamento.</div>';
+  return h+'</div>';
+}
 function gaRegioes(){
   if(!GR.geo){grCarregar();return '<div class="ga-card ga-muted" style="text-align:center">Carregando dados por região…</div>';}
   var an=grAnalise(),L=an.L,T=an.T,ord=GR.ord;
@@ -15729,12 +15749,13 @@ function gaRegioes(){
     '<label>Até<br><input type="date" data-g="ate" value="'+GR.ate+'" min="'+GR.min+'" max="'+GR.max+'"'+(robo?'':' disabled')+' class="ga-in"></label>'+
     (robo?'<div class="ga-sub" style="margin:0">'+btn('grPre','7','7 dias')+btn('grPre','30','30 dias')+btn('grPre','90','90 dias')+'</div>':'')+
     '<label>Estado<br><select data-g="uf" class="ga-in"><option value="">Todos</option>'+Object.keys(ufs).sort().map(function(u){return '<option'+(GR.uf===u?' selected':'')+'>'+u+'</option>';}).join('')+'</select></label>'+
-    '<label>Orçamento diário a distribuir (R$)<br><input type="number" min="0" step="5" data-g="orc" value="'+an.orc+'" class="ga-in" style="width:120px"></label></div>'+
+    '<div><span class="ga-muted">Orçamento da conta</span><br><b style="font-size:15px">'+gaBRL(an.orc)+'/dia</b> <span class="ga-muted">'+(robo?'lido do Google Ads':'Pesquisa, desde 30/11')+'</span></div></div>'+
     '<div class="ga-sub" style="margin:10px 0 0">'+btn('grNivel','uf','Por estado',GR.nivel!=='cid')+(robo?btn('grNivel','cid','Por cidade',GR.nivel==='cid'):'')+'</div>'+
     '<div class="ga-kpis"><div class="ga-kpi"><span class="ga-muted">Buscas (impressões)</span><b>'+T.b.toLocaleString('pt-BR')+'</b></div>'+
     '<div class="ga-kpi"><span class="ga-muted">Cliques</span><b>'+T.cl.toLocaleString('pt-BR')+'</b></div>'+
     '<div class="ga-kpi"><span class="ga-muted">Leads (conversões)</span><b>'+Math.round(T.cv)+'</b></div>'+
     '<div class="ga-kpi"><span class="ga-muted">Gasto · por dia</span><b>'+gaBRL(T.g)+'</b><span class="ga-muted">'+gaBRL(T.g/an.dias)+'/dia em '+an.dias+' dias</span></div></div></div>';
+  h+=grRecomendacao(an);
   // Filtro atual
   var inc=(GR.alvos||[]).filter(function(t){return t.sit==='incluído';}),exc=(GR.alvos||[]).filter(function(t){return t.sit!=='incluído';});
   var chip=function(t){return '<span class="ga-chip">'+gaEsc(t.nome)+(t.uf&&t.tipo!=='State'?' <i>'+t.uf+'</i>':'')+(t.tipo==='State'||t.tipo==='Federal District'?' <i>estado</i>':'')+(t.aj?' <b class="'+(t.aj>0?'up':'dn')+'">'+(t.aj>0?'+':'')+t.aj+'%</b>':'')+'</span>';};
@@ -15744,19 +15765,19 @@ function gaRegioes(){
   // Tabela + investimento
   h+='<div class="ga-card"><h3>Quanto investir em cada região</h3><div class="ga-muted">A verba do dia é dividida pelas buscas de cada região, corrigida pela chance de cada busca virar lead. Regiões com pouco histórico puxam para a média, para não exagerar com poucos dados.</div>'+
     '<div class="ga-sub" style="margin:10px 0 0">'+btn('grOrd','sug','Maior verba sugerida',ord==='sug')+btn('grOrd','b','Mais buscas',ord==='b')+btn('grOrd','cv','Mais leads',ord==='cv')+btn('grOrd','cpa','Lead mais barato',ord==='cpa')+'</div>'+
-    '<div style="overflow-x:auto"><table class="ga-tab"><thead><tr><th>'+(GR.nivel==='cid'?'Cidade':'Estado')+'</th><th class="ga-hide-m" style="min-width:110px">Buscas</th><th class="n">Cliques</th><th class="n">Leads</th><th class="n">Custo/lead</th><th class="n">Gasto/dia hoje</th><th class="n">Sugerido/dia</th><th class="n">Ajuste de lance</th></tr></thead><tbody>'+
+    '<div style="overflow-x:auto"><table class="ga-tab"><thead><tr><th>'+(GR.nivel==='cid'?'Cidade':'Estado')+'</th><th class="ga-hide-m" style="min-width:110px">Buscas</th><th class="n">Cliques</th><th class="n">Leads</th><th class="n">Custo/lead</th><th class="n">Sem mudar nada</th><th class="n">Sugerido/dia</th><th class="n">Ajuste de lance</th></tr></thead><tbody>'+
     L.map(function(x){var f=grNoFiltro(x);
       var aj=x.aj==null?(x.acao==='novo'?'<span class="ga-pill ga-warn">nova região</span>':'—'):'<span class="ga-pill '+(x.acao==='mais'?'ga-ok':x.acao==='menos'?'ga-red':'ga-off')+'">'+(x.aj>0?'+':'')+x.aj+'%</span>';
       return '<tr'+(x.semCid?' style="opacity:.6"':'')+'><td><b>'+gaEsc(x.nome)+'</b> <span class="ga-muted">'+gaEsc(x.uf||'')+'</span>'+(x.semCid?'':f&&f.parcial?'<div class="ga-muted" style="font-size:11px">no filtro só: '+gaEsc(f.nomes.join(', '))+'</div>':f?'<div class="ga-muted" style="font-size:11px">no filtro'+(f.aj?' · ajuste atual '+(f.aj>0?'+':'')+f.aj+'%':'')+'</div>':'<div style="font-size:11px;color:#b45309">fora do filtro</div>')+'</td>'+
         '<td class="ga-hide-m">'+x.b.toLocaleString('pt-BR')+' <span class="ga-muted">('+Math.round(x.shB*100)+'%)</span><div class="ga-bar" style="margin:3px 0 0"><i style="width:'+Math.round(x.b/maxB*100)+'%;background:#007aff"></i></div></td>'+
         '<td class="n">'+x.cl+'</td><td class="n">'+Math.round(x.cv)+'</td><td class="n">'+(x.cpa==null?'<span class="ga-pill ga-warn">sem lead</span>':gaBRL(x.cpa))+'</td>'+
-        '<td class="n">'+gaBRL(x.atual)+'</td><td class="n"><b>'+(x.sug==null?'—':gaBRL(x.sug))+'</b></td><td class="n">'+aj+'</td></tr>';}).join('')+
+        '<td class="n">'+(x.proj==null?gaBRL(x.atual):gaBRL(x.proj))+'</td><td class="n"><b>'+(x.sug==null?'—':gaBRL(x.sug))+'</b></td><td class="n">'+aj+'</td></tr>';}).join('')+
     '</tbody></table></div>'+
     '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:#007aff">Como a conta é feita</summary><div class="ga-muted" style="margin-top:6px;line-height:1.6">'+
     '1. Para cada região: <b>peso = buscas × qualidade</b>.<br>'+
     '2. <b>Qualidade</b> = (CTR da região × taxa de lead da região) ÷ (CTR médio × taxa de lead média). Antes, a região recebe o equivalente a 200 buscas e 30 cliques da média, para que 2 ou 3 cliques de sorte não distorçam.<br>'+
     '3. <b>Sugerido/dia</b> = orçamento diário × peso da região ÷ soma dos pesos.<br>'+
-    '4. <b>Ajuste de lance</b> = fatia sugerida da verba ÷ fatia que a região já leva do gasto − 1, arredondado de 5 em 5 e limitado a ±50%. Acima de +10% = investir mais; abaixo de −10% = reduzir. Mudar o orçamento total não muda o ajuste, só o valor em reais.<br>'+
+    '4. <b>Sem mudar nada</b> = quanto a região receberia do orçamento da conta mantendo a fatia que levou no período. <b>Ajuste de lance</b> = sugerido ÷ sem mudar nada − 1, arredondado de 5 em 5 e limitado a ±50%. Acima de +10% = investir mais; abaixo de −10% = reduzir.<br>'+
     'Médias do período: CTR '+(an.ctrM*100).toFixed(1).replace('.',',')+'% · taxa de lead '+(an.txM*100).toFixed(1).replace('.',',')+'%.</div></details></div>';
   // Expansão
   var ex=grExpansao(an);
