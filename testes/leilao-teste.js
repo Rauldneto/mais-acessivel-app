@@ -131,7 +131,9 @@ function lvQtd(t,re){
   return isFinite(n)&&n>0&&n<50?n:null;
 }
 // Lê "1.000,00 m²", "92M2", "300 metros quadrados" e devolve o número
-function lvM2(s){var n=lvNum(s);return n!=null&&n>0&&n<1e9?n:null;}
+function lvM2(s){if(s==null)return null;var t=String(s).trim().replace(/[^\d.,]/g,'');
+  var n=/^\d{1,4}\.\d{1,2}$/.test(t)?parseFloat(t):lvNum(t);// "587.35" = decimal com ponto
+  return n!=null&&n>0&&n<1e9?n:null;}
 // Lê fichas no formato "Rótulo: valor" (ex.: Leilões Brasil: "Quartos: 2 Suítes: 1 Situação Ocupação: Ocupado")
 function lvRotulo(txt,rot){
   var m=String(txt||'').match(new RegExp('(?:^|[\\s.;])(?:'+rot+')\\s*:\\s*([^:]{1,160}?)(?=\\s+[A-ZÀ-Ý][A-Za-zÀ-ÿ]+(?:\\s+[A-Za-zÀ-ÿ]+){0,2}\\s*:|$)'));
@@ -241,10 +243,10 @@ function lvBairro(bruto,it){
     var ic=-1;partes.forEach(function(p,i){if(ic<0&&lvSemAcento(p).indexOf(lvSemAcento(it.cidade))===0)ic=i;});
     if(ic>0){var b=partes[ic-1];if(b&&!/^(n[º°o]|rua|av|avenida|qd|quadra|lt|lote|apto|edif|bloco|casa|sala|cep|s\/n)\b/i.test(b)&&!/\d{2,}/.test(b))return lvCapitalizar(b);}
   }
-  var re=new RegExp('\\b('+LV_PREF_BAIRRO+')\\s+([A-ZÀ-Ýa-zà-ÿ0-9\'][A-Za-zÀ-ÿ0-9\' ]{1,40}?)(?=\\s*[,.;\\-–(]|\\s+(?:nesta|neste|em|na|no|cidade|munic|cep|com|situad|quadra|qd|lote|lt|matricula|inscri|desta|sendo|medindo|cuja|de propriedade)\\b|$)','i');
+  var re=new RegExp('\\b('+LV_PREF_BAIRRO+')\\s+(?!(?:no|na|nos|nas|em|de|do|da|denominad[oa])\\b)([A-ZÀ-Ýa-zà-ÿ0-9\'][A-Za-zÀ-ÿ0-9\' ]{1,40}?)(?=\\s*[,.;\\-–(]|\\s+(?:nesta|neste|em|na|no|cidade|munic|cep|com|situad|quadra|qd|lote|lt|matricula|inscri|desta|sendo|medindo|cuja|de propriedade)\\b|$)','i');
   m=lvSemAcento(txt).match(re);
   if(m){var orig=txt.substr(m.index,m[0].length);var pref=m[1].toLowerCase();
-    if(/^(loteamento|bairro)$/.test(pref))orig=orig.replace(/^\S+\s+/,'');
+    if(/^(loteamento|bairro)$/.test(pref))orig=orig.replace(/^\S+\s+/,'').replace(/^denominad[oa]\s+/i,'');
     orig=orig.replace(/^jd\.?\s/i,'Jardim ').replace(/^st\.\s/i,'Setor ').replace(/^pq\.\s/i,'Parque ').replace(/^vl\.\s/i,'Vila ').replace(/^res\.\s/i,'Residencial ').replace(/^cj\.\s/i,'Conjunto ');
     if(orig.length>=4&&!/^(setor|parque|vila|jardim)\s+(de|do|da)$/i.test(orig))return lvCapitalizar(orig);}
   return null;
