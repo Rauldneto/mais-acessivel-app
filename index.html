@@ -22202,7 +22202,7 @@ function embSugerir(nomeBling){
 function renderProdsTable(){
   var tblWrap=document.createElement('div'); tblWrap.className='tbl-wrap'; tblWrap.id='prodsTable';
   var tbl=document.createElement('table');
-  tbl.innerHTML='<thead><tr><th style="width:40%">Produto</th><th>Vol.</th><th>Dimensão (Comp x Larg x Alt)</th><th>Un/Vol</th><th></th></tr></thead>';
+  tbl.innerHTML='<thead><tr><th style="width:30%">Produto</th><th>Vol.</th><th style="width:30%">Embalagem</th><th>Dimensão (Comp x Larg x Alt)</th><th>Un/Vol</th><th></th></tr></thead>';
   var tbody=document.createElement('tbody');
   var dl=document.createElement('datalist'); dl.id='embDatalist';
   embOrdenadas().forEach(function(e){var o=document.createElement('option'); o.value=e.n; dl.appendChild(o);});
@@ -22213,28 +22213,33 @@ function renderProdsTable(){
     // produto select
     var tdP=document.createElement('td');
     var selEl=document.createElement('input'); selEl.className='inp'; selEl.style.fontSize='11px'; selEl.style.width='100%';
-    selEl.setAttribute('list','embDatalist'); selEl.placeholder='Digite para buscar (qualquer parte do nome)...'; selEl.value=p.nome||'';
+    selEl.setAttribute('list','embDatalist'); selEl.placeholder=p.prod?'Selecionar embalagem (opcional)...':'Digite para buscar (qualquer parte do nome)...'; selEl.value=p.prod?(p.emb||''):(p.nome||'');
     selEl.onfocus=function(){this.select();};
     selEl.onchange=function(){
       var val=this.value.trim();
       var emb=EMBALAGENS.find(function(e){return e.n===val;});
       if(!emb&&val){var ach=EMBALAGENS.filter(function(e){return embBate(e,val);});if(ach.length===1)emb=ach[0];}
-      if(!emb&&val){this.value=STATE.prods[i].nome||'';return;}
-      STATE.prods[i].nome=emb?emb.n:'';STATE.prods[i].sugerida=false;STATE.prods[i].semEmb=false;
-      if(emb){STATE.prods[i].dim=emb.d; STATE.prods[i].cabe=emb.c;}
+      var _pr=STATE.prods[i];
+      if(!emb&&val){this.value=_pr.prod?(_pr.emb||''):(_pr.nome||'');return;}
+      _pr.emb=emb?emb.n:'';_pr.nome=emb?emb.n:(_pr.prod||'');_pr.sugerida=false;_pr.semEmb=!emb&&!!_pr.prod;
+      if(emb){_pr.dim=emb.d; _pr.cabe=emb.c;}else if(_pr.prod){_pr.dim='';_pr.cabe='';}
       // Atualiza só a tabela de produtos e o resumo, sem render() completo
       var tbl=document.getElementById('prodsTable');
       if(tbl){tbl.innerHTML=''; var nt=renderProdsTable(); while(nt.firstChild) tbl.appendChild(nt.firstChild);}
       updateVolTotal(); updateResumo();
     };
+    var tdN=document.createElement('td');
+    tdN.style.cssText='font-size:11px;font-weight:600';
+    if(p.prod)tdN.textContent=p.prod;else{tdN.textContent='— (adicionado manualmente)';tdN.style.color='#999';tdN.style.fontWeight='400';}
+    tr.appendChild(tdN);
     tdP.appendChild(selEl);
-    if(p.sugerida||p.semEmb){var nt=document.createElement('div');nt.style.cssText='font-size:10px;margin-top:2px;color:'+(p.sugerida?'#b45309':'#dc2626');nt.textContent=(p.sugerida?'💡 Sugerida — item do Bling: ':'⚠ Sem embalagem cadastrada — escolha na lista. Item do Bling: ')+(p.orig||'');tdP.appendChild(nt);}
-    tr.appendChild(tdP);
+    if(p.sugerida||p.semEmb){var nt=document.createElement('div');nt.style.cssText='font-size:10px;margin-top:2px;color:'+(p.sugerida?'#b45309':'#dc2626');nt.textContent=p.sugerida?'💡 Sugerida pelo nome do produto — troque se precisar':'⚠ Sem embalagem cadastrada — selecione (opcional)';tdP.appendChild(nt);}
     // vol
     var tdV=document.createElement('td');
     var inpV=document.createElement('input'); inpV.className='inp'; inpV.type='number'; inpV.min='1'; inpV.value=p.vol; inpV.style.width='55px';
     inpV.oninput=function(){STATE.prods[i].vol=parseInt(this.value)||1; updateVolTotal(); updateResumo();};
     tdV.appendChild(inpV); tr.appendChild(tdV);
+    tr.appendChild(tdP);
     // dim
     var tdD=document.createElement('td'); tdD.className='tag-blue'; tdD.style.fontSize='11px'; tdD.textContent=p.dim||'—'; tr.appendChild(tdD);
     // cabe
@@ -22906,7 +22911,7 @@ function renderSalvas(){
         e.stopPropagation();
         if(c.compra){ fcCarregarSalvo(c); return; }
         STATE.form=Object.assign({},INIT,{cnpjDest:c.cnpjDest,cepDest:c.cepDest,cidadeDest:c.destCity,ufDest:c.destUF,endDest:c.endDest,valorNF:String(c.valorNF),pesoTotal:String(c.peso),nfEmitida:c.nfEmitida,solicitante:c.solicitante,numeroCotacao:c.id,frete:c.frete||'CIF'});
-        STATE.prods=(c.produtos||[]).map(function(p){return{nome:p.nome||'',vol:p.vol||1,dim:p.dim||'',cabe:p.cabe||''};});
+        STATE.prods=(c.produtos||[]).map(function(p){return{nome:p.nome||'',vol:p.vol||1,dim:p.dim||'',cabe:p.cabe||'',prod:p.prod||'',emb:p.emb||''};});
         if(!STATE.prods.length) STATE.prods=[{nome:'',vol:0,dim:'',cabe:''}];
         // Carregar TODAS as transportadoras do estado, mesclando valores já salvos
         var uf=c.destUF||'';
@@ -23328,6 +23333,8 @@ function preencherDoBling(bd) {
       }
       if(emb){
         STATE.prods.push({
+          prod: nomeProd||emb.n,
+          emb: emb.n,
           nome: emb.n,
           vol: item.quantidade||1,
           dim: emb.d||'—',
@@ -23336,8 +23343,8 @@ function preencherDoBling(bd) {
       } else if(nomeProd){
         // produto do Bling SEM embalagem idêntica: sugere a mais parecida (editável); se não achar, entra com o nome do Bling
         var sug=embSugerir(nomeProd);
-        if(sug)STATE.prods.push({nome:sug.n,vol:item.quantidade||1,dim:sug.d||'',cabe:sug.c||'',sugerida:true,orig:nomeProd});
-        else STATE.prods.push({nome:nomeProd,vol:item.quantidade||1,dim:'',cabe:'',semEmb:true,orig:nomeProd});
+        if(sug)STATE.prods.push({prod:nomeProd,emb:sug.n,nome:sug.n,vol:item.quantidade||1,dim:sug.d||'',cabe:sug.c||'',sugerida:true});
+        else STATE.prods.push({prod:nomeProd,emb:'',nome:nomeProd,vol:item.quantidade||1,dim:'',cabe:'',semEmb:true});
       }
     });
   }
