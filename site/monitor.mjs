@@ -138,8 +138,12 @@ async function qualidade() {
   const pesos = [];
   for (let i = 0; i < srcs.length; i += 10) {
     const lote = await Promise.all(srcs.slice(i, i + 10).map(async u => {
-      try { const r = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': UA } }); return { u, kb: Math.round((Number(r.headers.get('content-length')) || 0) / 1024), c: r.status }; }
-      catch (e) { return { u, kb: 0, c: 0 }; }
+      try {
+        const r = await fetch(u, { method: 'HEAD', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': UA } });
+        let b = Number(r.headers.get('content-length')) || 0;
+        if (!b) { const g = await fetch(u, { signal: AbortSignal.timeout(30000), headers: { 'User-Agent': UA } }); b = (await g.arrayBuffer()).byteLength; }
+        return { u, kb: Math.round(b / 1024), c: r.status };
+      } catch (e) { return { u, kb: 0, c: 0 }; }
     }));
     pesos.push(...lote);
   }
@@ -196,6 +200,8 @@ async function qualidade() {
     if (novos.length) await avisar('⚠️ Site: ' + novos.map(c => c.t + ' — ' + c.d).join(' · '), false);
   }
   if (ssl && ssl.dias <= 15) await avisar('⚠️ O certificado de segurança do site vence em ' + ssl.dias + ' dias (' + ssl.ate + '). Peça à C2TI para renovar.', true);
+  console.log('Falhas:', ck.filter(c => !c.ok).map(c => c.id + ' = ' + c.d).join(' | '));
+  console.log('Páginas', paginas.length, 'imagens', pesos.length, Math.round(imgKb / 1024) + ' MB');
   console.log('Qualidade', nota, 'mob', mob && mob.desempenho, 'desk', desk && desk.desempenho, 'pesadas', pesadas.length, 'quebradas', quebradas.length);
 }
 
