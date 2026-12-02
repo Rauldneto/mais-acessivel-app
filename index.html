@@ -15677,11 +15677,14 @@ function rvHtmlClientes(){
       ['standby','alta','baixa'].filter(function(x){return !F.grp||F.grp===x;}).map(function(x){var G=RV_GRP[x];return '<span class="rv-tag" style="background:'+G[2]+';color:'+G[1]+';font-size:12.5px;padding:3px 10px">'+G[0]+': <b>'+cgr[x].toLocaleString('pt-BR')+'</b></span>';}).join('')+
       '<span class="rv-mut">'+nSel+' selecionado(s)</span></div>';}
   h+=(RV.buscou?'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">'+
-    '<button class="rv-btn" data-a="selTop" data-n="50">☑️ Selecionar os 50 primeiros</button><button class="rv-btn" data-a="selTop" data-n="150">☑️ 150 primeiros</button>'+
-    (nSel?'<button class="rv-btn" data-a="selLimpar">✖ Limpar seleção</button>':'')+'<span style="flex:1"></span>'+
-    '<button class="rv-btn pri" data-a="novaCamp"'+(nSel?'':' disabled')+'>📣 Criar campanha com '+nSel+'</button>'+
-    (nSel&&Object.keys(RV.camps||{}).length?'<select id="rvAddCamp" class="rv-in" style="width:auto"><option value="">➕ Adicionar a uma campanha…</option>'+Object.keys(RV.camps).map(function(id){return '<option value="'+cqEsc(id)+'">'+cqEsc(RV.camps[id].nome||id)+'</option>';}).join('')+'</select>':'')+
-    '</div>':'')+'</div>';
+    '<button class="rv-btn" data-a="selTop" data-n="50">☑️ 50 primeiros</button><button class="rv-btn" data-a="selTop" data-n="150">☑️ 150 primeiros</button><button class="rv-btn" data-a="selTop" data-n="999999">☑️ Todos do filtro ('+L.filter(function(r){return r.k;}).length+')</button>'+
+    (nSel?'<button class="rv-btn" data-a="selLimpar">✖ Limpar seleção</button>':'')+'</div>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:10px 12px">'+
+    '<b style="color:#166534">📣 Campanha:</b><select id="rvCampAlvo" class="rv-in" style="width:auto;min-width:240px">'+
+      rvCampIds().map(function(id){return '<option value="'+cqEsc(id)+'"'+(RV.campAlvo===id?' selected':'')+'>'+cqEsc(RV.camps[id].nome||id)+' ('+Object.keys(RV.camps[id].fila||{}).length+' contatos)</option>';}).join('')+
+      '<option value="__nova"'+(!rvCampIds().length||RV.campAlvo==='__nova'?' selected':'')+'>➕ Nova campanha…</option></select>'+
+    '<button class="rv-btn ok" data-a="addCamp"'+(nSel?'':' disabled')+'>➕ Adicionar '+nSel+' selecionado(s)</button>'+
+    (nSel?'':'<span class="rv-mut">Selecione os contatos na lista (ou use os botões acima).</span>')+'</div>':'')+'</div>';
   if(!RV.buscou)return h;
   // tabela
   var tot=L.length,pgs=Math.max(1,Math.ceil(tot/RV_PG));if(RV.pg>pgs)RV.pg=pgs;var P=L.slice((RV.pg-1)*RV_PG,RV.pg*RV_PG);
@@ -15755,11 +15758,11 @@ function rvSalvarRitmo(){
 }
 function rvHtmlCampanhas(){
   var ids=Object.keys(RV.camps||{}).sort(function(a,b){return (RV.camps[b].ts||0)-(RV.camps[a].ts||0);});
-  var h='<div class="rv-card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1"><b style="font-size:15px">Campanhas de envio em massa</b><div class="rv-mut">Selecione clientes na aba <b>Clientes para envio</b> e crie a campanha. Cada colaborador envia pelo próprio WhatsApp, um por um.</div></div>'+
-    '<button class="rv-btn pri" data-a="view" data-v="clientes">➕ Nova campanha</button></div>'+rvHtmlRitmo();
-  if(!ids.length)return h+'<div class="rv-card" style="text-align:center;color:#78716c;padding:30px">Nenhuma campanha ainda.</div>';
+  var h='<div class="rv-card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1"><b style="font-size:15px">Campanhas de envio em massa</b><div class="rv-mut">Crie quantos modelos quiser (texto + imagem). Depois, em <b>👥 Clientes para envio</b>, filtre, selecione e escolha a campanha pelo nome.</div></div>'+
+    '<button class="rv-btn pri" data-a="novaCampModelo">➕ Nova campanha</button></div>'+rvHtmlRitmo();
+  if(!ids.length)return h+'<div class="rv-card" style="text-align:center;color:#78716c;padding:30px">Nenhuma campanha ainda. Clique em <b>➕ Nova campanha</b> para criar o primeiro modelo.</div>';
   ids.forEach(function(id){var c=RV.camps[id],s=rvStats(id);
-    var alerta=s.env>=20&&s.taxa!=null&&s.taxa<15?'<div class="rv-bad" style="margin:10px 0 0">🛑 Taxa de resposta de <b>'+s.taxa+'%</b> — baixa demais. <b>Pause</b> esta campanha e mude a mensagem/arte ou o público antes de continuar: resposta baixa é o principal sinal que derruba o número.</div>':
+    var alerta=!s.fila?'<div class="rv-warn" style="margin:10px 0 0">Sem contatos ainda. Em <b>👥 Clientes para envio</b>, filtre, selecione e escolha <b>'+cqEsc(c.nome||'esta campanha')+'</b> para adicionar.</div>':s.env>=20&&s.taxa!=null&&s.taxa<15?'<div class="rv-bad" style="margin:10px 0 0">🛑 Taxa de resposta de <b>'+s.taxa+'%</b> — baixa demais. <b>Pause</b> esta campanha e mude a mensagem/arte ou o público antes de continuar: resposta baixa é o principal sinal que derruba o número.</div>':
       s.env>=20&&s.taxa!=null&&s.taxa<30?'<div class="rv-warn" style="margin:10px 0 0">⚠️ Taxa de resposta de <b>'+s.taxa+'%</b>. Abaixo de 30% é sinal de alerta: personalize mais a mensagem.</div>':'';
     h+='<div class="rv-card"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">'+
       (c.img?'<img src="'+c.img+'" style="width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #e7e5e4">':'')+
@@ -15774,9 +15777,20 @@ function rvHtmlCampanhas(){
   });
   return h;
 }
+function rvCampIds(){return Object.keys(RV.camps||{}).sort(function(a,b){return (RV.camps[b].ts||0)-(RV.camps[a].ts||0);});}
+function rvAddCamp(){
+  var sel=document.getElementById('rvCampAlvo'),cid=sel?sel.value:'';RV.campAlvo=cid;
+  if(!cid||cid==='__nova'){rvNovaCamp();return;}
+  var c=RV.camps[cid],add={},n=0,ja=0;if(!c)return;
+  rvMontar().forEach(function(r){if(!RV.sel[r.id]||!r.k||rvOptout(r.k))return;if((c.fila||{})[r.k]){ja++;return;}
+    add[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};n++;});
+  if(!n){alert('Os selecionados já estão na campanha "'+(c.nome||'')+'".');return;}
+  rvFb('campanhas/'+cid+'/fila','PATCH',add).then(function(){c.fila=Object.assign(c.fila||{},add);RV.sel={};RV.toast='✅ '+n+' contato(s) adicionados à campanha <b>'+cqEsc(c.nome)+'</b>'+(ja?' ('+ja+' já estavam nela)':'')+'. Vá em 📣 Campanhas e clique em ▶ Enviar.';rvDraw();})
+    .catch(function(e){alert('Não consegui adicionar: '+e.message);});
+}
 function rvNovaCamp(){
   var rows=rvMontar(),fila={};rows.forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k))fila[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};});
-  RV.edit={id:'',nome:'Envio em massa '+new Date().toLocaleDateString('pt-BR',{month:'long',year:'numeric'}),
+  RV.edit={id:'',nome:'',
     txt:['{Olá|Oi|Bom dia}, {contato}! Tudo bem? Aqui é {vendedor}, da Mais Acessível.\n\nPassando para saber como está a obra da {nome}. Ainda posso te ajudar com piso tátil e acessibilidade? Tem alguma novidade por aí?','',''],
     sair:'empresa',img:'',lim:40,imin:60,imax:150,fila:fila};
   RV.view='editar';rvDraw();
@@ -15785,7 +15799,7 @@ function rvHtmlEditar(){
   var e=RV.edit;if(!e){RV.view='campanhas';return rvHtmlCampanhas();}
   var nf=Object.keys(e.fila||{}).length,ex=rvMsgPara(e,{n:'Construtora Exemplo LTDA',emp:'Construtora Exemplo',c:'João',uc:'2026-03-10'},0);
   return '<div class="rv-card"><div style="font-weight:900;font-size:15px;margin-bottom:10px">'+(e.id?'Editar campanha':'Nova campanha')+' · '+nf+' contato(s)</div><div class="rv-g2"><div>'+
-    '<div class="rv-f" style="grid-template-columns:1fr"><div><label>Nome da campanha</label><input id="rvENome" class="rv-in" value="'+cqEsc(e.nome)+'"></div></div>'+
+    '<div class="rv-f" style="grid-template-columns:1fr"><div><label>Nome da campanha</label><input id="rvENome" class="rv-in" placeholder="Ex.: Promoção piso de borracha dez/26" value="'+cqEsc(e.nome)+'"></div></div>'+
     '<div style="margin-top:10px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Mensagem (até 3 versões — o app alterna entre elas)</label>'+
     e.txt.map(function(t,i){return '<textarea id="rvETxt'+i+'" class="rv-in" rows="'+(i?4:6)+'" style="margin-top:6px;resize:vertical" placeholder="Versão '+(i+1)+(i?' (opcional)':'')+'">'+cqEsc(t)+'</textarea>';}).join('')+
     '<div class="rv-mut" style="margin-top:4px">Campos: <b>{ultima_cotacao}</b> (mês/ano da última cotação), <b>{contato}</b> (nome da pessoa no WhatsApp; se não tiver, a empresa), <b>{nome}</b> (empresa), <b>{vendedor}</b> (quem envia), <b>{ultima_compra}</b> (mês/ano). Variações: <b>{Olá|Oi|Bom dia}</b> sorteia uma.</div>'+
@@ -15826,10 +15840,10 @@ function rvMenos(k){var r=RV.res&&RV.res[k];return !!(r&&r.r==='menos');}
 function rvSalvarCamp(){
   rvLerEditor();var e=RV.edit;if(!e)return;
   if(!String(e.txt[0]||'').trim()){alert('Escreva a mensagem (versão 1).');return;}
-  if(!Object.keys(e.fila||{}).length){alert('A campanha está sem contatos. Selecione clientes na aba Clientes para envio.');return;}
+  if(!String(e.nome||'').trim()){alert('Dê um nome para a campanha (ex.: Promoção piso de borracha dez/26).');return;}
   var id=e.id||('c'+Date.now().toString(36)),o={nome:e.nome||'Campanha',txt:e.txt.filter(function(t){return String(t||'').trim();}),sair:e.sair==null?'empresa':e.sair,img:e.img||'',lim:e.lim,imin:e.imin,imax:e.imax,fila:e.fila,
     u:(RV.camps[id]&&RV.camps[id].u)||rvMe(),ts:(RV.camps[id]&&RV.camps[id].ts)||Date.now(),pausada:!!(RV.camps[id]&&RV.camps[id].pausada)};
-  rvFb('campanhas/'+id,'PUT',o).then(function(){RV.camps[id]=o;RV.edit=null;RV.sel={};RV.view='campanhas';RV.toast='✅ Campanha salva com '+Object.keys(o.fila).length+' contato(s).';rvDraw();})
+  rvFb('campanhas/'+id,'PUT',o).then(function(){RV.camps[id]=o;RV.edit=null;RV.sel={};RV.view='campanhas';RV.campAlvo=id;RV.toast=Object.keys(o.fila||{}).length?'✅ Campanha salva com '+Object.keys(o.fila).length+' contato(s).':'✅ Campanha <b>'+cqEsc(o.nome)+'</b> salva. Agora vá em 👥 Clientes para envio, filtre, selecione e escolha esta campanha.';rvDraw();})
     .catch(function(err){alert('Não consegui salvar: '+err.message+(o.img&&o.img.length>900000?' (imagem grande demais — use uma menor)':''));});
 }
 function rvIaVariar(){
@@ -16087,6 +16101,8 @@ function rvClick(ev){
   if(a==='resMarcar'){rvResMarcar(b.getAttribute('data-k'),b.getAttribute('data-r'),b.getAttribute('data-n'),b.getAttribute('data-c'));return;}
   if(a==='resDesfazer'){var kk=b.getAttribute('data-k');if(!confirm('Desfazer a marcação deste cliente? Se ele tinha saído da lista, volta para ela.'))return;delete RV.res[kk];rvFb('respostas/'+kk,'DELETE').catch(function(){});if(RV.opt[kk]&&RV.opt[kk].motivo){delete RV.opt[kk];rvFb('optout/'+kk,'DELETE').catch(function(){});}RV.rows=null;rvDraw();return;}
   if(a==='novaCamp'){rvNovaCamp();return;}
+  if(a==='novaCampModelo'){RV.sel={};rvNovaCamp();return;}
+  if(a==='addCamp'){rvAddCamp();return;}
   if(a==='abrirWa'){var id2=b.getAttribute('data-id'),r2=null;rvMontar().some(function(x){if(x.id===id2){r2=x;return true;}return false;});if(!r2)return;var num=r2.w?r2.w.p:('55'+r2.k);if(num.length<=11)num='55'+num;window.open('https://wa.me/'+num,'maWA');return;}
   if(a==='optout'){var k=b.getAttribute('data-k');if(!k||!confirm('Marcar '+b.getAttribute('data-n')+' como "não quer receber"? Ele sai de todas as campanhas.'))return;RV.opt[k]={ts:Date.now(),u:rvMe(),n:b.getAttribute('data-n')};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});RV.rows=null;rvDraw();return;}
   if(a==='editar'){var c=RV.camps[b.getAttribute('data-c')];RV.edit={id:b.getAttribute('data-c'),nome:c.nome,txt:[(c.txt||[])[0]||'',(c.txt||[])[1]||'',(c.txt||[])[2]||''],sair:rvSairModo(c),img:c.img||'',lim:c.lim||40,imin:c.imin||60,imax:c.imax||150,fila:c.fila||{}};RV.view='editar';rvDraw();return;}
