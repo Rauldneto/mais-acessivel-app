@@ -15791,72 +15791,166 @@ function rvAddCamp(){
 function rvNovaCamp(){
   var rows=rvMontar(),fila={};rows.forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k))fila[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};});
   RV.edit={id:'',nome:'',
-    txt:['{Olá|Oi|Bom dia}, {contato}! Tudo bem? Aqui é {vendedor}, da Mais Acessível.\n\nPassando para saber como está a obra da {nome}. Ainda posso te ajudar com piso tátil e acessibilidade? Tem alguma novidade por aí?','',''],
-    sair:'empresa',img:'',lim:40,imin:60,imax:150,fila:fila};
+    partes:[{t:'txt',v:'{Olá|Oi|Bom dia}, {contato}! Tudo bem? Aqui é {vendedor}, da Mais Acessível.'},{t:'txt',v:''}],
+    sair:'empresa',fila:fila};
   RV.view='editar';rvDraw();
 }
-function rvHtmlEditar(){
-  var e=RV.edit;if(!e){RV.view='campanhas';return rvHtmlCampanhas();}
-  var nf=Object.keys(e.fila||{}).length,ex=rvMsgPara(e,{n:'Construtora Exemplo LTDA',emp:'Construtora Exemplo',c:'João',uc:'2026-03-10'},0);
-  return '<div class="rv-card"><div style="font-weight:900;font-size:15px;margin-bottom:10px">'+(e.id?'Editar campanha':'Nova campanha')+' · '+nf+' contato(s)</div><div class="rv-g2"><div>'+
-    '<div class="rv-f" style="grid-template-columns:1fr"><div><label>Nome da campanha</label><input id="rvENome" class="rv-in" placeholder="Ex.: Promoção piso de borracha dez/26" value="'+cqEsc(e.nome)+'"></div></div>'+
-    '<div style="margin-top:10px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Mensagem (até 3 versões — o app alterna entre elas)</label>'+
-    e.txt.map(function(t,i){return '<textarea id="rvETxt'+i+'" class="rv-in" rows="'+(i?4:6)+'" style="margin-top:6px;resize:vertical" placeholder="Versão '+(i+1)+(i?' (opcional)':'')+'">'+cqEsc(t)+'</textarea>';}).join('')+
-    '<div class="rv-mut" style="margin-top:4px">Campos: <b>{ultima_cotacao}</b> (mês/ano da última cotação), <b>{contato}</b> (nome da pessoa no WhatsApp; se não tiver, a empresa), <b>{nome}</b> (empresa), <b>{vendedor}</b> (quem envia), <b>{ultima_compra}</b> (mês/ano). Variações: <b>{Olá|Oi|Bom dia}</b> sorteia uma.</div>'+
-    '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="rv-btn sm" data-a="iaVar"'+(RV.iaBusy?' disabled':'')+'>✨ '+(RV.iaBusy?'Gerando…':'Gerar versões com IA')+'</button></div></div>'+
-    '<div style="margin-top:10px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Opção de saída no fim da mensagem</label><select id="rvESair" class="rv-in" style="margin-top:4px">'+
-      [['empresa','Para quem saiu da empresa ou a empresa fechou — "responda 2" (recomendado)'],['sair','Genérica — "responda SAIR"'],['','Sem frase de saída']].map(function(o){return '<option value="'+o[0]+'"'+(rvSairModo(e)===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
-      '<div class="rv-mut" style="margin-top:3px">A opção "empresa" não convida o cliente ativo a sair por preguiça. Mesmo assim, <b>quem pedir para parar</b> (de qualquer jeito) deve ser marcado em <b>📥 Respostas</b> — é lei (LGPD) e evita denúncia.</div></div>'+
-    '<div class="rv-mut" style="margin-top:10px">⏱️ Quantidade por dia e intervalo: em <b>Campanhas › ⚙️ Ritmo de envio</b> (vale para todas as campanhas).</div>'+
-    '<div style="margin-top:12px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Imagem</label><div style="display:flex;gap:8px;align-items:center;margin-top:5px;flex-wrap:wrap">'+
-      (e.img?'<img src="'+e.img+'" style="width:90px;height:90px;object-fit:cover;border-radius:10px;border:1px solid #e7e5e4"><button class="rv-btn sm red" data-a="tirarImg">Tirar</button>':'')+
-      '<label class="rv-btn sm" style="cursor:pointer">📁 Enviar imagem<input type="file" id="rvEImg" accept="image/*" style="display:none"></label>'+
-      (RV.arte&&RV.arte.png?'<button class="rv-btn sm" data-a="usarArte">🎨 Usar a arte criada</button>':'<button class="rv-btn sm" data-a="view" data-v="arte">🎨 Criar arte</button>')+'</div></div>'+
-    '<div style="display:flex;gap:8px;margin-top:16px"><button class="rv-btn pri" data-a="salvarCamp">💾 Salvar campanha</button><button class="rv-btn" data-a="view" data-v="campanhas">Cancelar</button></div></div>'+
-    '<div><div style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase;margin-bottom:6px">Prévia</div><div style="background:#efeae2;border-radius:12px;padding:14px">'+
-      (e.img?'<img src="'+e.img+'" style="max-width:280px;width:100%;border-radius:8px;display:block;margin-bottom:6px">':'')+'<div class="rv-msg">'+cqEsc(ex)+'</div></div>'+
-    '<div class="rv-warn" style="margin-top:12px;font-size:12.5px">💡 Mensagem que <b>gera resposta</b> protege o número: termine com uma pergunta simples, cite algo do cliente (última compra), evite link na primeira mensagem e não use só imagem sem texto.</div></div></div></div>';
-}
-function rvLerEditor(){var e=RV.edit;if(!e)return;var g=function(id){var x=document.getElementById(id);return x?x.value:null;};
-  if(g('rvENome')!=null)e.nome=g('rvENome');for(var i=0;i<3;i++){var t=g('rvETxt'+i);if(t!=null)e.txt[i]=t;}
-  var s=document.getElementById('rvESair');if(s)e.sair=s.value;
-  if(g('rvELim')!=null)e.lim=Math.max(5,Math.min(200,+g('rvELim')||40));if(g('rvEImin')!=null)e.imin=Math.max(30,+g('rvEImin')||60);if(g('rvEImax')!=null)e.imax=Math.max(e.imin+15,+g('rvEImax')||150);}
 function rvSpin(t){var n=0;while(/\{[^{}]*\|[^{}]*\}/.test(t)&&n++<50)t=t.replace(/\{([^{}]*\|[^{}]*)\}/g,function(m,a){var o=a.split('|');return o[Math.floor(Math.random()*o.length)];});return t;}
 function rvNomeCurto(n){var s=String(n||'').replace(/\s+(ltda|me|epp|eireli|s\/?a)\.?$/i,'').replace(/\s+-\s+.*/,'').trim();
   if(s.length>3&&s===s.toUpperCase())s=s.toLowerCase().replace(/(^|\s)(\S)/g,function(m,a,b){return a+b.toUpperCase();}).replace(/\b(De|Da|Do|Das|Dos|E)\b/g,function(m){return m.toLowerCase();});
   return s.length>40?s.slice(0,40).trim():s;}
-function rvMsgPara(c,f,i){
-  var vs=(c.txt||[]).filter(function(t){return String(t||'').trim();});if(!vs.length)return '';
-  var t=vs[(i||0)%vs.length];var uc=f.uc?f.uc.split('-'):null;
-  t=t.replace(/\{contato\}/gi,f.c||rvNomeCurto(f.n)||'tudo bem').replace(/\{nome\}/gi,(f.emp!=null?f.emp:rvNomeCurto(f.n))||'sua empresa').replace(/\{vendedor\}/gi,rvMe().charAt(0).toUpperCase()+rvMe().slice(1)).replace(/\{ultima_compra\}/gi,uc?uc[1]+'/'+uc[0]:'').replace(/\{ultima_cotacao\}/gi,f.uq?f.uq.split('-')[1]+'/'+f.uq.split('-')[0]:'');
-  t=rvSpin(t).replace(/\n{3,}/g,'\n\n').trim();
-  var md=rvSairModo(c),emp=(f.emp!=null?f.emp:rvNomeCurto(f.n))||'';
-  if(md==='empresa')t+='\n\n'+rvSpin('{Não faz mais parte da '+(emp||'empresa')+' ou a empresa encerrou as atividades?|Se você não está mais na '+(emp||'empresa')+' ou ela encerrou as atividades,|Mudou de empresa ou a '+(emp||'empresa')+' fechou?} {Responda *2* que atualizamos nosso cadastro.|É só responder *2* para atualizarmos nosso cadastro.}');
-  else if(md==='sair')t+='\n\n'+rvSpin('{Se não quiser mais receber nossas mensagens, é só responder SAIR.|Caso não queira receber mais mensagens, responda SAIR.|Se preferir não receber, responda SAIR que tiramos seu número.}');
-  return t;
+// ── 💬 Balões: cada campanha é uma sequência de mensagens (texto, foto ou arquivo) ──
+// c.partes = [{t:'txt',v}, {t:'img',d}, {t:'arq',d,nome,mime,tam}]   (campanhas antigas: c.txt[0] + c.img)
+function rvPartes(c){
+  if(c&&c.partes&&c.partes.length)return c.partes;
+  var p=[];if(c&&c.img)p.push({t:'img',d:c.img});p.push({t:'txt',v:(c&&c.txt&&c.txt[0])||''});return p;
 }
-function rvSairModo(c){var v=c&&c.sair;if(v===true)return 'sair';if(v===false||v==null)return v===false?'':'empresa';return v;}// campanhas antigas: true = SAIR
-function rvMenos(k){var r=RV.res&&RV.res[k];return !!(r&&r.r==='menos');}
+function rvSpinP(t,primeira){var n=0;while(/\{[^{}]*\|[^{}]*\}/.test(t)&&n++<50)t=t.replace(/\{([^{}]*\|[^{}]*)\}/g,function(m,a){var o=a.split('|');return primeira?o[0]:o[Math.floor(Math.random()*o.length)];});return t;}
+function rvTrocaCampos(t,f){var uc=f.uc?f.uc.split('-'):null;
+  return String(t||'').replace(/\{contato\}/gi,f.c||rvNomeCurto(f.n)||'tudo bem').replace(/\{nome\}/gi,(f.emp!=null?f.emp:rvNomeCurto(f.n))||'sua empresa').replace(/\{vendedor\}/gi,rvMe().charAt(0).toUpperCase()+rvMe().slice(1))
+    .replace(/\{ultima_compra\}/gi,uc?uc[1]+'/'+uc[0]:'').replace(/\{ultima_cotacao\}/gi,f.uq?f.uq.split('-')[1]+'/'+f.uq.split('-')[0]:'');}
+function rvRodapeSaida(c,f,primeira){
+  var md=rvSairModo(c),emp=(f.emp!=null?f.emp:rvNomeCurto(f.n))||'empresa';
+  if(md==='empresa')return rvSpinP('{Não faz mais parte da '+emp+' ou a empresa encerrou as atividades?|Você não está mais na '+emp+' ou ela encerrou as atividades?|Mudou de empresa ou a '+emp+' fechou?} {Responda *2* que atualizamos nosso cadastro.|É só responder *2* para atualizarmos nosso cadastro.}',primeira);
+  if(md==='sair')return rvSpinP('{Se não quiser mais receber nossas mensagens, é só responder SAIR.|Caso não queira receber mais mensagens, responda SAIR.|Se preferir não receber, responda SAIR que tiramos seu número.}',primeira);
+  return '';
+}
+// partes já prontas para um contato (campos trocados, variações sorteadas, frase de saída no último balão de texto)
+function rvMsgPartes(c,f,primeira){
+  var P=rvPartes(c).filter(function(p){return p.t!=='txt'||String(p.v||'').trim();}).map(function(p){
+    return p.t==='txt'?{t:'txt',v:rvSpinP(rvTrocaCampos(p.v,f),primeira).replace(/\n{3,}/g,'\n\n').trim()}:p;});
+  var rod=rvRodapeSaida(c,f,primeira);
+  if(rod){var ult=-1;P.forEach(function(p,i){if(p.t==='txt')ult=i;});if(ult>=0)P[ult]={t:'txt',v:P[ult].v+'\n\n'+rod};else P.push({t:'txt',v:rod});}
+  return P;
+}
+function rvMsgPara(c,f){return rvMsgPartes(c,f).filter(function(p){return p.t==='txt';}).map(function(p){return p.v;}).join('\n\n');}
+function rvTam(n){return n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';}
+function rvBaloesHtml(P,peq){
+  return P.map(function(p){
+    if(p.t==='img')return '<div style="margin:0 0 6px auto;max-width:'+(peq?240:280)+'px;background:#dcf8c6;border-radius:10px;padding:4px"><img src="'+p.d+'" style="width:100%;border-radius:8px;display:block"></div>';
+    if(p.t==='arq')return '<div style="margin:0 0 6px auto;max-width:300px;background:#dcf8c6;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center"><span style="font-size:28px">📄</span><div style="min-width:0"><div style="font-weight:700;word-break:break-all">'+cqEsc(p.nome||'arquivo')+'</div><div class="rv-mut">'+cqEsc((p.mime||'').split('/').pop().toUpperCase())+(p.tam?' · '+rvTam(p.tam):'')+'</div></div></div>';
+    return '<div class="rv-msg" style="margin:0 0 6px auto">'+cqEsc(p.v)+'</div>';
+  }).join('');
+}
+var RV_EX={n:'Construtora Exemplo LTDA',emp:'Construtora Exemplo',c:'João',uc:'2026-03-10',uq:'2026-08-15'};
+function rvPrevHtml(e){var P=rvMsgPartes(e,RV_EX,true);return P.length?rvBaloesHtml(P):'<div class="rv-mut">A prévia aparece aqui enquanto você escreve.</div>';}
+function rvPrevAtualizar(){rvLerEditor();var el=document.getElementById('rvPrev');if(el&&RV.edit)el.innerHTML=rvPrevHtml(RV.edit);}
+
+function rvHtmlEditar(){
+  var e=RV.edit;if(!e){RV.view='campanhas';return rvHtmlCampanhas();}
+  if(!e.partes)e.partes=rvPartes(e).map(function(p){return Object.assign({},p);});
+  var nf=Object.keys(e.fila||{}).length,lab='font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase';
+  var bt=function(a,i,t,tit,off){return '<button class="rv-btn sm" data-a="'+a+'" data-i="'+i+'" title="'+tit+'"'+(off?' disabled':'')+' style="padding:3px 8px">'+t+'</button>';};
+  var lista=e.partes.map(function(p,i){
+    var cab='<div style="display:flex;gap:6px;align-items:center;margin-bottom:5px"><b style="font-size:12px;color:#57534e;flex:1">'+(i+1)+'º balão · '+(p.t==='txt'?'💬 texto':p.t==='img'?'🖼️ foto':'📎 arquivo')+'</b>'+
+      (p.t==='txt'?'<button class="rv-btn sm" data-a="iaVarP" data-i="'+i+'"'+(RV.iaBusy===i?' disabled':'')+' style="padding:3px 8px" title="A IA reescreve com variações {a|b} para cada envio sair diferente">✨ '+(RV.iaBusy===i?'Gerando…':'Variar com IA')+'</button>':'')+
+      bt('epUp',i,'↑','Subir',i===0)+bt('epDown',i,'↓','Descer',i===e.partes.length-1)+bt('epDel',i,'🗑','Remover',e.partes.length<2)+'</div>';
+    var corpo=p.t==='txt'?'<textarea id="rvEP'+i+'" data-ep="'+i+'" class="rv-in" rows="'+(i===0?5:3)+'" style="resize:vertical" placeholder="Escreva o '+(i+1)+'º balão…">'+cqEsc(p.v||'')+'</textarea>':
+      p.t==='img'?'<img src="'+p.d+'" style="max-height:120px;max-width:100%;border-radius:8px;border:1px solid #e7e5e4;display:block">':
+      '<div style="display:flex;gap:8px;align-items:center"><span style="font-size:26px">📄</span><div><b>'+cqEsc(p.nome||'arquivo')+'</b><div class="rv-mut">'+(p.tam?rvTam(p.tam):'')+'</div></div></div>';
+    return '<div style="border:1px solid #e7e5e4;border-radius:10px;padding:8px 10px;margin-top:8px;background:#fafaf9">'+cab+corpo+'</div>';
+  }).join('');
+  return '<div class="rv-card"><div style="font-weight:900;font-size:15px;margin-bottom:10px">'+(e.id?'Editar campanha':'Nova campanha')+' · '+nf+' contato(s)</div><div class="rv-g2"><div>'+
+    '<div class="rv-f" style="grid-template-columns:1fr"><div><label>Nome da campanha</label><input id="rvENome" class="rv-in" placeholder="Ex.: Promoção piso de borracha dez/26" value="'+cqEsc(e.nome)+'"></div></div>'+
+    '<div style="margin-top:12px"><label style="'+lab+'">Mensagens (cada bloco é um balão separado no WhatsApp)</label>'+lista+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
+      '<button class="rv-btn sm" data-a="epAddTxt">➕ Balão de texto</button>'+
+      '<label class="rv-btn sm" style="cursor:pointer">🖼️ Foto<input type="file" id="rvEPImg" accept="image/*" style="display:none"></label>'+
+      '<label class="rv-btn sm" style="cursor:pointer">📎 Arquivo (PDF, portfólio…)<input type="file" id="rvEPArq" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,image/*" style="display:none"></label>'+
+      (RV.arte&&RV.arte.png?'<button class="rv-btn sm" data-a="epAddArte">🎨 Usar a arte criada</button>':'<button class="rv-btn sm" data-a="view" data-v="arte">🎨 Criar arte</button>')+'</div>'+
+    '<div class="rv-mut" style="margin-top:6px">Campos: <b>{contato}</b> (nome da pessoa; se não tiver, a empresa), <b>{nome}</b> (empresa), <b>{vendedor}</b>, <b>{ultima_cotacao}</b>, <b>{ultima_compra}</b>. Variações: <b>{Olá|Oi|Bom dia}</b> sorteia uma a cada envio.</div></div>'+
+    '<div style="margin-top:12px"><label style="'+lab+'">Opção de saída (vai no fim do último balão de texto)</label><select id="rvESair" class="rv-in" style="margin-top:4px">'+
+      [['empresa','Para quem saiu da empresa ou a empresa fechou — "responda 2" (recomendado)'],['sair','Genérica — "responda SAIR"'],['','Sem frase de saída']].map(function(o){return '<option value="'+o[0]+'"'+(rvSairModo(e)===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div>'+
+    '<div class="rv-mut" style="margin-top:10px">⏱️ Quantidade por dia e intervalo: em <b>Campanhas › ⚙️ Ritmo de envio</b>.</div>'+
+    '<div style="display:flex;gap:8px;margin-top:16px"><button class="rv-btn pri" data-a="salvarCamp">💾 Salvar campanha</button><button class="rv-btn" data-a="view" data-v="campanhas">Cancelar</button></div></div>'+
+    '<div style="position:sticky;top:10px;align-self:start"><div style="'+lab+';margin-bottom:6px">Prévia (atualiza enquanto você digita)</div>'+
+      '<div id="rvPrev" style="background:#efeae2;border-radius:12px;padding:14px;display:flex;flex-direction:column;max-height:75vh;overflow:auto">'+rvPrevHtml(e)+'</div>'+
+    '<div class="rv-warn" style="margin-top:12px;font-size:12.5px">💡 2 ou 3 balões curtos parecem conversa de gente. Termine com uma pergunta simples, evite link no 1º balão e não mande só imagem sem texto.</div></div></div></div>';
+}
+function rvLerEditor(){var e=RV.edit;if(!e)return;var g=function(id){var x=document.getElementById(id);return x?x.value:null;};
+  if(g('rvENome')!=null)e.nome=g('rvENome');
+  (e.partes||[]).forEach(function(p,i){if(p.t==='txt'){var v=g('rvEP'+i);if(v!=null)p.v=v;}});
+  var s=document.getElementById('rvESair');if(s)e.sair=s.value;}
 function rvSalvarCamp(){
   rvLerEditor();var e=RV.edit;if(!e)return;
-  if(!String(e.txt[0]||'').trim()){alert('Escreva a mensagem (versão 1).');return;}
   if(!String(e.nome||'').trim()){alert('Dê um nome para a campanha (ex.: Promoção piso de borracha dez/26).');return;}
-  var id=e.id||('c'+Date.now().toString(36)),o={nome:e.nome||'Campanha',txt:e.txt.filter(function(t){return String(t||'').trim();}),sair:e.sair==null?'empresa':e.sair,img:e.img||'',lim:e.lim,imin:e.imin,imax:e.imax,fila:e.fila,
+  var partes=(e.partes||[]).filter(function(p){return p.t!=='txt'||String(p.v||'').trim();});
+  if(!partes.some(function(p){return p.t==='txt';})){alert('Escreva pelo menos um balão de texto.');return;}
+  var img=(partes.filter(function(p){return p.t==='img';})[0]||{}).d||'';
+  var id=e.id||('c'+Date.now().toString(36)),o={nome:e.nome,partes:partes,sair:e.sair==null?'empresa':e.sair,img:img,fila:e.fila||{},
     u:(RV.camps[id]&&RV.camps[id].u)||rvMe(),ts:(RV.camps[id]&&RV.camps[id].ts)||Date.now(),pausada:!!(RV.camps[id]&&RV.camps[id].pausada)};
+  var tam=JSON.stringify(o).length;if(tam>9000000){alert('Os arquivos desta campanha somam '+rvTam(tam)+' — o limite é ~8 MB. Use um PDF menor.');return;}
   rvFb('campanhas/'+id,'PUT',o).then(function(){RV.camps[id]=o;RV.edit=null;RV.sel={};RV.view='campanhas';RV.campAlvo=id;RV.toast=Object.keys(o.fila||{}).length?'✅ Campanha salva com '+Object.keys(o.fila).length+' contato(s).':'✅ Campanha <b>'+cqEsc(o.nome)+'</b> salva. Agora vá em 👥 Clientes para envio, filtre, selecione e escolha esta campanha.';rvDraw();})
-    .catch(function(err){alert('Não consegui salvar: '+err.message+(o.img&&o.img.length>900000?' (imagem grande demais — use uma menor)':''));});
+    .catch(function(err){alert('Não consegui salvar: '+err.message);});
 }
-function rvIaVariar(){
-  rvLerEditor();var e=RV.edit;if(!e||!String(e.txt[0]||'').trim()){alert('Escreva a versão 1 primeiro.');return;}
-  RV.iaBusy=true;rvDraw();
-  var p='Você escreve mensagens de WhatsApp B2B para a Mais Acessível (Goiânia-GO), distribuidora de materiais de acessibilidade (piso tátil, sinalização, NBR 9050) cujos clientes são construtoras e empresas (CNPJ).\n'+
-    'Reescreva a mensagem abaixo em 2 versões diferentes para reativar clientes que não compram há um tempo. Regras: mesmo sentido; tom humano e direto, nada de propaganda exagerada; no máximo 5 linhas; sem link; termine com UMA pergunta fácil de responder; mantenha os campos {contato}, {nome}, {vendedor} e {ultima_compra} se existirem; pode usar variações no formato {Olá|Oi}; mude estrutura e tamanho entre as versões (o WhatsApp penaliza mensagens idênticas). Não inclua a frase de SAIR.\n'+
-    'Responda só com JSON: {"versoes":["...","..."]}\n\nMENSAGEM:\n'+e.txt[0];
-  fetch('https://soft-limit-b3a1.rauldias.workers.dev',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:900,messages:[{role:'user',content:p}]})})
-    .then(function(r){return r.json();}).then(function(j){var t=(j&&j.content||[]).map(function(c){return c.text||'';}).join('');var m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('sem resposta');
-      var v=(JSON.parse(m[0]).versoes||[]).slice(0,2);if(v[0])e.txt[1]=v[0];if(v[1])e.txt[2]=v[1];RV.iaBusy=false;rvDraw();})
+function rvIaVariarP(i){
+  rvLerEditor();var e=RV.edit,p=e&&e.partes[i];if(!p||!String(p.v||'').trim()){alert('Escreva o texto do balão primeiro.');return;}
+  RV.iaBusy=i;rvDraw();
+  var pr='Você escreve mensagens de WhatsApp B2B para a Mais Acessível (Goiânia-GO), distribuidora de materiais de acessibilidade (piso tátil, sinalização, NBR 9050) cujos clientes são construtoras e empresas (CNPJ).\n'+
+    'Reescreva o balão abaixo colocando VARIAÇÕES no formato {opção A|opção B|opção C} em 2 a 4 trechos (saudação, frases do meio, pergunta final), para que cada envio saia diferente — o WhatsApp penaliza mensagens idênticas. Regras: mesmo sentido e tamanho parecido; tom humano e direto; sem link; mantenha os campos {contato}, {nome}, {vendedor}, {ultima_cotacao} e {ultima_compra} exatamente como estão; não use chaves para outra coisa; não inclua frase de SAIR.\n'+
+    'Responda só com JSON: {"texto":"..."}\n\nBALÃO:\n'+p.v;
+  fetch(DSP_IA_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:900,messages:[{role:'user',content:pr}]})})
+    .then(function(r){return r.json();}).then(function(j){var t=(j&&j.content||[]).map(function(c){return c.text||'';}).join('');var m=t.match(/\{[\s\S]*"texto"[\s\S]*\}/);if(!m)throw new Error('sem resposta');
+      var v=JSON.parse(m[0]).texto;if(v)p.v=String(v);RV.iaBusy=false;rvDraw();})
     .catch(function(err){RV.iaBusy=false;rvDraw();alert('Não consegui gerar agora ('+err.message+').');});
 }
+function rvArqParte(f,cb){
+  if(f.size>6*1048576){alert('Arquivo de '+rvTam(f.size)+' — use um de até 6 MB (o WhatsApp e o app ficam lentos com arquivos grandes).');return;}
+  var rd=new FileReader();rd.onload=function(){cb({t:'arq',d:rd.result,nome:f.name,mime:f.type||'application/octet-stream',tam:f.size});};rd.readAsDataURL(f);
+}
+
+// ── envio passo a passo de cada balão ──
+function rvHtmlEnvio(){
+  var cid=RV.camp,c=RV.camps[cid],s=RV.sess;if(!c||!s){RV.view='campanhas';return rvHtmlCampanhas();}
+  var st=rvStats(cid),hoje=rvEnviosHoje(),lim=rvLimiteHoje(),ag=Date.now(),espera=Math.max(0,Math.ceil((s.ate-ag)/1000));
+  var h='<div class="rv-card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="rv-btn sm" data-a="view" data-v="campanhas">‹ Campanhas</button><b style="font-size:15px;flex:1">'+cqEsc(c.nome)+'</b>'+
+    '<span class="rv-mut">Hoje: <b style="color:#1c1917">'+hoje+'</b> de '+lim+' · nesta sessão '+s.feitos+' · faltam '+st.pend+' · resposta '+(st.taxa==null?'—':st.taxa+'%')+'</span></div>';
+  if(st.env>=20&&st.taxa!=null&&st.taxa<15)h+='<div class="rv-bad">🛑 Só <b>'+st.taxa+'%</b> responderam. Recomendo parar e mudar a mensagem/arte antes de continuar.</div>';
+  if(hoje>=lim)return h+'<div class="rv-bad" style="font-size:14px">✋ Você chegou ao limite de <b>'+lim+'</b> mensagens hoje. Continue amanhã — subir o volume de uma vez é o que mais bloqueia número.</div>';
+  if(!s.k)return h+'<div class="rv-good" style="font-size:14px">✅ Não há mais contatos para enviar nesta campanha agora.</div>';
+  var f=c.fila[s.k],r=null;rvMontar().some(function(x){if(x.k===s.k){r=x;return true;}return false;});
+  var P=s.partes||[],pre=P[0]&&P[0].t==='txt',feito=s.feito||{};
+  var passos='<div style="display:flex;flex-direction:column;gap:6px;margin-top:12px">'+
+    '<button class="rv-btn pri" data-a="abrirEnvio"'+(espera?' disabled':'')+' style="font-size:14px;padding:10px 16px;justify-content:flex-start">'+(espera?'⏳ Aguarde '+espera+' s':(s.aberto?'✔ ':'')+'💬 1. Abrir a conversa'+(pre?' (1º balão já vai escrito → Enter)':''))+'</button>';
+  P.forEach(function(p,i){if(i===0&&pre)return;
+    var n=i+1,ok=feito[i];
+    var rot=p.t==='txt'?'📋 Copiar o '+n+'º balão (texto) → Ctrl+V e Enter':p.t==='img'?'🖼️ Copiar a foto ('+n+'º balão) → Ctrl+V e Enter':'⬇️ Baixar '+cqEsc(p.nome||'o arquivo')+' ('+n+'º balão) → arraste para a conversa';
+    passos+='<button class="rv-btn" data-a="passo" data-i="'+i+'"'+(s.aberto?'':' disabled')+' style="justify-content:flex-start;'+(ok?'background:#f0fdf4;border-color:#86efac;color:#166534':'')+'">'+(ok?'✔ ':'')+rot+'</button>';});
+  passos+='<button class="rv-btn ok" data-a="marcar" data-st="env"'+(s.aberto?'':' disabled')+' style="font-size:14px;padding:10px 16px;justify-content:flex-start">✅ Enviei tudo — próximo contato</button></div>';
+  h+='<div class="rv-card"><div class="rv-g2"><div>'+
+    '<div style="font-size:18px;font-weight:900">'+cqEsc(f.n)+'</div><div style="margin-top:4px">'+rvChips({grs:(r&&r.grs)||f.g||[],vend:[]})+'</div><div class="rv-mut" style="margin:3px 0 4px">📱 '+cqEsc(rvFone(f.p))+(f.uq?' · última cotação '+rvDataBr(f.uq):'')+(f.uc?' · última compra '+rvDataBr(f.uc):'')+(r&&r.dv!=null?' · última conversa há '+r.dv+' dias':'')+'</div>'+
+    '<div class="rv-mut">Envie os balões na ordem, com uns segundos entre um e outro — parece conversa de gente.</div>'+passos+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="rv-btn sm" data-a="marcar" data-st="pulado">⏭ Pular</button><button class="rv-btn sm red" data-a="marcar" data-st="optout">🚫 Não quer / saiu da empresa</button><button class="rv-btn sm" data-a="marcar" data-st="invalido">❌ Número sem WhatsApp</button>'+
+      '<button class="rv-btn sm" data-a="novaVar">🎲 Sortear outras variações</button></div>'+
+    '<div class="rv-mut" style="margin-top:10px">Abrir no: <select id="rvAbrirEm" class="rv-in" style="width:auto;padding:3px 6px">'+[['app','App do WhatsApp (computador)'],['web','WhatsApp Web'],['cel','Celular (wa.me)']].map(function(o){return '<option value="'+o[0]+'"'+(rvAbrirEm()===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div></div>'+
+    '<div><div style="background:#efeae2;border-radius:12px;padding:14px;display:flex;flex-direction:column">'+rvBaloesHtml(P,true)+'</div></div></div></div>';
+  if(espera&&!RV.timer)RV.timer=setInterval(function(){if(RV.view!=='envio'||!document.getElementById('rvRoot')){clearInterval(RV.timer);RV.timer=null;return;}if(Date.now()>=RV.sess.ate){clearInterval(RV.timer);RV.timer=null;}rvDraw();},1000);
+  return h;
+}
+function rvAbrir(){
+  var cid=RV.camp,c=RV.camps[cid],s=RV.sess;if(!s||!s.k)return;var f=c.fila[s.k],num=String(f.p||'').replace(/\D/g,'');if(num.length<=11)num='55'+num;
+  var P=s.partes||[],t=P[0]&&P[0].t==='txt'?encodeURIComponent(P[0].v):'',modo=rvAbrirEm(),q=t?'&text='+t:'';
+  var url=modo==='web'?'https://web.whatsapp.com/send?phone='+num+q:modo==='cel'?'https://wa.me/'+num+(t?'?text='+t:''):'whatsapp://send?phone='+num+q;
+  if(modo==='app')location.href=url;else window.open(url,'maWA');
+  s.aberto=true;rvDraw();
+}
+function rvPasso(i){
+  var s=RV.sess,p=s&&s.partes&&s.partes[i];if(!p)return;s.feito=s.feito||{};
+  var ok=function(){s.feito[i]=true;rvDraw();},falha=function(m){alert(m);};
+  try{
+    if(p.t==='txt'){navigator.clipboard.writeText(p.v).then(ok,function(){falha('Não consegui copiar. Selecione o texto na prévia e copie.');});}
+    else if(p.t==='img'){navigator.clipboard.write([new ClipboardItem({'image/png':rvImgVariada(p.d)})]).then(ok,function(){falha('Não consegui copiar a foto. Arraste a foto da prévia para a conversa.');});}
+    else{var a=document.createElement('a');a.href=p.d;a.download=p.nome||'arquivo';document.body.appendChild(a);a.click();a.remove();ok();}
+  }catch(e){falha('Seu navegador não deixou copiar automaticamente. Use a prévia ao lado.');}
+}
+function rvPegar(){
+  var s=RV.sess,cid=RV.camp;if(!s)return;s.k=rvProximo(cid);s.aberto=false;s.partes=[];s.feito={};
+  if(s.k){var f=RV.camps[cid].fila[s.k];s.partes=rvMsgPartes(RV.camps[cid],f);RV.env[cid][s.k]={st:'abrindo',u:rvMe(),ts:Date.now()};rvFb('envios/'+cid+'/'+s.k,'PUT',RV.env[cid][s.k]).catch(function(){});}
+  rvDraw();
+}
+
+function rvSairModo(c){var v=c&&c.sair;if(v===true)return 'sair';if(v===false||v==null)return v===false?'':'empresa';return v;}// campanhas antigas: true = SAIR
+function rvMenos(k){var r=RV.res&&RV.res[k];return !!(r&&r.r==='menos');}
 function rvImgArquivo(f,cb){var rd=new FileReader();rd.onload=function(){var im=new Image();im.onload=function(){var mx=1080,s=Math.min(1,mx/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*s);cv.height=Math.round(im.height*s);var cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);cb(cv.toDataURL('image/jpeg',0.84));};im.src=rd.result;};rd.readAsDataURL(f);}
 
 // ── envio assistido ──
@@ -15877,48 +15971,11 @@ function rvAbrirEnvio(cid){
   if((dw===0||dw===6||hr<8||hr>=18)&&!confirm('Fora do horário comercial (seg–sex, 8h–18h). Mensagem comercial fora de hora gera mais bloqueios. Enviar mesmo assim?'))return;
   RV.camp=cid;RV.view='envio';RV.sess={k:null,i:Math.floor(Math.random()*3),aberto:false,ate:0,feitos:0};rvPegar();
 }
-function rvPegar(){
-  var s=RV.sess,cid=RV.camp;if(!s)return;s.k=rvProximo(cid);s.aberto=false;s.msg='';
-  if(s.k){var f=RV.camps[cid].fila[s.k];s.msg=rvMsgPara(RV.camps[cid],f,s.i++);RV.env[cid][s.k]={st:'abrindo',u:rvMe(),ts:Date.now()};rvFb('envios/'+cid+'/'+s.k,'PUT',RV.env[cid][s.k]).catch(function(){});}
-  rvDraw();
-}
-function rvHtmlEnvio(){
-  var cid=RV.camp,c=RV.camps[cid],s=RV.sess;if(!c||!s){RV.view='campanhas';return rvHtmlCampanhas();}
-  var st=rvStats(cid),hoje=rvEnviosHoje(),lim=rvLimiteHoje(),ag=Date.now(),espera=Math.max(0,Math.ceil((s.ate-ag)/1000));
-  var h='<div class="rv-card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="rv-btn sm" data-a="view" data-v="campanhas">‹ Campanhas</button><b style="font-size:15px;flex:1">'+cqEsc(c.nome)+'</b>'+
-    '<span class="rv-mut">Hoje: <b style="color:#1c1917">'+hoje+'</b> de '+lim+' · nesta sessão '+s.feitos+' · faltam '+st.pend+' · resposta '+(st.taxa==null?'—':st.taxa+'%')+'</span></div>';
-  if(st.env>=20&&st.taxa!=null&&st.taxa<15)h+='<div class="rv-bad">🛑 Só <b>'+st.taxa+'%</b> responderam. Recomendo parar e mudar a mensagem/arte antes de continuar.</div>';
-  if(hoje>=lim)return h+'<div class="rv-bad" style="font-size:14px">✋ Você chegou ao limite de <b>'+lim+'</b> mensagens hoje. Continue amanhã — subir o volume de uma vez é o que mais bloqueia número.</div>';
-  if(!s.k)return h+'<div class="rv-good" style="font-size:14px">✅ Não há mais contatos para enviar nesta campanha agora.</div>';
-  var f=c.fila[s.k],r=null;rvMontar().some(function(x){if(x.k===s.k){r=x;return true;}return false;});
-  h+='<div class="rv-card"><div class="rv-g2"><div>'+
-    '<div style="font-size:18px;font-weight:900">'+cqEsc(f.n)+'</div><div style="margin-top:4px">'+rvChips({grs:(r&&r.grs)||f.g||[],vend:(r&&r.vend)||f.ve||[]})+'</div><div class="rv-mut" style="margin:3px 0 10px">📱 '+cqEsc(rvFone(f.p))+(f.uc?' · última compra '+rvDataBr(f.uc):'')+(r&&r.dv!=null?' · última conversa há '+r.dv+' dias':'')+(f.vd?' · vendedor '+cqEsc(f.vd):'')+'</div>'+
-    '<ol class="rv-li" style="font-size:13.5px"><li>Clique em <b>Abrir no WhatsApp</b> — a mensagem já vai escrita'+(c.img?' e a imagem fica copiada':'')+'.</li>'+(c.img?'<li>No WhatsApp, aperte <b>Ctrl+V</b> para colar a imagem e depois <b>Enter</b>.</li>':'')+'<li>Envie o texto (<b>Enter</b>). Se quiser, ajuste algo antes — mensagem personalizada responde mais.</li><li>Volte aqui e clique em <b>✅ Enviei</b>.</li></ol>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">'+
-      '<button class="rv-btn pri" data-a="abrirEnvio"'+(espera?' disabled':'')+' style="font-size:14px;padding:10px 16px">'+(espera?'⏳ Aguarde '+espera+' s':'💬 Abrir no WhatsApp')+'</button>'+
-      '<button class="rv-btn ok" data-a="marcar" data-st="env"'+(s.aberto?'':' disabled')+' style="font-size:14px;padding:10px 16px">✅ Enviei</button></div>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="rv-btn sm" data-a="marcar" data-st="pulado">⏭ Pular</button><button class="rv-btn sm red" data-a="marcar" data-st="optout">🚫 Não quer / saiu da empresa</button><button class="rv-btn sm" data-a="marcar" data-st="invalido">❌ Número sem WhatsApp</button>'+
-      '<button class="rv-btn sm" data-a="copiarTxt">📋 Copiar só o texto</button><button class="rv-btn sm" data-a="novaVar">🎲 Outra versão</button></div>'+
-    '<div class="rv-mut" style="margin-top:10px">Abrir no: <select id="rvAbrirEm" class="rv-in" style="width:auto;padding:3px 6px">'+[['app','App do WhatsApp (computador)'],['web','WhatsApp Web'],['cel','Celular (wa.me)']].map(function(o){return '<option value="'+o[0]+'"'+(rvAbrirEm()===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
-      ' <span title="O WhatsApp Web só funciona em uma aba: abrir outra desconecta a que sincroniza as conversas.">ⓘ No computador que sincroniza o WhatsApp, use o <b>App</b>.</span></div></div>'+
-    '<div><div style="background:#efeae2;border-radius:12px;padding:14px">'+(c.img?'<img src="'+c.img+'" style="max-width:260px;width:100%;border-radius:8px;display:block;margin-bottom:6px">':'')+'<div class="rv-msg">'+cqEsc(s.msg)+'</div></div></div></div></div>';
-  if(espera&&!RV.timer)RV.timer=setInterval(function(){if(RV.view!=='envio'||!document.getElementById('rvRoot')){clearInterval(RV.timer);RV.timer=null;return;}if(Date.now()>=RV.sess.ate){clearInterval(RV.timer);RV.timer=null;}rvDraw();},1000);
-  return h;
-}
 function rvAbrirEm(){try{return localStorage.getItem('rvAbrirEm')||'app';}catch(e){return 'app';}}
 function rvImgVariada(src){// muda 1–3 pixels de leve: a mesma imagem para muitos contatos vira "impressão digital" de spam
   return new Promise(function(res,rej){var im=new Image();im.onload=function(){var cv=document.createElement('canvas');cv.width=im.width;cv.height=im.height;var cx=cv.getContext('2d');cx.drawImage(im,0,0);
     for(var i=0;i<3;i++){var x=Math.floor(Math.random()*cv.width),y=Math.floor(Math.random()*cv.height),d=cx.getImageData(x,y,1,1);d.data[0]=Math.max(0,Math.min(255,d.data[0]+(Math.random()<.5?-2:2)));cx.putImageData(d,x,y);}
     cv.toBlob(function(b){b?res(b):rej(new Error('imagem'));},'image/png');};im.onerror=function(){rej(new Error('imagem'));};im.src=src;});
-}
-function rvAbrir(){
-  var cid=RV.camp,c=RV.camps[cid],s=RV.sess;if(!s||!s.k)return;var f=c.fila[s.k],num=String(f.p||'').replace(/\D/g,'');if(num.length<=11)num='55'+num;
-  var t=encodeURIComponent(s.msg),modo=rvAbrirEm(),url=modo==='web'?'https://web.whatsapp.com/send?phone='+num+'&text='+t:modo==='cel'?'https://wa.me/'+num+'?text='+t:'whatsapp://send?phone='+num+'&text='+t;
-  var abrir=function(){if(modo==='app')location.href=url;else window.open(url,'maWA');};
-  if(c.img&&navigator.clipboard&&window.ClipboardItem){
-    try{navigator.clipboard.write([new ClipboardItem({'image/png':rvImgVariada(c.img)})]).then(abrir,function(){abrir();alert('Não consegui copiar a imagem automaticamente. Arraste a imagem da prévia para a conversa.');});}catch(e){abrir();}
-  }else abrir();
-  s.aberto=true;rvDraw();
 }
 function rvMarcar(st){
   var cid=RV.camp,s=RV.sess;if(!s||!s.k)return;var k=s.k,o={st:st,u:rvMe(),ts:Date.now()};
@@ -16105,25 +16162,27 @@ function rvClick(ev){
   if(a==='addCamp'){rvAddCamp();return;}
   if(a==='abrirWa'){var id2=b.getAttribute('data-id'),r2=null;rvMontar().some(function(x){if(x.id===id2){r2=x;return true;}return false;});if(!r2)return;var num=r2.w?r2.w.p:('55'+r2.k);if(num.length<=11)num='55'+num;window.open('https://wa.me/'+num,'maWA');return;}
   if(a==='optout'){var k=b.getAttribute('data-k');if(!k||!confirm('Marcar '+b.getAttribute('data-n')+' como "não quer receber"? Ele sai de todas as campanhas.'))return;RV.opt[k]={ts:Date.now(),u:rvMe(),n:b.getAttribute('data-n')};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});RV.rows=null;rvDraw();return;}
-  if(a==='editar'){var c=RV.camps[b.getAttribute('data-c')];RV.edit={id:b.getAttribute('data-c'),nome:c.nome,txt:[(c.txt||[])[0]||'',(c.txt||[])[1]||'',(c.txt||[])[2]||''],sair:rvSairModo(c),img:c.img||'',lim:c.lim||40,imin:c.imin||60,imax:c.imax||150,fila:c.fila||{}};RV.view='editar';rvDraw();return;}
+  if(a==='editar'){var c=RV.camps[b.getAttribute('data-c')];RV.edit={id:b.getAttribute('data-c'),nome:c.nome,partes:JSON.parse(JSON.stringify(rvPartes(c))),sair:rvSairModo(c),fila:c.fila||{}};RV.view='editar';rvDraw();return;}
   if(a==='pausar'){var cid=b.getAttribute('data-c'),cc=RV.camps[cid];cc.pausada=!cc.pausada;rvFb('campanhas/'+cid+'/pausada','PUT',cc.pausada).catch(function(){});rvDraw();return;}
   if(a==='excluir'){var cid2=b.getAttribute('data-c');if(!confirm('Excluir a campanha "'+(RV.camps[cid2].nome||'')+'"? O histórico de envios dela também sai.'))return;Promise.all([rvFb('campanhas/'+cid2,'DELETE'),rvFb('envios/'+cid2,'DELETE')]).then(function(){delete RV.camps[cid2];delete RV.env[cid2];rvDraw();}).catch(function(e){alert('Não consegui excluir: '+e.message);});return;}
   if(a==='salvarCamp'){rvSalvarCamp();return;}
-  if(a==='iaVar'){rvIaVariar();return;}
-  if(a==='tirarImg'){rvLerEditor();RV.edit.img='';rvDraw();return;}
-  if(a==='usarArte'){rvLerEditor();RV.edit.img=RV.arte.png;rvDraw();return;}
+  if(a==='iaVarP'){rvIaVariarP(+b.getAttribute('data-i'));return;}
+  if(a==='epAddTxt'){rvLerEditor();RV.edit.partes.push({t:'txt',v:''});rvDraw();var nt=document.getElementById('rvEP'+(RV.edit.partes.length-1));if(nt)nt.focus();return;}
+  if(a==='epAddArte'){rvLerEditor();if(RV.arte&&RV.arte.png)RV.edit.partes.unshift({t:'img',d:RV.arte.png});rvDraw();return;}
+  if(a==='epUp'||a==='epDown'){rvLerEditor();var ii=+b.getAttribute('data-i'),jj=a==='epUp'?ii-1:ii+1,P=RV.edit.partes;if(jj<0||jj>=P.length)return;var tmp=P[ii];P[ii]=P[jj];P[jj]=tmp;rvDraw();return;}
+  if(a==='epDel'){rvLerEditor();var di=+b.getAttribute('data-i');if(RV.edit.partes.length<2)return;RV.edit.partes.splice(di,1);rvDraw();return;}
+  if(a==='passo'){rvPasso(+b.getAttribute('data-i'));return;}
   if(a==='envio'){rvAbrirEnvio(b.getAttribute('data-c'));return;}
   if(a==='abrirEnvio'){rvAbrir();return;}
   if(a==='marcar'){rvMarcar(b.getAttribute('data-st'));return;}
-  if(a==='novaVar'){var s=RV.sess;if(s&&s.k){s.msg=rvMsgPara(RV.camps[RV.camp],RV.camps[RV.camp].fila[s.k],s.i++);rvDraw();}return;}
-  if(a==='copiarTxt'){try{navigator.clipboard.writeText(RV.sess.msg);b.textContent='✔ Copiado';}catch(e){}return;}
+  if(a==='novaVar'){var s=RV.sess;if(s&&s.k){s.partes=rvMsgPartes(RV.camps[RV.camp],RV.camps[RV.camp].fila[s.k]);s.feito={};rvDraw();}return;}
   if(a==='arteLay'){rvArteLer();RV.arte.lay=b.getAttribute('data-v');rvDraw();return;}
   if(a==='arteIATipo'){var dd=document.getElementById('rvAIADesc');if(dd)RV.arteIA.desc=dd.value;rvArteLer();RV.arteIA.tipo=b.getAttribute('data-v');rvDraw();return;}
   if(a==='arteIA'){rvArteIA();return;}
   if(a==='arteIAUsar'){if(ev.target.closest('[data-a=arteIAMsg]'))return;var o=RV.arteIA.ops[+b.getAttribute('data-i')];if(!o)return;var dd2=document.getElementById('rvAIADesc');if(dd2)RV.arteIA.desc=dd2.value;
     rvArteLer();var A=rvArteBase();A.tit=o.titulo;A.sub=o.texto;A.cta=o.chamada;if(o.rodape)A.rod=o.rodape;RV.arteIA.usada=+b.getAttribute('data-i');rvDraw();return;}
   if(a==='arteIAMsg'){var o2=RV.arteIA.ops[+b.getAttribute('data-i')];if(!o2)return;
-    if(RV.edit){RV.edit.txt[0]=o2.mensagem;RV.toast='✅ Mensagem colocada na campanha em edição (versão 1). Use ✨ Gerar versões com IA para as variações.';RV.view='editar';rvDraw();}
+    if(RV.edit){var P2=RV.edit.partes||(RV.edit.partes=rvPartes(RV.edit)),ti=-1;P2.forEach(function(p,i){if(ti<0&&p.t==='txt'&&!String(p.v||'').trim())ti=i;});if(ti<0)P2.push({t:'txt',v:o2.mensagem});else P2[ti].v=o2.mensagem;RV.toast='✅ Mensagem colocada num balão da campanha em edição.';RV.view='editar';rvDraw();}
     else{try{navigator.clipboard.writeText(o2.mensagem);b.textContent='✔ Copiada';}catch(e){}}return;}
   if(a==='arteSemFoto'){rvArteLer();RV.arte.foto=null;rvDraw();return;}
   if(a==='arteBaixar'){var cv=document.getElementById('rvCanvas');if(!cv)return;var l=document.createElement('a');l.download='arte-mais-acessivel-'+rvHoje()+'.png';l.href=cv.toDataURL('image/png');l.click();return;}
@@ -16139,11 +16198,15 @@ function rvChange(ev){
   if(t.id==='rvAddCamp'&&t.value){var cid=t.value,c=RV.camps[cid],add={},n=0;rvMontar().forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k)&&!(c.fila||{})[r.k]){add[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};n++;}});
     if(!n){alert('Os selecionados já estão nessa campanha.');t.value='';return;}
     rvFb('campanhas/'+cid+'/fila','PATCH',add).then(function(){c.fila=Object.assign(c.fila||{},add);RV.sel={};RV.toast='✅ '+n+' contato(s) adicionados em '+cqEsc(c.nome)+'.';rvDraw();}).catch(function(e){alert('Não consegui adicionar: '+e.message);});return;}
-  if(t.id==='rvEImg'&&t.files&&t.files[0]){rvLerEditor();rvImgArquivo(t.files[0],function(d){RV.edit.img=d;rvDraw();});return;}
+  if(t.id==='rvEPImg'&&t.files&&t.files[0]){rvLerEditor();rvImgArquivo(t.files[0],function(d){RV.edit.partes.push({t:'img',d:d});rvDraw();});return;}
+  if(t.id==='rvEPArq'&&t.files&&t.files[0]){rvLerEditor();var fa=t.files[0];if(/^image\//.test(fa.type)){rvImgArquivo(fa,function(d){RV.edit.partes.push({t:'img',d:d});rvDraw();});return;}rvArqParte(fa,function(pp){RV.edit.partes.push(pp);rvDraw();});return;}
+  if(t.id==='rvESair'){rvPrevAtualizar();return;}
   if(t.id==='rvAFoto'&&t.files&&t.files[0]){rvArteLer();rvImgArquivo(t.files[0],function(d){RV.arte.foto=d;rvDraw();});return;}
   if(t.id==='rvArteCamp'&&t.value){rvArteDesenhar();var v=t.value;setTimeout(function(){var png=RV.arte.png;if(!png){alert('Não consegui gerar a imagem.');return;}
-    if(v==='__edit'){RV.edit.img=png;RV.view='editar';rvDraw();return;}
-    rvFb('campanhas/'+v+'/img','PUT',png).then(function(){RV.camps[v].img=png;RV.toast='✅ Arte aplicada em '+cqEsc(RV.camps[v].nome);RV.view='campanhas';rvDraw();}).catch(function(e){alert('Não consegui salvar: '+e.message);});},400);return;}
+    var pomImg=function(P){P=JSON.parse(JSON.stringify(P));var ii=-1;P.forEach(function(p,i){if(ii<0&&p.t==='img')ii=i;});if(ii>=0)P[ii]={t:'img',d:png};else P.unshift({t:'img',d:png});return P;};
+    if(v==='__edit'){rvLerEditor();RV.edit.partes=pomImg(RV.edit.partes||rvPartes(RV.edit));RV.view='editar';rvDraw();return;}
+    var nP=pomImg(rvPartes(RV.camps[v]));
+    rvFb('campanhas/'+v,'PATCH',{partes:nP,img:png}).then(function(){RV.camps[v].partes=nP;RV.camps[v].img=png;RV.toast='✅ Arte aplicada em '+cqEsc(RV.camps[v].nome);RV.view='campanhas';rvDraw();}).catch(function(e){alert('Não consegui salvar: '+e.message);});},400);return;}
   if(t.getAttribute('data-arte')){rvArteLer();rvArteDesenhar();return;}
 }
 var rvIT=null;
@@ -16153,6 +16216,7 @@ function rvInput(ev){
   var t=ev.target;
   if(t.id==='rvResQ'){RV.resQ=t.value;clearTimeout(rvIT);rvIT=setTimeout(rvDraw,250);return;}
   if(t.getAttribute('data-f')==='q'){RV.Fd=RV.Fd||JSON.parse(JSON.stringify(RV.F));RV.Fd.q=t.value;return;}
+  if(t.getAttribute('data-ep')!=null||t.id==='rvENome'){clearTimeout(rvIT);rvIT=setTimeout(rvPrevAtualizar,120);return;}
   if(t.getAttribute('data-arte')){rvArteLer();clearTimeout(rvIT);rvIT=setTimeout(rvArteDesenhar,120);return;}
 }
 
