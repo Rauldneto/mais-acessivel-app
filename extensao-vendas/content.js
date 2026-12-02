@@ -992,6 +992,16 @@ async function finBling(op, d) {
 // ====================== REATIVAÇÃO (aba Lead › Reativação WhatsApp do app) — v2.2.0 ======================
 // Lê os contatos (telefones/CNPJ) e as vendas dos últimos N meses com a sessão do Bling já logada e devolve,
 // por cliente: última compra (data e valor), nº de compras, total e vendedor. O app guarda no Firebase.
+// blingGet fica dentro do bloco "if (!window.__maContentLoaded)" e, por ser async, não é visível aqui fora: cópia própria
+async function rvBlingGet(path) {
+  for (var t = 0; ; t++) {
+    var x = await fetch(path, { credentials: 'include', headers: { Accept: 'application/json' } });
+    if (x.status === 401 || x.status === 403) throw new Error('SESSAO');
+    if (x.ok) return x.json();
+    if (x.status >= 500 && t < 3) { await new Promise(function(r) { setTimeout(r, 2500 * (t + 1)); }); continue; }
+    throw new Error('HTTP ' + x.status);
+  }
+}
 async function reativacaoBling(meses) {
   function dig(t) { return String(t == null ? '' : t).replace(/\D/g, ''); }
   function nrm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(ltda|me|epp|eireli|sa|s a)\b/g, ' ').replace(/\s+/g, ' ').trim(); }
@@ -1031,7 +1041,7 @@ async function reativacaoBling(meses) {
     '&dataIni=' + encodeURIComponent(br(ini)) + '&dataFim=' + encodeURIComponent(br(fim));
   var cli = {}, vistos = {}, nV = 0, semVinc = 0, campos = null;
   for (var p = 1; p <= 300; p++) {
-    var j = await blingGet(base + '&pagina=' + p);
+    var j = await rvBlingGet(base + '&pagina=' + p);
     var vs = (j && j.data) || [], novos = 0;
     vs.forEach(function(v) {
       if (vistos[v.id]) return; vistos[v.id] = 1; novos++;
@@ -1054,7 +1064,7 @@ async function reativacaoBling(meses) {
   async function w() {
     while (falta.length) {
       var k = falta.shift();
-      try { var c = (await blingGet('/Api/v3/contatos/' + cli[k].cid)).data || {}; cli[k].f = fones(c); if (!cli[k].d) cli[k].d = dig(c.numeroDocumento || c.cpf_cnpj || ''); }
+      try { var c = (await rvBlingGet('/Api/v3/contatos/' + cli[k].cid)).data || {}; cli[k].f = fones(c); if (!cli[k].d) cli[k].d = dig(c.numeroDocumento || c.cpf_cnpj || ''); }
       catch (e) { if (e.message === 'SESSAO') throw e; }
     }
   }
