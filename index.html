@@ -15724,10 +15724,39 @@ function rvStats(cid){
   return s;
 }
 function rvEnviosHoje(u){var n=0,d0=new Date();d0.setHours(0,0,0,0);var t0=d0.getTime();Object.keys(RV.env||{}).forEach(function(c){var E=RV.env[c]||{};Object.keys(E).forEach(function(k){var e=E[k];if(e&&e.st==='env'&&e.ts>=t0&&(!u||e.u===u))n++;});});return n;}
+// ── ⚙️ Ritmo de envio (vale para todas as campanhas; o número de envio é um só) ──
+// reativacao/config/envio = {ini, inc, max, imin, imax}  (imin/imax em minutos)
+function rvCfgEnvio(){var c=(RV.cfg&&RV.cfg.envio)||{};return {ini:+c.ini||20,inc:c.inc!=null?+c.inc:5,max:+c.max||80,imin:c.imin!=null?+c.imin:1,imax:c.imax!=null?+c.imax:3};}
+function rvDiasComEnvio(){var d={},h=rvHoje();Object.keys(RV.env||{}).forEach(function(c){var E=RV.env[c]||{};Object.keys(E).forEach(function(k){var e=E[k];if(e&&e.st==='env'&&e.ts){var x=new Date(e.ts),dd=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');if(dd!==h)d[dd]=1;}});});return Object.keys(d).length;}
+function rvLimiteDia(n){var c=rvCfgEnvio();return Math.min(c.max,c.ini+c.inc*n);}// n = dias que já tiveram envio
+function rvLimiteHoje(){return rvLimiteDia(rvDiasComEnvio());}
+function rvHtmlRitmo(){
+  var c=rvCfgEnvio(),n=rvDiasComEnvio(),hoje=rvEnviosHoje(),lim=rvLimiteHoje(),ed=rvGestor();
+  var inp=function(id,l,v,min,max,suf){return '<div><label>'+l+'</label><div style="display:flex;align-items:center;gap:5px"><input id="'+id+'" type="number" min="'+min+'" max="'+max+'" value="'+v+'"'+(ed?'':' disabled')+' style="width:100%"><span class="rv-mut" style="white-space:nowrap">'+suf+'</span></div></div>';};
+  var prox=[];for(var i=0;i<7;i++)prox.push(rvLimiteDia(n+i));
+  var tempo=Math.round(lim*(c.imin+c.imax)/2);
+  return '<div class="rv-card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:15px;flex:1">⚙️ Ritmo de envio</b>'+
+    '<span style="font-size:14px">Hoje: <b style="font-size:18px;color:'+(hoje>=lim?'#b91c1c':'#15803d')+'">'+hoje+'</b> de <b>'+lim+'</b> mensagens</span></div>'+
+    '<div class="rv-f" style="margin-top:10px">'+
+      inp('rvRIni','Começar com',c.ini,5,200,'por dia')+inp('rvRInc','Aumentar',c.inc,0,50,'por dia de envio')+inp('rvRMax','Até no máximo',c.max,5,300,'por dia')+
+      inp('rvRImin','Intervalo de',c.imin,0.5,60,'min')+inp('rvRImax','até',c.imax,1,90,'min')+
+      (ed?'<div><label>&nbsp;</label><button class="rv-btn pri" data-a="salvarRitmo" style="width:100%;justify-content:center">💾 Salvar</button></div>':'')+'</div>'+
+    '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="rv-mut" style="font-weight:800">PRÓXIMOS DIAS DE ENVIO:</span>'+
+      prox.map(function(v,i){return '<span class="rv-tag" style="'+(i===0?'background:#007aff;color:#fff':'')+'">'+(i===0?'hoje':(i+1)+'º')+' · '+v+'</span>';}).join('')+'</div>'+
+    '<div class="rv-mut" style="margin-top:6px">Já foram <b>'+n+'</b> dia(s) com envio. O aumento só conta dias em que houve envio — se parar uma semana, não "pula" o limite. Com '+lim+' mensagens e intervalo de '+c.imin+' a '+c.imax+' min, o dia leva cerca de <b>'+(tempo>=60?Math.floor(tempo/60)+'h'+String(tempo%60).padStart(2,'0'):tempo+' min')+'</b>. '+
+      'Número novo: comece com 10–20 e aumente 5 por dia; volte a reduzir se a taxa de resposta cair.</div></div>';
+}
+function rvSalvarRitmo(){
+  var g=function(id){var x=document.getElementById(id);return x?+String(x.value).replace(',','.'):NaN;};
+  var o={ini:Math.max(5,Math.min(200,Math.round(g('rvRIni'))||20)),inc:Math.max(0,Math.min(50,Math.round(g('rvRInc'))||0)),max:Math.max(5,Math.min(300,Math.round(g('rvRMax'))||80)),
+    imin:Math.max(0.5,Math.min(60,g('rvRImin')||1)),imax:0};
+  o.imax=Math.max(o.imin+0.5,Math.min(90,g('rvRImax')||3));if(o.max<o.ini)o.max=o.ini;
+  RV.cfg.envio=o;rvFb('config/envio','PUT',o).then(function(){RV.toast='✅ Ritmo de envio salvo.';rvDraw();}).catch(function(e){alert('Não consegui salvar: '+e.message);});
+}
 function rvHtmlCampanhas(){
   var ids=Object.keys(RV.camps||{}).sort(function(a,b){return (RV.camps[b].ts||0)-(RV.camps[a].ts||0);});
   var h='<div class="rv-card" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1"><b style="font-size:15px">Campanhas de envio em massa</b><div class="rv-mut">Selecione clientes na aba <b>Clientes para envio</b> e crie a campanha. Cada colaborador envia pelo próprio WhatsApp, um por um.</div></div>'+
-    '<div class="rv-mut">Você enviou hoje: <b style="font-size:15px;color:#1c1917">'+rvEnviosHoje(rvMe())+'</b></div><button class="rv-btn pri" data-a="view" data-v="clientes">➕ Nova campanha</button></div>';
+    '<button class="rv-btn pri" data-a="view" data-v="clientes">➕ Nova campanha</button></div>'+rvHtmlRitmo();
   if(!ids.length)return h+'<div class="rv-card" style="text-align:center;color:#78716c;padding:30px">Nenhuma campanha ainda.</div>';
   ids.forEach(function(id){var c=RV.camps[id],s=rvStats(id);
     var alerta=s.env>=20&&s.taxa!=null&&s.taxa<15?'<div class="rv-bad" style="margin:10px 0 0">🛑 Taxa de resposta de <b>'+s.taxa+'%</b> — baixa demais. <b>Pause</b> esta campanha e mude a mensagem/arte ou o público antes de continuar: resposta baixa é o principal sinal que derruba o número.</div>':
@@ -15735,7 +15764,7 @@ function rvHtmlCampanhas(){
     h+='<div class="rv-card"><div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start">'+
       (c.img?'<img src="'+c.img+'" style="width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #e7e5e4">':'')+
       '<div style="flex:1;min-width:220px"><div style="font-weight:900;font-size:15px">'+cqEsc(c.nome||'Campanha')+(c.pausada?' <span class="rv-tag rv-p2">pausada</span>':'')+'</div>'+
-      '<div class="rv-mut">criada por '+cqEsc(c.u||'')+' em '+new Date(c.ts||0).toLocaleDateString('pt-BR')+' · limite '+(c.lim||40)+'/dia por pessoa · intervalo '+(c.imin||60)+'–'+(c.imax||150)+' s</div>'+
+      '<div class="rv-mut">criada por '+cqEsc(c.u||'')+' em '+new Date(c.ts||0).toLocaleDateString('pt-BR')+'</div>'+
       '<div class="rv-k" style="margin-top:8px"><div><b>'+s.fila+'</b><span>na lista</span></div><div><b>'+s.env+'</b><span>enviados</span></div><div><b>'+s.pend+'</b><span>faltam</span></div>'+
       '<div><b style="color:'+(s.taxa==null?'#1c1917':s.taxa>=30?'#15803d':s.taxa>=15?'#b45309':'#b91c1c')+'">'+(s.taxa==null?'—':s.taxa+'%')+'</b><span>responderam ('+s.resp+')</span></div><div><b>'+s.opt+'</b><span>não querem</span></div></div>'+alerta+'</div>'+
       '<div style="display:flex;flex-direction:column;gap:6px"><button class="rv-btn ok" data-a="envio" data-c="'+cqEsc(id)+'"'+(s.pend&&!c.pausada?'':' disabled')+'>▶ Enviar</button>'+
@@ -15764,8 +15793,7 @@ function rvHtmlEditar(){
     '<div style="margin-top:10px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Opção de saída no fim da mensagem</label><select id="rvESair" class="rv-in" style="margin-top:4px">'+
       [['empresa','Para quem saiu da empresa ou a empresa fechou — "responda 2" (recomendado)'],['sair','Genérica — "responda SAIR"'],['','Sem frase de saída']].map(function(o){return '<option value="'+o[0]+'"'+(rvSairModo(e)===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
       '<div class="rv-mut" style="margin-top:3px">A opção "empresa" não convida o cliente ativo a sair por preguiça. Mesmo assim, <b>quem pedir para parar</b> (de qualquer jeito) deve ser marcado em <b>📥 Respostas</b> — é lei (LGPD) e evita denúncia.</div></div>'+
-    '<div class="rv-f" style="margin-top:12px"><div><label>Limite por pessoa/dia</label><input id="rvELim" type="number" min="5" max="200" value="'+e.lim+'"></div>'+
-    '<div><label>Intervalo mín. (s)</label><input id="rvEImin" type="number" min="30" value="'+e.imin+'"></div><div><label>Intervalo máx. (s)</label><input id="rvEImax" type="number" min="45" value="'+e.imax+'"></div></div>'+
+    '<div class="rv-mut" style="margin-top:10px">⏱️ Quantidade por dia e intervalo: em <b>Campanhas › ⚙️ Ritmo de envio</b> (vale para todas as campanhas).</div>'+
     '<div style="margin-top:12px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Imagem</label><div style="display:flex;gap:8px;align-items:center;margin-top:5px;flex-wrap:wrap">'+
       (e.img?'<img src="'+e.img+'" style="width:90px;height:90px;object-fit:cover;border-radius:10px;border:1px solid #e7e5e4"><button class="rv-btn sm red" data-a="tirarImg">Tirar</button>':'')+
       '<label class="rv-btn sm" style="cursor:pointer">📁 Enviar imagem<input type="file" id="rvEImg" accept="image/*" style="display:none"></label>'+
@@ -15842,9 +15870,9 @@ function rvPegar(){
 }
 function rvHtmlEnvio(){
   var cid=RV.camp,c=RV.camps[cid],s=RV.sess;if(!c||!s){RV.view='campanhas';return rvHtmlCampanhas();}
-  var st=rvStats(cid),hoje=rvEnviosHoje(rvMe()),lim=c.lim||40,ag=Date.now(),espera=Math.max(0,Math.ceil((s.ate-ag)/1000));
+  var st=rvStats(cid),hoje=rvEnviosHoje(),lim=rvLimiteHoje(),ag=Date.now(),espera=Math.max(0,Math.ceil((s.ate-ag)/1000));
   var h='<div class="rv-card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><button class="rv-btn sm" data-a="view" data-v="campanhas">‹ Campanhas</button><b style="font-size:15px;flex:1">'+cqEsc(c.nome)+'</b>'+
-    '<span class="rv-mut">Hoje você enviou <b style="color:#1c1917">'+hoje+'</b> de '+lim+' · nesta sessão '+s.feitos+' · faltam '+st.pend+' · resposta '+(st.taxa==null?'—':st.taxa+'%')+'</span></div>';
+    '<span class="rv-mut">Hoje: <b style="color:#1c1917">'+hoje+'</b> de '+lim+' · nesta sessão '+s.feitos+' · faltam '+st.pend+' · resposta '+(st.taxa==null?'—':st.taxa+'%')+'</span></div>';
   if(st.env>=20&&st.taxa!=null&&st.taxa<15)h+='<div class="rv-bad">🛑 Só <b>'+st.taxa+'%</b> responderam. Recomendo parar e mudar a mensagem/arte antes de continuar.</div>';
   if(hoje>=lim)return h+'<div class="rv-bad" style="font-size:14px">✋ Você chegou ao limite de <b>'+lim+'</b> mensagens hoje. Continue amanhã — subir o volume de uma vez é o que mais bloqueia número.</div>';
   if(!s.k)return h+'<div class="rv-good" style="font-size:14px">✅ Não há mais contatos para enviar nesta campanha agora.</div>';
@@ -15882,7 +15910,7 @@ function rvMarcar(st){
   var cid=RV.camp,s=RV.sess;if(!s||!s.k)return;var k=s.k,o={st:st,u:rvMe(),ts:Date.now()};
   RV.env[cid][k]=o;rvFb('envios/'+cid+'/'+k,'PUT',o).catch(function(){RV.err='Não consegui registrar no Firebase — confira a internet.';});
   if(st==='optout'){var f=RV.camps[cid].fila[k]||{};RV.opt[k]={ts:o.ts,u:o.u,n:f.n||'',motivo:'naoquer'};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});}
-  if(st==='env'){s.feitos++;var c=RV.camps[cid],a=(c.imin||60)*1000,b=(c.imax||150)*1000;s.ate=Date.now()+a+Math.random()*(b-a);}
+  if(st==='env'){s.feitos++;var rc=rvCfgEnvio(),a=rc.imin*60000,b=rc.imax*60000;s.ate=Date.now()+a+Math.random()*(b-a);}
   RV.rows=null;rvPegar();
 }
 
@@ -16016,8 +16044,8 @@ function rvHtmlRegras(){
     '<b>Muitas conversas novas de uma vez</b>, mensagens idênticas, mesmo arquivo de imagem para todos e intervalos certinhos (cara de robô).',
     'Picos: ficar parado semanas e de repente mandar 200 mensagens.']) +
   b('✅ Regras que o app já aplica',[
-    '<b>Limite diário por pessoa</b> (padrão 40). Comece com 20–40/dia na 1ª semana, suba para 50–100 só se a resposta estiver boa.',
-    '<b>Intervalo aleatório</b> entre envios (padrão 60–150 s, nunca menos de 30 s) — bem abaixo de 30 mensagens por hora.',
+    '<b>Ritmo de envio configurável</b> (Campanhas › ⚙️ Ritmo de envio): começa com poucas mensagens por dia e aumenta um pouco a cada dia de envio, até um máximo. Padrão: 20/dia, +5 por dia, até 80.',
+    '<b>Intervalo aleatório</b> entre envios (padrão 1 a 3 minutos) — nunca no mesmo ritmo de um robô.',
     '<b>Até 3 versões da mensagem</b> + variações {Oi|Olá} + campos personalizados: nenhuma mensagem sai igual.',
     '<b>Imagem com "impressão digital" diferente</b> a cada envio (muda pixels invisíveis).',
     '<b>Opção de saída</b> no fim ("não está mais na empresa ou ela fechou? responda 2") e a aba <b>📥 Respostas</b>, que tira da lista quem saiu, fechou ou pediu para parar — e deixa quem pediu "menos" recebendo só a cada 6 meses.',
@@ -16053,6 +16081,7 @@ function rvClick(ev){
   if(a==='selTop'){var n=+b.getAttribute('data-n');rvFiltrar().filter(function(r){return r.k;}).slice(0,n).forEach(function(r){RV.sel[r.id]=1;});rvDraw();return;}
   if(a==='selLimpar'){RV.sel={};rvDraw();return;}
   if(a==='buscar'){rvBuscar();return;}
+  if(a==='salvarRitmo'){rvSalvarRitmo();return;}
   if(a==='etqTog'){RV.etqAberto=!RV.etqAberto;rvDraw();return;}
   if(a==='resF'){RV.resF=b.getAttribute('data-v');rvDraw();return;}
   if(a==='resMarcar'){rvResMarcar(b.getAttribute('data-k'),b.getAttribute('data-r'),b.getAttribute('data-n'),b.getAttribute('data-c'));return;}
