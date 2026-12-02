@@ -15818,19 +15818,24 @@ function rvRodapeSaida(c,f,primeira){
 // partes já prontas para um contato (campos trocados, variações sorteadas, frase de saída no último balão de texto)
 function rvMsgPartes(c,f,primeira){
   var P=rvPartes(c).filter(function(p){return p.t!=='txt'||String(p.v||'').trim();}).map(function(p){
-    return p.t==='txt'?{t:'txt',v:rvSpinP(rvTrocaCampos(p.v,f),primeira).replace(/\n{3,}/g,'\n\n').trim()}:p;});
+    return p.t==='txt'?{t:'txt',v:rvSpinP(rvTrocaCampos(p.v,f),primeira).replace(/\n{3,}/g,'\n\n').trim(),esp:p.esp}:p;});
   var rod=rvRodapeSaida(c,f,primeira);
   if(rod){var ult=-1;P.forEach(function(p,i){if(p.t==='txt')ult=i;});if(ult>=0)P[ult]={t:'txt',v:P[ult].v+'\n\n'+rod};else P.push({t:'txt',v:rod});}
   return P;
 }
 function rvMsgPara(c,f){return rvMsgPartes(c,f).filter(function(p){return p.t==='txt';}).map(function(p){return p.v;}).join('\n\n');}
 function rvTam(n){return n>1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';}
+// segundos de espera ANTES do balão (o 1º não espera). Sem valor definido: automático pelo tamanho do texto
+function rvEspAuto(p){if(p.t==='txt')return Math.max(3,Math.min(20,Math.round(String(p.v||'').length/10)));return 5;}
+function rvEsp(p){return (p&&p.esp!=null&&p.esp!=='')?Math.max(0,+p.esp||0):rvEspAuto(p||{});}
 function rvBaloesHtml(P,peq){
-  return P.map(function(p){
+  return P.map(function(p,i){
+    return (i?'<div style="align-self:center;font-size:11px;color:#78716c;background:#fff8;border-radius:999px;padding:1px 9px;margin:0 0 6px">⌨️ digitando… '+rvEsp(p)+' s</div>':'')+rvBalao(p,peq);}).join('');
+}
+function rvBalao(p,peq){
     if(p.t==='img')return '<div style="margin:0 0 6px auto;max-width:'+(peq?240:280)+'px;background:#dcf8c6;border-radius:10px;padding:4px"><img src="'+p.d+'" style="width:100%;border-radius:8px;display:block"></div>';
     if(p.t==='arq')return '<div style="margin:0 0 6px auto;max-width:300px;background:#dcf8c6;border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center"><span style="font-size:28px">📄</span><div style="min-width:0"><div style="font-weight:700;word-break:break-all">'+cqEsc(p.nome||'arquivo')+'</div><div class="rv-mut">'+cqEsc((p.mime||'').split('/').pop().toUpperCase())+(p.tam?' · '+rvTam(p.tam):'')+'</div></div></div>';
     return '<div class="rv-msg" style="margin:0 0 6px auto">'+cqEsc(p.v)+'</div>';
-  }).join('');
 }
 var RV_EX={n:'Construtora Exemplo LTDA',emp:'Construtora Exemplo',c:'João',uc:'2026-03-10',uq:'2026-08-15'};
 function rvPrevHtml(e){var P=rvMsgPartes(e,RV_EX,true);return P.length?rvBaloesHtml(P):'<div class="rv-mut">A prévia aparece aqui enquanto você escreve.</div>';}
@@ -15842,7 +15847,8 @@ function rvHtmlEditar(){
   var nf=Object.keys(e.fila||{}).length,lab='font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase';
   var bt=function(a,i,t,tit,off){return '<button class="rv-btn sm" data-a="'+a+'" data-i="'+i+'" title="'+tit+'"'+(off?' disabled':'')+' style="padding:3px 8px">'+t+'</button>';};
   var lista=e.partes.map(function(p,i){
-    var cab='<div style="display:flex;gap:6px;align-items:center;margin-bottom:5px"><b style="font-size:12px;color:#57534e;flex:1">'+(i+1)+'º balão · '+(p.t==='txt'?'💬 texto':p.t==='img'?'🖼️ foto':'📎 arquivo')+'</b>'+
+    var cab='<div style="display:flex;gap:6px;align-items:center;margin-bottom:5px;flex-wrap:wrap"><b style="font-size:12px;color:#57534e;flex:1">'+(i+1)+'º balão · '+(p.t==='txt'?'💬 texto':p.t==='img'?'🖼️ foto':'📎 arquivo')+'</b>'+
+      (i?'<label title="Tempo de espera antes de enviar este balão — parece que você está digitando. Vazio = automático pelo tamanho do texto." style="display:flex;gap:4px;align-items:center;font-size:12px;color:#57534e">⌨️ esperar <input data-esp="'+i+'" type="number" min="0" max="180" step="1" value="'+(p.esp!=null&&p.esp!==''?p.esp:'')+'" placeholder="'+rvEspAuto(p)+'" style="width:52px;border:1px solid #d6d3d1;border-radius:6px;padding:3px 5px;font:inherit"> s</label>':'')+
       (p.t==='txt'?'<button class="rv-btn sm" data-a="iaVarP" data-i="'+i+'"'+(RV.iaBusy===i?' disabled':'')+' style="padding:3px 8px" title="A IA reescreve com variações {a|b} para cada envio sair diferente">✨ '+(RV.iaBusy===i?'Gerando…':'Variar com IA')+'</button>':'')+
       bt('epUp',i,'↑','Subir',i===0)+bt('epDown',i,'↓','Descer',i===e.partes.length-1)+bt('epDel',i,'🗑','Remover',e.partes.length<2)+'</div>';
     var corpo=p.t==='txt'?'<textarea id="rvEP'+i+'" data-ep="'+i+'" class="rv-in" rows="'+(i===0?5:3)+'" style="resize:vertical" placeholder="Escreva o '+(i+1)+'º balão…">'+cqEsc(p.v||'')+'</textarea>':
@@ -15869,7 +15875,7 @@ function rvHtmlEditar(){
 }
 function rvLerEditor(){var e=RV.edit;if(!e)return;var g=function(id){var x=document.getElementById(id);return x?x.value:null;};
   if(g('rvENome')!=null)e.nome=g('rvENome');
-  (e.partes||[]).forEach(function(p,i){if(p.t==='txt'){var v=g('rvEP'+i);if(v!=null)p.v=v;}});
+  (e.partes||[]).forEach(function(p,i){if(p.t==='txt'){var v=g('rvEP'+i);if(v!=null)p.v=v;}var es=document.querySelector('[data-esp="'+i+'"]');if(es){if(es.value===''){delete p.esp;}else p.esp=Math.max(0,Math.min(180,Math.round(+es.value)||0));}});
   var s=document.getElementById('rvESair');if(s)e.sair=s.value;}
 function rvSalvarCamp(){
   rvLerEditor();var e=RV.edit;if(!e)return;
@@ -15912,10 +15918,15 @@ function rvHtmlEnvio(){
   var P=s.partes||[],pre=P[0]&&P[0].t==='txt',feito=s.feito||{};
   var passos='<div style="display:flex;flex-direction:column;gap:6px;margin-top:12px">'+
     '<button class="rv-btn pri" data-a="abrirEnvio"'+(espera?' disabled':'')+' style="font-size:14px;padding:10px 16px;justify-content:flex-start">'+(espera?'⏳ Aguarde '+espera+' s':(s.aberto?'✔ ':'')+'💬 1. Abrir a conversa'+(pre?' (1º balão já vai escrito → Enter)':''))+'</button>';
+  var agora=Date.now(),travado=!s.aberto;
   P.forEach(function(p,i){if(i===0&&pre)return;
-    var n=i+1,ok=feito[i];
+    var n=i+1,ok=feito[i],falta=0;
+    if(!ok&&!travado){var lib=(s.libera&&s.libera[i])||0;falta=Math.max(0,Math.ceil((lib-agora)/1000));}
+    var bloq=travado||(!ok&&falta>0);
+    if(!ok&&falta>0){passos+='<button class="rv-btn" disabled style="justify-content:flex-start;background:#fffbeb;border-color:#fcd34d;color:#92400e;opacity:1">⌨️ Digitando… envie o '+n+'º balão em <b>&nbsp;'+falta+' s</b></button>';travado=true;return;}
     var rot=p.t==='txt'?'📋 Copiar o '+n+'º balão (texto) → Ctrl+V e Enter':p.t==='img'?'🖼️ Copiar a foto ('+n+'º balão) → Ctrl+V e Enter':'⬇️ Baixar '+cqEsc(p.nome||'o arquivo')+' ('+n+'º balão) → arraste para a conversa';
-    passos+='<button class="rv-btn" data-a="passo" data-i="'+i+'"'+(s.aberto?'':' disabled')+' style="justify-content:flex-start;'+(ok?'background:#f0fdf4;border-color:#86efac;color:#166534':'')+'">'+(ok?'✔ ':'')+rot+'</button>';});
+    passos+='<button class="rv-btn" data-a="passo" data-i="'+i+'"'+(bloq?' disabled':'')+' style="justify-content:flex-start;'+(ok?'background:#f0fdf4;border-color:#86efac;color:#166534':'')+'">'+(ok?'✔ ':'')+rot+'</button>';
+    if(!ok)travado=true;});
   passos+='<button class="rv-btn ok" data-a="marcar" data-st="env"'+(s.aberto?'':' disabled')+' style="font-size:14px;padding:10px 16px;justify-content:flex-start">✅ Enviei tudo — próximo contato</button></div>';
   h+='<div class="rv-card"><div class="rv-g2"><div>'+
     '<div style="font-size:18px;font-weight:900">'+cqEsc(f.n)+'</div><div style="margin-top:4px">'+rvChips({grs:(r&&r.grs)||f.g||[],vend:[]})+'</div><div class="rv-mut" style="margin:3px 0 4px">📱 '+cqEsc(rvFone(f.p))+(f.uq?' · última cotação '+rvDataBr(f.uq):'')+(f.uc?' · última compra '+rvDataBr(f.uc):'')+(r&&r.dv!=null?' · última conversa há '+r.dv+' dias':'')+'</div>'+
@@ -15924,7 +15935,8 @@ function rvHtmlEnvio(){
       '<button class="rv-btn sm" data-a="novaVar">🎲 Sortear outras variações</button></div>'+
     '<div class="rv-mut" style="margin-top:10px">Abrir no: <select id="rvAbrirEm" class="rv-in" style="width:auto;padding:3px 6px">'+[['app','App do WhatsApp (computador)'],['web','WhatsApp Web'],['cel','Celular (wa.me)']].map(function(o){return '<option value="'+o[0]+'"'+(rvAbrirEm()===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select></div></div>'+
     '<div><div style="background:#efeae2;border-radius:12px;padding:14px;display:flex;flex-direction:column">'+rvBaloesHtml(P,true)+'</div></div></div></div>';
-  if(espera&&!RV.timer)RV.timer=setInterval(function(){if(RV.view!=='envio'||!document.getElementById('rvRoot')){clearInterval(RV.timer);RV.timer=null;return;}if(Date.now()>=RV.sess.ate){clearInterval(RV.timer);RV.timer=null;}rvDraw();},1000);
+  var contando=function(){var S=RV.sess;if(!S)return false;if(Date.now()<S.ate)return true;var L=S.libera||{};return Object.keys(L).some(function(k){return !(S.feito||{})[k]&&L[k]>Date.now();});};
+  if(contando()&&!RV.timer)RV.timer=setInterval(function(){if(RV.view!=='envio'||!document.getElementById('rvRoot')){clearInterval(RV.timer);RV.timer=null;return;}if(!contando()){clearInterval(RV.timer);RV.timer=null;}rvDraw();},1000);
   return h;
 }
 function rvAbrir(){
@@ -15932,11 +15944,12 @@ function rvAbrir(){
   var P=s.partes||[],t=P[0]&&P[0].t==='txt'?encodeURIComponent(P[0].v):'',modo=rvAbrirEm(),q=t?'&text='+t:'';
   var url=modo==='web'?'https://web.whatsapp.com/send?phone='+num+q:modo==='cel'?'https://wa.me/'+num+(t?'?text='+t:''):'whatsapp://send?phone='+num+q;
   if(modo==='app')location.href=url;else window.open(url,'maWA');
-  s.aberto=true;rvDraw();
+  s.aberto=true;s.libera={};rvAgendarProx(P[0]&&P[0].t==='txt'?0:-1);rvDraw();
 }
+function rvAgendarProx(depois){var s=RV.sess,P=(s&&s.partes)||[];s.libera=s.libera||{};for(var j=depois+1;j<P.length;j++){if(!(s.feito||{})[j]){s.libera[j]=Date.now()+(j===0?0:rvEsp(P[j])*1000);return;}}}
 function rvPasso(i){
   var s=RV.sess,p=s&&s.partes&&s.partes[i];if(!p)return;s.feito=s.feito||{};
-  var ok=function(){s.feito[i]=true;rvDraw();},falha=function(m){alert(m);};
+  var ok=function(){s.feito[i]=true;rvAgendarProx(i);rvDraw();},falha=function(m){alert(m);};
   try{
     if(p.t==='txt'){navigator.clipboard.writeText(p.v).then(ok,function(){falha('Não consegui copiar. Selecione o texto na prévia e copie.');});}
     else if(p.t==='img'){navigator.clipboard.write([new ClipboardItem({'image/png':rvImgVariada(p.d)})]).then(ok,function(){falha('Não consegui copiar a foto. Arraste a foto da prévia para a conversa.');});}
@@ -16216,7 +16229,7 @@ function rvInput(ev){
   var t=ev.target;
   if(t.id==='rvResQ'){RV.resQ=t.value;clearTimeout(rvIT);rvIT=setTimeout(rvDraw,250);return;}
   if(t.getAttribute('data-f')==='q'){RV.Fd=RV.Fd||JSON.parse(JSON.stringify(RV.F));RV.Fd.q=t.value;return;}
-  if(t.getAttribute('data-ep')!=null||t.id==='rvENome'){clearTimeout(rvIT);rvIT=setTimeout(rvPrevAtualizar,120);return;}
+  if(t.getAttribute('data-ep')!=null||t.getAttribute('data-esp')!=null||t.id==='rvENome'){clearTimeout(rvIT);rvIT=setTimeout(rvPrevAtualizar,120);return;}
   if(t.getAttribute('data-arte')){rvArteLer();clearTimeout(rvIT);rvIT=setTimeout(rvArteDesenhar,120);return;}
 }
 
