@@ -1,0 +1,41 @@
+name: Colocar extensão nova no app
+
+# A cada mudança na pasta extensao-vendas/, atualiza no index.html a versão que o app considera
+# a mais nova (EXT_VER_VENDAS) e o pacote que o botão "Atualizar" grava (EXT_ZIP_VENDAS).
+# Sem isso o app não avisa "Extensão desatualizada" quando a extensão muda de versão.
+# Rodar à mão: aba Actions › Colocar extensão nova no app › Run workflow.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'extensao-vendas/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: empacotar-extensao
+  cancel-in-progress: false
+
+jobs:
+  empacotar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Atualizar o app
+        run: python3 testes/empacotar-extensao.py
+      - name: Gravar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- index.html; then echo "Nada a mudar."; exit 0; fi
+          VER=$(python3 -c "import json;print(json.load(open('extensao-vendas/manifest.json'))['version'])")
+          git config user.name "Empacotar extensão"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "App: extensão v$VER embutida (aviso de atualização e botão Atualizar)"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" >/dev/null && echo "Site em atualização."
