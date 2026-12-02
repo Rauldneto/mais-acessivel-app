@@ -15608,7 +15608,7 @@ function rvDraw(){
   if(RV.timer&&RV.view!=='envio'){clearInterval(RV.timer);RV.timer=null;}
   var foco=document.activeElement&&document.activeElement.id,sel=foco&&document.activeElement.selectionStart;
   var tb=document.getElementById('rvTbl'),tbS=tb?tb.scrollTop:0,pgY=window.scrollY;
-  var V=[['clientes','👥 Clientes para envio'],['campanhas','📣 Campanhas'+(RV.camps?' ('+Object.keys(RV.camps).length+')':'')],['arte','🎨 Criar arte'],['respostas','📥 Respostas'],['regras','🛡️ Regras anti-bloqueio']];
+  var V=[['clientes','👥 Clientes para envio'],['campanhas','📣 Campanhas'+(RV.camps?' ('+Object.keys(RV.camps).length+')':'')],['arte','🎨 Criar arte'],['respostas','📥 Respostas'+(rvPedidosPend().length?' 📞'+rvPedidosPend().length:'')],['regras','🛡️ Regras anti-bloqueio']];
   var h='<div class="rv-sub">'+V.map(function(v){return '<button data-a="view" data-v="'+v[0]+'" class="'+((RV.view===v[0]||(RV.view==='envio'&&v[0]==='campanhas')||(RV.view==='editar'&&v[0]==='campanhas'))?'on':'')+'">'+v[1]+'</button>';}).join('')+
     '<span style="flex:1"></span><button class="rv-btn sm" data-a="recarregar">🔄 Atualizar</button></div>';
   if(RV.toast){h+='<div class="rv-good">'+RV.toast+'</div>';setTimeout(function(){RV.toast='';},4000);}
@@ -15818,10 +15818,12 @@ function rvRodapeSaida(c,f,primeira){
 // partes já prontas para um contato (campos trocados, variações sorteadas, frase de saída no último balão de texto)
 // 📞 balão de atendimento: link que abre o WhatsApp da loja com a mensagem pronta
 var RV_LOJA_WA='556235173971';
+var RV_ATEND_TXT='📞 {Quer|Prefere} falar com um vendedor? É só responder *1* que {te chamamos|a gente te chama} no WhatsApp da loja.';
 function rvAtendLink(p,f,primeira){var num=String(p.num||RV_LOJA_WA).replace(/\D/g,'');if(num.length<=11)num='55'+num;
   return 'https://wa.me/'+num+'?text='+encodeURIComponent(rvSpinP(rvTrocaCampos(p.msg||'Olá! Sou da {nome}, recebi a mensagem da Mais Acessível e quero atendimento.',f),primeira));}
 function rvMsgPartes(c,f,primeira){
   var P=rvPartes(c).filter(function(p){return p.t!=='txt'||String(p.v||'').trim();}).map(function(p){
+    if(p.t==='atend'&&p.modo==='responder')return {t:'txt',atend:1,esp:p.esp,v:rvSpinP(rvTrocaCampos(p.ch||RV_ATEND_TXT,f),primeira).trim()};
     if(p.t==='atend')return {t:'txt',atend:1,esp:p.esp,v:rvSpinP(rvTrocaCampos(p.ch||'👉 Quer falar com nosso time de vendas? Toque aqui:',f),primeira).trim()+'\n'+rvAtendLink(p,f,primeira)};
     return p.t==='txt'?{t:'txt',v:rvSpinP(rvTrocaCampos(p.v,f),primeira).replace(/\n{3,}/g,'\n\n').trim(),esp:p.esp}:p;});
   var rod=rvRodapeSaida(c,f,primeira);
@@ -15858,10 +15860,13 @@ function rvHtmlEditar(){
       bt('epUp',i,'↑','Subir',i===0)+bt('epDown',i,'↓','Descer',i===e.partes.length-1)+bt('epDel',i,'🗑','Remover',e.partes.length<2)+'</div>';
     var corpo=p.t==='txt'?'<textarea id="rvEP'+i+'" data-ep="'+i+'" class="rv-in" rows="'+(i===0?5:3)+'" style="resize:vertical" placeholder="Escreva o '+(i+1)+'º balão…">'+cqEsc(p.v||'')+'</textarea>':
       p.t==='atend'?'<div style="display:grid;gap:6px">'+
+        '<select data-ea="modo" data-i="'+i+'" class="rv-in">'+[['responder','✅ Cliente responde *1* e a loja chama ele (1 toque — recomendado)'],['link','🔗 Link para o WhatsApp da loja (o cliente ainda precisa apertar enviar)']].map(function(o){return '<option value="'+o[0]+'"'+((p.modo||'link')===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
+        ((p.modo||'link')==='responder'?'<label style="font-size:11.5px;color:#57534e">Texto do balão<input data-ea="ch" data-i="'+i+'" class="rv-in" value="'+cqEsc(p.ch||'')+'" placeholder="'+cqEsc(RV_ATEND_TXT)+'"></label>'+
+          '<div class="rv-mut">Quem responder <b>1</b>: marque em <b>📥 Respostas › 📞 Quer atendimento</b>. Aparece um botão para o vendedor chamar o cliente pelo WhatsApp da loja.</div></div>':
         '<label style="font-size:11.5px;color:#57534e">Texto antes do link<input data-ea="ch" data-i="'+i+'" class="rv-in" value="'+cqEsc(p.ch||'')+'" placeholder="👉 Quer falar com nosso time de vendas? Toque aqui:"></label>'+
         '<div style="display:grid;grid-template-columns:150px 1fr;gap:6px"><label style="font-size:11.5px;color:#57534e">WhatsApp da loja<input data-ea="num" data-i="'+i+'" class="rv-in" value="'+cqEsc(p.num||RV_LOJA_WA)+'"></label>'+
         '<label style="font-size:11.5px;color:#57534e">Mensagem que o cliente manda pronta<input data-ea="msg" data-i="'+i+'" class="rv-in" value="'+cqEsc(p.msg||'')+'" placeholder="Olá! Sou da {nome}, recebi a mensagem da Mais Acessível e quero atendimento."></label></div>'+
-        '<div class="rv-mut">Quando o cliente toca no link, abre uma conversa com a loja já com essa mensagem escrita — ele só aperta enviar.</div></div>':
+        '<div class="rv-mut">Quando o cliente toca no link, abre uma conversa com a loja já com essa mensagem escrita — ele ainda precisa apertar enviar (o WhatsApp não deixa link enviar sozinho).</div></div>'):
       p.t==='img'?'<img src="'+p.d+'" style="max-height:120px;max-width:100%;border-radius:8px;border:1px solid #e7e5e4;display:block">':
       '<div style="display:flex;gap:8px;align-items:center"><span style="font-size:26px">📄</span><div><b>'+cqEsc(p.nome||'arquivo')+'</b><div class="rv-mut">'+(p.tam?rvTam(p.tam):'')+'</div></div></div>';
     return '<div style="border:1px solid #e7e5e4;border-radius:10px;padding:8px 10px;margin-top:8px;background:#fafaf9">'+cab+corpo+'</div>';
@@ -15871,7 +15876,7 @@ function rvHtmlEditar(){
     '<div style="margin-top:12px"><label style="'+lab+'">Mensagens (cada bloco é um balão separado no WhatsApp)</label>'+lista+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
       '<button class="rv-btn sm" data-a="epAddTxt">➕ Balão de texto</button>'+
-      '<button class="rv-btn sm" data-a="epAddAtend" title="Link que leva o cliente para o WhatsApp da loja (62) 3517-3971">📞 Botão para atendimento na loja</button>'+
+      '<button class="rv-btn sm" data-a="epAddAtend" title="O cliente responde 1 e a loja chama ele pelo WhatsApp (62) 3517-3971">📞 Opção de atendimento (responder 1)</button>'+
       '<label class="rv-btn sm" style="cursor:pointer">🖼️ Foto<input type="file" id="rvEPImg" accept="image/*" style="display:none"></label>'+
       '<label class="rv-btn sm" style="cursor:pointer">📎 Arquivo (PDF, portfólio…)<input type="file" id="rvEPArq" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,image/*" style="display:none"></label>'+
       (RV.arte&&RV.arte.png?'<button class="rv-btn sm" data-a="epAddArte">🎨 Usar a arte criada</button>':'<button class="rv-btn sm" data-a="view" data-v="arte">🎨 Criar arte</button>')+'</div>'+
@@ -15887,7 +15892,7 @@ function rvHtmlEditar(){
 function rvLerEditor(){var e=RV.edit;if(!e)return;var g=function(id){var x=document.getElementById(id);return x?x.value:null;};
   if(g('rvENome')!=null)e.nome=g('rvENome');
   (e.partes||[]).forEach(function(p,i){if(p.t==='txt'){var v=g('rvEP'+i);if(v!=null)p.v=v;}
-    if(p.t==='atend')['ch','num','msg'].forEach(function(k){var x=document.querySelector('[data-ea="'+k+'"][data-i="'+i+'"]');if(x)p[k]=k==='num'?x.value.replace(/\D/g,''):x.value;});var es=document.querySelector('[data-esp="'+i+'"]');if(es){if(es.value===''){delete p.esp;}else p.esp=Math.max(0,Math.min(180,Math.round(+es.value)||0));}});
+    if(p.t==='atend')['modo','ch','num','msg'].forEach(function(k){var x=document.querySelector('[data-ea="'+k+'"][data-i="'+i+'"]');if(x)p[k]=k==='num'?x.value.replace(/\D/g,''):x.value;});var es=document.querySelector('[data-esp="'+i+'"]');if(es){if(es.value===''){delete p.esp;}else p.esp=Math.max(0,Math.min(180,Math.round(+es.value)||0));}});
   var s=document.getElementById('rvESair');if(s)e.sair=s.value;}
 function rvSalvarCamp(){
   rvLerEditor();var e=RV.edit;if(!e)return;
@@ -16093,7 +16098,8 @@ function rvArteLer(){var a=rvArteBase(),g=function(id){var x=document.getElement
 // ── regras ──
 // ── 📥 Respostas: o que cada cliente respondeu depois do envio ──
 // reativacao/respostas/{chave} = {r:'interessado'|'saiu'|'fechou'|'naoquer'|'menos', novo:{n,p}, ts,u,c,n}
-var RV_RES={interessado:['✅ Interessado','#15803d','#dcfce7','Avise o vendedor e siga a conversa.'],
+var RV_RES={atender:['📞 Quer atendimento (respondeu 1)','#7c3aed','#ede9fe','Aparece em Pedidos de atendimento para a loja chamar.'],
+  interessado:['✅ Interessado','#15803d','#dcfce7','Avise o vendedor e siga a conversa.'],
   saiu:['👋 Saiu da empresa','#1d4ed8','#dbeafe','Sai da lista. Anote o contato novo, se ele indicar.'],
   fechou:['🏚️ Empresa fechou','#57534e','#e7e5e4','Sai da lista.'],
   naoquer:['🔕 Não quer receber','#b91c1c','#fee2e2','Sai da lista para sempre.'],
@@ -16109,7 +16115,7 @@ function rvHtmlRespostas(){
   var cont={pend:0,resp:0,todos:L.length};L.forEach(function(x){if(!RV.res[x.k])cont.pend++;if(x.resp)cont.resp++;});
   L=L.filter(function(x){if(F==='pend'&&RV.res[x.k])return false;if(F==='resp'&&!x.resp)return false;if(F!=='pend'&&F!=='resp'&&F!=='todos'&&(!RV.res[x.k]||RV.res[x.k].r!==F))return false;
     if(q&&cqNorm(x.n+' '+x.p).indexOf(q)===-1)return false;return true;}).sort(function(a,b){return b.ts-a.ts;});
-  var h='<div class="rv-card"><b style="font-size:15px">📥 Respostas dos envios</b><div class="rv-mut" style="margin-top:3px">Quem recebeu mensagem nos últimos 90 dias. Quando o cliente responder no número de envio, marque aqui o que ele disse — principalmente quem respondeu <b>2</b> (saiu da empresa / empresa fechou) ou pediu para parar.</div>'+
+  var h=rvHtmlPedidos()+'<div class="rv-card"><b style="font-size:15px">📥 Respostas dos envios</b><div class="rv-mut" style="margin-top:3px">Quem recebeu mensagem nos últimos 90 dias. Quando o cliente responder no número de envio, marque aqui o que ele disse — principalmente quem respondeu <b>2</b> (saiu da empresa / empresa fechou) ou pediu para parar.</div>'+
     '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'+[['pend','⏳ Sem marcação ('+cont.pend+')'],['todos','Todos ('+cont.todos+')']].concat(Object.keys(RV_RES).map(function(r){var n=0;Object.keys(RV.res||{}).forEach(function(k){if(RV.res[k].r===r)n++;});return [r,RV_RES[r][0]+' ('+n+')'];}))
       .map(function(o){return '<button class="rv-btn sm'+(F===o[0]?' pri':'')+'" data-a="resF" data-v="'+o[0]+'">'+o[1]+'</button>';}).join('')+'</div>'+
     '<input id="rvResQ" class="rv-in" style="margin-top:10px" placeholder="Buscar empresa ou telefone…" value="'+cqEsc(RV.resQ||'')+'"></div>';
@@ -16124,8 +16130,28 @@ function rvHtmlRespostas(){
         '<div style="display:flex;gap:4px;flex-wrap:wrap">'+Object.keys(RV_RES).map(function(rr){return '<button class="rv-btn sm" title="'+cqEsc(RV_RES[rr][3])+'" data-a="resMarcar" data-r="'+rr+'" data-k="'+cqEsc(x.k)+'" data-n="'+cqEsc(x.n)+'" data-c="'+cqEsc(x.cid)+'">'+RV_RES[rr][0]+'</button>';}).join('')+'</div>')+'</td></tr>';});
   return h+'</table></div>'+(L.length>300?'<div class="rv-mut">Mostrando os 300 mais recentes — use a busca.</div>':'');
 }
+function rvPedidosPend(){return Object.keys(RV.res||{}).filter(function(k){var r=RV.res[k];return r&&r.r==='atender'&&!r.feito;});}
+function rvHtmlPedidos(){
+  var ks=Object.keys(RV.res||{}).filter(function(k){var r=RV.res[k];return r&&r.r==='atender'&&(!r.feito||Date.now()-r.feito<3*86400000);}).sort(function(a,b){return (!!RV.res[a].feito)-(!!RV.res[b].feito)||RV.res[b].ts-RV.res[a].ts;});
+  if(!ks.length)return '';
+  var pend=ks.filter(function(k){return !RV.res[k].feito;}).length;
+  return '<div class="rv-card" style="border:2px solid #a78bfa;background:#faf5ff"><b style="font-size:15px;color:#6d28d9">📞 Pedidos de atendimento'+(pend?' ('+pend+' esperando)':'')+'</b>'+
+    '<div class="rv-mut" style="margin-top:3px">Clientes que responderam <b>1</b>. Abra a conversa <b>no computador do WhatsApp da loja (62) 3517-3971</b> — a mensagem já vai escrita.</div>'+
+    ks.map(function(k){var r=RV.res[k];
+      return '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid #ede9fe;margin-top:6px;'+(r.feito?'opacity:.55':'')+'"><div style="flex:1;min-width:200px"><b>'+cqEsc(r.n||rvFone(r.p||k))+'</b><div class="rv-mut">'+cqEsc(rvFone(r.p||k))+' · pediu em '+new Date(r.ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</div></div>'+
+        (r.feito?'<span class="rv-tag" style="background:#dcfce7;color:#15803d">✔ atendido por '+cqEsc(r.uf||'')+'</span>':
+        '<button class="rv-btn pri sm" data-a="pedAbrir" data-k="'+cqEsc(k)+'">💬 Chamar pelo WhatsApp da loja</button><button class="rv-btn ok sm" data-a="pedFeito" data-k="'+cqEsc(k)+'">✔ Atendido</button>')+'</div>';}).join('')+'</div>';
+}
+function rvPedAbrir(k){
+  var r=RV.res[k];if(!r)return;var num=String(r.p||k).replace(/\D/g,'');if(num.length<=11)num='55'+num;
+  var nome=r.ct||'',quem=rvMe().charAt(0).toUpperCase()+rvMe().slice(1);
+  var t='Olá'+(nome?', '+nome:'')+'! Aqui é '+quem+', da Mais Acessível. Vi que você pediu atendimento'+(r.emp?' para a '+r.emp:'')+' — como posso te ajudar?';
+  var u=encodeURIComponent(t),modo=rvAbrirEm(),url=modo==='web'?'https://web.whatsapp.com/send?phone='+num+'&text='+u:modo==='cel'?'https://wa.me/'+num+'?text='+u:'whatsapp://send?phone='+num+'&text='+u;
+  if(modo==='app')location.href=url;else window.open(url,'maWA');
+}
 function rvResMarcar(k,r,n,cid){
   var o={r:r,ts:Date.now(),u:rvMe(),c:cid||'',n:n||''};
+  if(r==='atender'){var ff=((RV.camps[cid]||{}).fila||{})[k]||{};o.p=String(ff.p||k).replace(/\D/g,'');o.ct=ff.c||'';o.emp=ff.emp||'';}
   if(r==='saiu'){var nn=prompt('Ele indicou quem cuida das compras agora? Nome (opcional):','');if(nn===null)return;var np=nn?prompt('Telefone/WhatsApp do novo contato (opcional):',''):'';if(nn||np)o.novo={n:String(nn||'').slice(0,60),p:String(np||'').replace(/\D/g,'').slice(0,13)};}
   RV.res[k]=o;rvFb('respostas/'+k,'PUT',o).catch(function(e){RV.err='Não consegui salvar a resposta: '+e.message;rvDraw();});
   if(r==='saiu'||r==='fechou'||r==='naoquer'){RV.opt[k]={ts:o.ts,u:o.u,n:n||'',motivo:r};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});}
@@ -16180,6 +16206,8 @@ function rvClick(ev){
   if(a==='salvarRitmo'){rvSalvarRitmo();return;}
   if(a==='etqTog'){RV.etqAberto=!RV.etqAberto;rvDraw();return;}
   if(a==='resF'){RV.resF=b.getAttribute('data-v');rvDraw();return;}
+  if(a==='pedAbrir'){rvPedAbrir(b.getAttribute('data-k'));return;}
+  if(a==='pedFeito'){var pk=b.getAttribute('data-k'),pr=RV.res[pk];if(!pr)return;pr.feito=Date.now();pr.uf=rvMe();rvFb('respostas/'+pk,'PATCH',{feito:pr.feito,uf:pr.uf}).catch(function(){});rvDraw();return;}
   if(a==='resMarcar'){rvResMarcar(b.getAttribute('data-k'),b.getAttribute('data-r'),b.getAttribute('data-n'),b.getAttribute('data-c'));return;}
   if(a==='resDesfazer'){var kk=b.getAttribute('data-k');if(!confirm('Desfazer a marcação deste cliente? Se ele tinha saído da lista, volta para ela.'))return;delete RV.res[kk];rvFb('respostas/'+kk,'DELETE').catch(function(){});if(RV.opt[kk]&&RV.opt[kk].motivo){delete RV.opt[kk];rvFb('optout/'+kk,'DELETE').catch(function(){});}RV.rows=null;rvDraw();return;}
   if(a==='novaCamp'){rvNovaCamp();return;}
@@ -16193,7 +16221,7 @@ function rvClick(ev){
   if(a==='salvarCamp'){rvSalvarCamp();return;}
   if(a==='iaVarP'){rvIaVariarP(+b.getAttribute('data-i'));return;}
   if(a==='epAddAtend'){rvLerEditor();if(RV.edit.partes.some(function(p){return p.t==='atend';})){alert('A campanha já tem o botão de atendimento.');return;}
-    RV.edit.partes.push({t:'atend',ch:'👉 Quer falar com nosso time de vendas? Toque aqui:',num:RV_LOJA_WA,msg:'Olá! Sou da {nome}, recebi a mensagem da Mais Acessível e quero atendimento.'});rvDraw();return;}
+    RV.edit.partes.push({t:'atend',modo:'responder',ch:RV_ATEND_TXT,num:RV_LOJA_WA,msg:'Olá! Sou da {nome}, recebi a mensagem da Mais Acessível e quero atendimento.'});rvDraw();return;}
   if(a==='epAddTxt'){rvLerEditor();RV.edit.partes.push({t:'txt',v:''});rvDraw();var nt=document.getElementById('rvEP'+(RV.edit.partes.length-1));if(nt)nt.focus();return;}
   if(a==='epAddArte'){rvLerEditor();if(RV.arte&&RV.arte.png)RV.edit.partes.unshift({t:'img',d:RV.arte.png});rvDraw();return;}
   if(a==='epUp'||a==='epDown'){rvLerEditor();var ii=+b.getAttribute('data-i'),jj=a==='epUp'?ii-1:ii+1,P=RV.edit.partes;if(jj<0||jj>=P.length)return;var tmp=P[ii];P[ii]=P[jj];P[jj]=tmp;rvDraw();return;}
@@ -16228,6 +16256,7 @@ function rvChange(ev){
   if(t.id==='rvEPImg'&&t.files&&t.files[0]){rvLerEditor();rvImgArquivo(t.files[0],function(d){RV.edit.partes.push({t:'img',d:d});rvDraw();});return;}
   if(t.id==='rvEPArq'&&t.files&&t.files[0]){rvLerEditor();var fa=t.files[0];if(/^image\//.test(fa.type)){rvImgArquivo(fa,function(d){RV.edit.partes.push({t:'img',d:d});rvDraw();});return;}rvArqParte(fa,function(pp){RV.edit.partes.push(pp);rvDraw();});return;}
   if(t.id==='rvESair'){rvPrevAtualizar();return;}
+  if(t.getAttribute('data-ea')==='modo'){rvLerEditor();var pa=RV.edit.partes[+t.getAttribute('data-i')];if(pa){pa.ch=t.value==='responder'?RV_ATEND_TXT:'👉 Quer falar com nosso time de vendas? Toque aqui:';}rvDraw();return;}
   if(t.id==='rvAFoto'&&t.files&&t.files[0]){rvArteLer();rvImgArquivo(t.files[0],function(d){RV.arte.foto=d;rvDraw();});return;}
   if(t.id==='rvArteCamp'&&t.value){rvArteDesenhar();var v=t.value;setTimeout(function(){var png=RV.arte.png;if(!png){alert('Não consegui gerar a imagem.');return;}
     var pomImg=function(P){P=JSON.parse(JSON.stringify(P));var ii=-1;P.forEach(function(p,i){if(ii<0&&p.t==='img')ii=i;});if(ii>=0)P[ii]={t:'img',d:png};else P.unshift({t:'img',d:png});return P;};
