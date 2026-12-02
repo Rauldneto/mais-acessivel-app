@@ -15894,6 +15894,7 @@ function rvHtmlArte(){
   return '<div class="rv-card"><div class="rv-g2"><div>'+
     '<div style="font-weight:900;font-size:15px;margin-bottom:10px">Criar arte para o WhatsApp</div>'+
     '<div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">'+[['destaque','Destaque'],['produto','Produto em foco'],['simples','Simples']].map(function(o){return '<button class="rv-btn sm'+(a.lay===o[0]?' pri':'')+'" data-a="arteLay" data-v="'+o[0]+'">'+o[1]+'</button>';}).join('')+'</div>'+
+    rvHtmlArteIA()+
     inp('rvATit','Título',a.tit)+inp('rvASub','Texto',a.sub,1)+inp('rvACta','Chamada (botão)',a.cta)+inp('rvARod','Rodapé',a.rod)+
     '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><div><label style="display:block;font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Cor</label><input type="color" id="rvACor" data-arte="1" value="'+a.cor+'"></div>'+
     '<div><label style="display:block;font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Cor do fundo</label><input type="color" id="rvACor2" data-arte="1" value="'+a.cor2+'"></div>'+
@@ -15902,6 +15903,40 @@ function rvHtmlArte(){
       (Object.keys(RV.camps||{}).length||RV.edit?'<select id="rvArteCamp" class="rv-in" style="width:auto"><option value="">📣 Usar na campanha…</option>'+(RV.edit?'<option value="__edit">(campanha em edição)</option>':'')+Object.keys(RV.camps||{}).map(function(id){return '<option value="'+cqEsc(id)+'">'+cqEsc(RV.camps[id].nome||id)+'</option>';}).join('')+'</select>':'')+'</div>'+
     '<div class="rv-mut" style="margin-top:10px">Dica: foto real da obra/produto funciona melhor que arte "propaganda". Pouco texto na imagem — a conversa fica no texto da mensagem.</div></div>'+
     '<div><canvas id="rvCanvas" width="1080" height="1080" style="width:100%;max-width:520px;border-radius:12px;border:1px solid #e7e5e4;display:block"></canvas></div></div></div>';
+}
+// ── ✨ IA para o texto da arte ──
+var RV_ARTE_TIPOS=[['promocao','💰 Promoção'],['produto','🆕 Produto novo'],['aviso','📢 Aviso importante'],['lembrete','👋 Lembrete (estamos aqui)'],['data','🎉 Data comemorativa']];
+function rvHtmlArteIA(){
+  var x=RV.arteIA||(RV.arteIA={tipo:'promocao',desc:'',busy:false,ops:[]});
+  var h='<div style="background:linear-gradient(135deg,#eef2ff,#f5f3ff);border:1.5px solid #c7d2fe;border-radius:12px;padding:12px;margin-bottom:12px">'+
+    '<div style="font-weight:900;color:#4338ca;margin-bottom:8px">✨ Criar o texto com IA</div>'+
+    '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px">'+RV_ARTE_TIPOS.map(function(t){return '<button class="rv-btn sm'+(x.tipo===t[0]?' pri':'')+'" data-a="arteIATipo" data-v="'+t[0]+'">'+t[1]+'</button>';}).join('')+'</div>'+
+    '<textarea id="rvAIADesc" class="rv-in" rows="2" placeholder="O que você quer comunicar? Ex.: 10% de desconto no piso tátil de borracha até 20/12, ou: chegou o mapa tátil em aço inox">'+cqEsc(x.desc)+'</textarea>'+
+    '<div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap"><button class="rv-btn pri" data-a="arteIA"'+(x.busy?' disabled':'')+'>'+(x.busy?'⏳ Gerando…':'✨ Gerar sugestões')+'</button>'+
+    (x.ops.length?'<span class="rv-mut">Clique em uma sugestão para usar na arte.</span>':'<span class="rv-mut">A IA não inventa preço nem desconto: use só o que você escrever aqui.</span>')+'</div>';
+  if(x.erro)h+='<div class="rv-bad" style="margin:8px 0 0;padding:6px 10px">'+cqEsc(x.erro)+'</div>';
+  x.ops.forEach(function(o,i){h+='<div data-a="arteIAUsar" data-i="'+i+'" style="cursor:pointer;background:#fff;border:1.5px solid '+(x.usada===i?'#4f46e5':'#e0e7ff')+';border-radius:10px;padding:9px 11px;margin-top:8px">'+
+    '<div style="font-weight:900">'+cqEsc(o.titulo)+'</div><div style="font-size:12.5px;color:#44403c;margin-top:2px">'+cqEsc(o.texto)+'</div>'+
+    '<div style="margin-top:5px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="rv-tag" style="background:#4f46e5;color:#fff">'+cqEsc(o.chamada)+'</span>'+(o.rodape?'<span class="rv-mut">'+cqEsc(o.rodape)+'</span>':'')+
+    (x.usada===i?'<b style="color:#4f46e5;font-size:12px">✔ na arte</b>':'')+'</div>'+
+    (o.mensagem?'<div class="rv-mut" style="margin-top:6px;white-space:pre-wrap;border-top:1px dashed #e0e7ff;padding-top:5px">💬 Mensagem sugerida: '+cqEsc(o.mensagem)+'</div><button class="rv-btn sm" style="margin-top:5px" data-a="arteIAMsg" data-i="'+i+'">'+(RV.edit?'➡️ Usar na campanha em edição':'📋 Copiar mensagem')+'</button>':'')+'</div>';});
+  return h+'</div>';
+}
+function rvArteIA(){
+  var x=RV.arteIA,d=document.getElementById('rvAIADesc');if(d)x.desc=d.value;
+  if(!String(x.desc||'').trim()&&x.tipo!=='lembrete'){alert('Escreva o que você quer comunicar (produto, promoção, aviso…).');return;}
+  rvArteLer();x.busy=true;x.erro='';rvDraw();
+  var tipo=(RV_ARTE_TIPOS.filter(function(t){return t[0]===x.tipo;})[0]||[])[1]||x.tipo;
+  var p='Você cria textos de arte para WhatsApp da Mais Acessível (Goiânia-GO), distribuidora de produtos de acessibilidade: piso tátil (borracha, PVC, inox, concreto), sinalização em braille, mapas táteis, corrimãos, faixas antiderrapantes e soluções NBR 9050. Os clientes são construtoras e empresas (CNPJ), muitos que já compraram e estão sem contato há um tempo.\n'+
+    'Tipo de arte: '+tipo+'.\nO que comunicar: '+(String(x.desc||'').trim()||'lembrar o cliente de que a Mais Acessível existe e está à disposição para a próxima obra')+'\n\n'+
+    'Gere 3 opções DIFERENTES entre si (ângulos distintos). Regras:\n- titulo: no máximo 6 palavras, forte e claro\n- texto: no máximo 18 palavras, complementa o título\n- chamada: botão com no máximo 3 palavras (ex.: "Peça seu orçamento")\n- rodape: curto, ex. "Mais Acessível · Goiânia-GO" ou uma informação útil\n- mensagem: texto do WhatsApp que acompanha a imagem, até 4 linhas, tom humano e direto, comece com {Olá|Oi}, {contato}! e termine com uma pergunta fácil; sem link\n'+
+    '- NÃO invente preço, desconto, prazo ou condição que não esteja no pedido. Português do Brasil, sem exageros, sem emoji no título.\n'+
+    'Responda só com JSON: {"opcoes":[{"titulo":"","texto":"","chamada":"","rodape":"","mensagem":""}]}';
+  fetch(DSP_IA_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:1400,messages:[{role:'user',content:p}]})})
+    .then(function(r){return r.json();}).then(function(j){var t=(j&&j.content||[]).map(function(c){return c.text||'';}).join('');var m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error((j&&j.error&&(j.error.message||j.error))||'sem resposta da IA');
+      x.ops=(JSON.parse(m[0]).opcoes||[]).slice(0,3).map(function(o){return {titulo:String(o.titulo||'').slice(0,80),texto:String(o.texto||'').slice(0,200),chamada:String(o.chamada||'').slice(0,40),rodape:String(o.rodape||'').slice(0,60),mensagem:String(o.mensagem||'').slice(0,600)};});
+      x.usada=null;x.busy=false;rvDraw();})
+    .catch(function(e){x.busy=false;x.erro='Não consegui gerar agora ('+(e.message||e)+').';rvDraw();});
 }
 function rvWrap(cx,t,x,y,mw,lh,max){var ws=String(t||'').split(/\s+/),l='',n=0;for(var i=0;i<ws.length;i++){var tt=l?l+' '+ws[i]:ws[i];if(cx.measureText(tt).width>mw&&l){cx.fillText(l,x,y);y+=lh;n++;l=ws[i];if(max&&n>=max-1){var r=ws.slice(i).join(' ');while(cx.measureText(r+'…').width>mw&&r.length)r=r.slice(0,-1);cx.fillText(r+(r.length<ws.slice(i).join(' ').length?'…':''),x,y);return y+lh;}}else l=tt;}if(l){cx.fillText(l,x,y);y+=lh;}return y;}
 function rvRound(cx,x,y,w,h,r){cx.beginPath();cx.moveTo(x+r,y);cx.arcTo(x+w,y,x+w,y+h,r);cx.arcTo(x+w,y+h,x,y+h,r);cx.arcTo(x,y+h,x,y,r);cx.arcTo(x,y,x+w,y,r);cx.closePath();}
@@ -16038,6 +16073,13 @@ function rvClick(ev){
   if(a==='novaVar'){var s=RV.sess;if(s&&s.k){s.msg=rvMsgPara(RV.camps[RV.camp],RV.camps[RV.camp].fila[s.k],s.i++);rvDraw();}return;}
   if(a==='copiarTxt'){try{navigator.clipboard.writeText(RV.sess.msg);b.textContent='✔ Copiado';}catch(e){}return;}
   if(a==='arteLay'){rvArteLer();RV.arte.lay=b.getAttribute('data-v');rvDraw();return;}
+  if(a==='arteIATipo'){var dd=document.getElementById('rvAIADesc');if(dd)RV.arteIA.desc=dd.value;rvArteLer();RV.arteIA.tipo=b.getAttribute('data-v');rvDraw();return;}
+  if(a==='arteIA'){rvArteIA();return;}
+  if(a==='arteIAUsar'){if(ev.target.closest('[data-a=arteIAMsg]'))return;var o=RV.arteIA.ops[+b.getAttribute('data-i')];if(!o)return;var dd2=document.getElementById('rvAIADesc');if(dd2)RV.arteIA.desc=dd2.value;
+    rvArteLer();var A=rvArteBase();A.tit=o.titulo;A.sub=o.texto;A.cta=o.chamada;if(o.rodape)A.rod=o.rodape;RV.arteIA.usada=+b.getAttribute('data-i');rvDraw();return;}
+  if(a==='arteIAMsg'){var o2=RV.arteIA.ops[+b.getAttribute('data-i')];if(!o2)return;
+    if(RV.edit){RV.edit.txt[0]=o2.mensagem;RV.toast='✅ Mensagem colocada na campanha em edição (versão 1). Use ✨ Gerar versões com IA para as variações.';RV.view='editar';rvDraw();}
+    else{try{navigator.clipboard.writeText(o2.mensagem);b.textContent='✔ Copiada';}catch(e){}}return;}
   if(a==='arteSemFoto'){rvArteLer();RV.arte.foto=null;rvDraw();return;}
   if(a==='arteBaixar'){var cv=document.getElementById('rvCanvas');if(!cv)return;var l=document.createElement('a');l.download='arte-mais-acessivel-'+rvHoje()+'.png';l.href=cv.toDataURL('image/png');l.click();return;}
   if(a==='arteCopiar'){var cv2=document.getElementById('rvCanvas');if(!cv2||!window.ClipboardItem)return;cv2.toBlob(function(bl){navigator.clipboard.write([new ClipboardItem({'image/png':bl})]).then(function(){b.textContent='✔ Copiada';}).catch(function(){alert('Não consegui copiar. Use Baixar PNG.');});},'image/png');return;}
