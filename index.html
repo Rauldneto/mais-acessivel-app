@@ -15456,9 +15456,9 @@ function lcCss(){
 // opt-out ("SAIR") e acompanhamento da taxa de resposta — o que mais pesa para o número não ser bloqueado.
 // Firebase: reativacao/{bling, campanhas/{id}, envios/{id}/{chave}, optout/{chave}}
 var RV={view:'clientes',wa:null,waMeta:null,bl:null,camps:null,env:null,opt:null,carregando:false,err:'',
-  F:{q:'',sc:'0',sv:'0',grp:'',vend:'',tier:'',rec:true},sel:{},cfg:{},users:{},ord:'score',pg:1,
+  F:{q:'',sc:'0',sq:'0',sv:'0',grp:'',vend:'',tier:'',rec:true},sel:{},cfg:{},users:{},ord:'score',pg:1,
   blReq:null,blStatus:'',meses:'24',camp:null,edit:null,sess:null,timer:null,arte:null,iaBusy:false,toast:''};
-var RV_P='reativacao',RV_EXT_MIN='2.2.0',RV_PG=100;
+var RV_P='reativacao',RV_EXT_MIN='2.7.4',RV_PG=100;
 function rvFb(path,method,body){
   return fetch(FIREBASE_DB+'/'+RV_P+'/'+path+'.json',{method:method||'GET',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)})
     .then(function(r){if(!r.ok)throw new Error('Firebase '+r.status);return r.json();});
@@ -15542,7 +15542,7 @@ function rvMontar(){
       if((d.length===11&&d[2]==='9')||(d.length===10&&/[6-9]/.test(d[2]))){cel=cqWaChave(d);return true;}return false;});
     if(!wk&&cel)wk=cel;// celular do cadastro, mesmo sem conversa no WhatsApp ainda
     if(wk&&waIdx[wk])usados[wk]=1;
-    rows.push({id:'b'+id,k:wk,nome:c.n||'(sem nome)',doc:c.d||'',fone:(c.f||[])[0]||'',w:waIdx[wk]||null,via:via,uc:c.uc||'',uv:c.uv||0,q:c.q||0,tot:c.tot||0,vd:c.vd||'',orig:'bling'});
+    rows.push({id:'b'+id,k:wk,nome:c.n||'(sem nome)',doc:c.d||'',fone:(c.f||[])[0]||'',w:waIdx[wk]||null,via:via,uc:c.uc||'',uv:c.uv||0,q:c.q||0,tot:c.tot||0,vd:c.vd||c.vq||'',uq:c.uq||'',qv:c.qv||0,nq:c.nq||0,orig:'bling'});
   });
   Object.keys(waIdx).forEach(function(k){if(usados[k])return;var w=waIdx[k];rows.push({id:'w'+k,k:k,nome:w.n||rvFone(w.p),doc:'',fone:w.p,w:w,via:'',uc:'',uv:0,q:0,tot:0,vd:'',orig:'wa'});});
   // só entram conversas do WhatsApp com etiqueta Alta/Baixa prob., nome de vendedor (em atendimento) ou Standby
@@ -15552,9 +15552,12 @@ function rvMontar(){
   function pct(v){if(!tots.length)return 0;var lo=0,hi=tots.length;while(lo<hi){var m=(lo+hi)>>1;if(tots[m]<v)lo=m+1;else hi=m;}return lo/tots.length;}
   var agora=Date.now()/1000;
   rows.forEach(function(r){
-    r.dc=rvDias(r.uc);var w=r.w,ult=w?Math.max(w.uc||0,w.un||0,w.t||0):0;r.dv=ult?Math.floor((agora-ult)/86400):null;r.ultCli=w&&w.uc?Math.floor((agora-w.uc)/86400):null;
+    r.dc=rvDias(r.uc);r.dq=rvDias(r.uq);var ul=(r.uq||'')>(r.uc||'')?r.uq:r.uc;r.dl=rvDias(ul);// último contato no Bling = última cotação (ou compra, se for mais recente)
+    var w=r.w,ult=w?Math.max(w.uc||0,w.un||0,w.t||0):0;r.dv=ult?Math.floor((agora-ult)/86400):null;r.ultCli=w&&w.uc?Math.floor((agora-w.uc)/86400):null;
     // 1º o grupo da etiqueta (Alta > Baixa > Em atendimento > Standby); depois o histórico de compras no Bling
-    var hc=0;if(r.q){var d=r.dc==null?999:r.dc,rec=d<45?0.4:d<90?0.7:d<=365?1:d<=730?0.7:0.45;hc=100*(0.4*pct(r.tot)+0.25*Math.min(1,r.q/6)+0.35*rec);}
+    var hc=0,d=r.dl==null?999:r.dl,rec=d<45?0.4:d<90?0.7:d<=365?1:d<=730?0.7:0.45;
+    if(r.q)hc=100*(0.4*pct(r.tot)+0.25*Math.min(1,(r.q+(r.nq||0)*0.25)/6)+0.35*rec);
+    else if(r.nq)hc=100*(0.15*Math.min(1,r.nq/4)+0.3*rec);// só cotou, nunca comprou
     var s=RV_GRP[r.grp][3]+0.6*hc;
     if(r.dv!=null&&r.dv<3)s*=0.7;// conversa de hoje/ontem: o vendedor já está falando com ele
     r.sc=Math.round(s);r.tier=r.sc>=55?1:r.sc>=32?2:3;
@@ -15572,6 +15575,7 @@ function rvFiltrar(){
     if(rvOptout(r.k))return false;
     if(F.grp&&r.grs.indexOf(F.grp)===-1)return false;
     if(F.vend&&r.vend.indexOf(F.vend)===-1)return false;
+    if(F.sq==='nunca'){if(r.nq)return false;}else if(+F.sq>0){if(!r.nq||r.dq==null||r.dq<+F.sq)return false;}
     if(F.sc==='nunca'){if(r.q)return false;}else if(+F.sc>0){if(!r.q||r.dc==null||r.dc<+F.sc)return false;}
     if(+F.sv>0&&r.dv!=null&&r.dv<+F.sv)return false;
     if(F.tier&&String(r.tier)!==F.tier)return false;
@@ -15582,6 +15586,7 @@ function rvFiltrar(){
   var o=RV.ord;
   L.sort(function(a,b){
     if(o==='compra')return (b.dc==null?-1:b.dc)-(a.dc==null?-1:a.dc);
+    if(o==='cotacao')return (a.dq==null?99999:a.dq)-(b.dq==null?99999:b.dq);
     if(o==='conversa')return (b.dv==null?99999:b.dv)-(a.dv==null?99999:a.dv);
     if(o==='total')return b.tot-a.tot;
     if(o==='nome')return a.nome.localeCompare(b.nome);
@@ -15642,7 +15647,7 @@ function rvHtmlClientes(){
   h+='<div class="rv-card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">'+
     '<div style="flex:1;min-width:260px"><div style="font-weight:900;font-size:15px">Fontes</div><div class="rv-mut" style="margin-top:3px">'+
     '💬 WhatsApp: '+(wm&&wm.ts?'<b>'+(wm.conversas||Object.keys(RV.wa).length)+'</b> conversas, atualizado há '+cqTempo((ag-wm.ts)/1000):'não sincronizado')+
-    ' · 🧾 Bling: '+(bl&&bl.ts?'<b>'+(bl.clientes||Object.keys(bl.cli||{}).length)+'</b> clientes com compra em '+(bl.meses||24)+' meses ('+(bl.vendas||0)+' vendas), lido em '+new Date(bl.ts).toLocaleDateString('pt-BR')+(bl.u?' por '+cqEsc(bl.u):''):'nunca lido')+'</div>'+
+    ' · 🧾 Bling: '+(bl&&bl.ts?'<b>'+(bl.clientes||Object.keys(bl.cli||{}).length)+'</b> clientes em '+(bl.meses||24)+' meses ('+(bl.vendas||0)+' vendas'+(bl.cotacoes!=null?', '+bl.cotacoes+' cotações':'')+'), lido em '+new Date(bl.ts).toLocaleDateString('pt-BR')+(bl.u?' por '+cqEsc(bl.u):''):'nunca lido')+'</div>'+
     (wm&&wm.diag?'<div style="margin-top:3px">🔎 WhatsApp Web: '+(wm.diag.chats||0)+' conversas carregadas'+(wm.diag.semFone?' ('+wm.diag.semFone+' sem número visível)':'')+(wm.diag.contatos?' · '+(wm.diag.contatosSalvos||0)+' contatos salvos':'')+' · <b>'+(wm.diag.extras||0)+'</b> contatos antigos trazidos pela etiqueta</div>':'')+
     (RV.blStatus?'<div style="margin-top:6px;font-weight:700;color:#1d4ed8">'+cqEsc(RV.blStatus)+'</div>':'')+'</div>'+
     '<select id="rvMeses" class="rv-in" style="width:auto">'+[['12','12 meses'],['24','24 meses'],['36','36 meses'],['60','5 anos']].map(function(o){return '<option value="'+o[0]+'"'+(RV.meses===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
@@ -15664,6 +15669,7 @@ function rvHtmlClientes(){
   if(rvGestor())h+=rvHtmlEtqCfg();
   h+='<div class="rv-f" style="margin-top:12px">'+
     '<div style="grid-column:span 2"><label>Buscar</label><input id="rvQ" data-f="q" placeholder="Empresa, CNPJ, telefone, vendedor…" value="'+cqEsc(F.q)+'"></div>'+
+    rvSelOpt('sq','Última cotação há',[['0','Qualquer'],['30','30+ dias'],['90','90+ dias'],['180','6+ meses'],['365','1+ ano'],['nunca','Nunca cotou']],F.sq)+
     rvSelOpt('sc','Sem comprar há',[['0','Qualquer'],['60','60+ dias'],['90','90+ dias'],['180','6+ meses'],['365','1+ ano'],['nunca','Nunca comprou']],F.sc)+
     rvSelOpt('sv','Sem conversar há',[['0','Qualquer'],['15','15+ dias'],['30','30+ dias'],['60','60+ dias'],['90','90+ dias'],['180','6+ meses']],F.sv)+
     rvSelOpt('grp','Grupo',[['','Todos os grupos'],['alta','🟢 Proposta alta prob.'],['baixa','🟠 Proposta baixa prob.'],['atend','💬 Em atendimento'],['standby','⏸ Standby']],F.grp)+
@@ -15680,8 +15686,8 @@ function rvHtmlClientes(){
   var tot=L.length,pgs=Math.max(1,Math.ceil(tot/RV_PG));if(RV.pg>pgs)RV.pg=pgs;var P=L.slice((RV.pg-1)*RV_PG,RV.pg*RV_PG);
   var th=function(o,t){return '<th data-a="ord" data-o="'+o+'">'+t+(RV.ord===o?' ▾':'')+'</th>';};
   h+='<div class="rv-card" id="rvTbl" style="padding:0;overflow:auto;max-height:70vh"><table class="rv-t"><tr><th style="width:26px"><input type="checkbox" data-a="selPag"'+(P.length&&P.every(function(r){return RV.sel[r.id];})?' checked':'')+'></th>'+
-    th('score','Prioridade')+th('nome','Cliente')+'<th>Situação no WhatsApp</th><th>WhatsApp</th>'+th('conversa','Última conversa')+th('compra','Última compra')+th('total','Compras')+'<th class="rv-hide-m">Disparos</th></tr>';
-  if(!P.length)h+='<tr><td colspan="9" style="text-align:center;padding:30px;color:#78716c">Nenhum cliente neste filtro.</td></tr>';
+    th('score','Prioridade')+th('nome','Cliente')+'<th>Situação no WhatsApp</th><th>WhatsApp</th>'+th('conversa','Última conversa')+th('cotacao','Última cotação')+th('compra','Última compra')+th('total','Compras')+'<th class="rv-hide-m">Disparos</th></tr>';
+  if(!P.length)h+='<tr><td colspan="10" style="text-align:center;padding:30px;color:#78716c">Nenhum cliente neste filtro.</td></tr>';
   P.forEach(function(r){
     var w=r.w,ue=rvUltEnvio(r.k),tl=['','🔥 Alta','Média','Baixa'][r.tier];
     h+='<tr><td><input type="checkbox" data-a="sel" data-id="'+cqEsc(r.id)+'"'+(RV.sel[r.id]?' checked':'')+(r.k?'':' disabled title="Sem celular"')+'></td>'+
@@ -15692,13 +15698,14 @@ function rvHtmlClientes(){
         (w&&w.n&&r.orig==='bling'?'<div class="rv-mut">'+cqEsc(w.n)+(r.via==='nome'?' (achado pelo nome)':'')+'</div>':'')+
 '</td>'+
       '<td>'+(r.w&&r.w.x&&r.dv==null?'<span class="rv-mut" title="A conversa é antiga e não está carregada no WhatsApp Web; o contato veio pela etiqueta.">mais de 3 meses<br>(conversa antiga)</span>':r.dv!=null?'há <b>'+r.dv+'</b> dias'+(r.ultCli!=null?'<div class="rv-mut">cliente falou há '+r.ultCli+' d</div>':''):'<span class="rv-mut">—</span>')+'</td>'+
+      '<td>'+(r.uq?'<b>'+rvDataBr(r.uq)+'</b><div class="rv-mut">há '+r.dq+' dias · '+rvMoeda(r.qv)+(r.nq>1?' · '+r.nq+' cotações':'')+'</div>':'<span class="rv-mut">'+(r.orig==='wa'?'—':'nenhuma')+'</span>')+'</td>'+
       '<td>'+(r.uc?rvDataBr(r.uc)+'<div class="rv-mut">há '+r.dc+' dias · '+rvMoeda(r.uv)+'</div>':'<span class="rv-mut">'+(r.orig==='wa'?'não achado no Bling':'—')+'</span>')+'</td>'+
       '<td>'+(r.q?'<b>'+r.q+'</b>×<div class="rv-mut">'+rvMoeda(r.tot)+'</div>':'<span class="rv-mut">—</span>')+'</td>'+
       '<td class="rv-hide-m">'+(ue?'<span class="rv-mut">'+new Date(ue.ts).toLocaleDateString('pt-BR')+' por '+cqEsc(ue.u)+'</span>':'')+'<div><a href="#" data-a="optout" data-k="'+cqEsc(r.k)+'" data-n="'+cqEsc(r.nome)+'" class="rv-mut" style="color:#b91c1c">🚫 não quer</a></div></td></tr>';
   });
   h+='</table></div>';
   if(pgs>1)h+='<div style="display:flex;gap:8px;justify-content:center;align-items:center"><button class="rv-btn sm" data-a="pg" data-p="'+(RV.pg-1)+'"'+(RV.pg<=1?' disabled':'')+'>‹</button><span>Página '+RV.pg+' de '+pgs+' ('+tot+')</span><button class="rv-btn sm" data-a="pg" data-p="'+(RV.pg+1)+'"'+(RV.pg>=pgs?' disabled':'')+'>›</button></div>';
-  h+='<div class="rv-mut" style="margin-top:8px">Prioridade = 1º a etiqueta (Alta prob. → Baixa prob. → Em atendimento → Standby); dentro de cada grupo sobe quem mais comprou no Bling (valor, frequência e tempo sem comprar). Conversa de hoje/ontem cai um pouco: o vendedor já está falando com ele.</div>';
+  h+='<div class="rv-mut" style="margin-top:8px">Prioridade = 1º a etiqueta (Alta prob. → Baixa prob. → Em atendimento → Standby); dentro de cada grupo sobe quem mais comprou no Bling (valor e frequência) e quem está no ponto ideal desde o último contato — a data da <b>última cotação</b> (ou da compra, se for mais recente); o ideal é entre 3 e 12 meses. Conversa de hoje/ontem cai um pouco: o vendedor já está falando com ele.</div>';
   return h;
 }
 
@@ -15738,7 +15745,7 @@ function rvHtmlCampanhas(){
   return h;
 }
 function rvNovaCamp(){
-  var rows=rvMontar(),fila={};rows.forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k))fila[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};});
+  var rows=rvMontar(),fila={};rows.forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k))fila[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};});
   RV.edit={id:'',nome:'Envio em massa '+new Date().toLocaleDateString('pt-BR',{month:'long',year:'numeric'}),
     txt:['{Olá|Oi|Bom dia}, {contato}! Tudo bem? Aqui é {vendedor}, da Mais Acessível.\n\nPassando para saber como está a obra da {nome}. Ainda posso te ajudar com piso tátil e acessibilidade? Tem alguma novidade por aí?','',''],
     sair:true,img:'',lim:40,imin:60,imax:150,fila:fila};
@@ -15751,7 +15758,7 @@ function rvHtmlEditar(){
     '<div class="rv-f" style="grid-template-columns:1fr"><div><label>Nome da campanha</label><input id="rvENome" class="rv-in" value="'+cqEsc(e.nome)+'"></div></div>'+
     '<div style="margin-top:10px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Mensagem (até 3 versões — o app alterna entre elas)</label>'+
     e.txt.map(function(t,i){return '<textarea id="rvETxt'+i+'" class="rv-in" rows="'+(i?4:6)+'" style="margin-top:6px;resize:vertical" placeholder="Versão '+(i+1)+(i?' (opcional)':'')+'">'+cqEsc(t)+'</textarea>';}).join('')+
-    '<div class="rv-mut" style="margin-top:4px">Campos: <b>{contato}</b> (nome da pessoa no WhatsApp; se não tiver, a empresa), <b>{nome}</b> (empresa), <b>{vendedor}</b> (quem envia), <b>{ultima_compra}</b> (mês/ano). Variações: <b>{Olá|Oi|Bom dia}</b> sorteia uma.</div>'+
+    '<div class="rv-mut" style="margin-top:4px">Campos: <b>{ultima_cotacao}</b> (mês/ano da última cotação), <b>{contato}</b> (nome da pessoa no WhatsApp; se não tiver, a empresa), <b>{nome}</b> (empresa), <b>{vendedor}</b> (quem envia), <b>{ultima_compra}</b> (mês/ano). Variações: <b>{Olá|Oi|Bom dia}</b> sorteia uma.</div>'+
     '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="rv-btn sm" data-a="iaVar"'+(RV.iaBusy?' disabled':'')+'>✨ '+(RV.iaBusy?'Gerando…':'Gerar versões com IA')+'</button></div></div>'+
     '<label style="display:flex;gap:6px;align-items:center;margin-top:10px;font-weight:600"><input type="checkbox" id="rvESair"'+(e.sair?' checked':'')+'> Terminar com "Se não quiser receber, responda SAIR" (recomendado)</label>'+
     '<div class="rv-f" style="margin-top:12px"><div><label>Limite por pessoa/dia</label><input id="rvELim" type="number" min="5" max="200" value="'+e.lim+'"></div>'+
@@ -15776,7 +15783,7 @@ function rvNomeCurto(n){var s=String(n||'').replace(/\s+(ltda|me|epp|eireli|s\/?
 function rvMsgPara(c,f,i){
   var vs=(c.txt||[]).filter(function(t){return String(t||'').trim();});if(!vs.length)return '';
   var t=vs[(i||0)%vs.length];var uc=f.uc?f.uc.split('-'):null;
-  t=t.replace(/\{contato\}/gi,f.c||rvNomeCurto(f.n)||'tudo bem').replace(/\{nome\}/gi,(f.emp!=null?f.emp:rvNomeCurto(f.n))||'sua empresa').replace(/\{vendedor\}/gi,rvMe().charAt(0).toUpperCase()+rvMe().slice(1)).replace(/\{ultima_compra\}/gi,uc?uc[1]+'/'+uc[0]:'');
+  t=t.replace(/\{contato\}/gi,f.c||rvNomeCurto(f.n)||'tudo bem').replace(/\{nome\}/gi,(f.emp!=null?f.emp:rvNomeCurto(f.n))||'sua empresa').replace(/\{vendedor\}/gi,rvMe().charAt(0).toUpperCase()+rvMe().slice(1)).replace(/\{ultima_compra\}/gi,uc?uc[1]+'/'+uc[0]:'').replace(/\{ultima_cotacao\}/gi,f.uq?f.uq.split('-')[1]+'/'+f.uq.split('-')[0]:'');
   t=rvSpin(t).replace(/\n{3,}/g,'\n\n').trim();
   if(c.sair)t+='\n\n'+rvSpin('{Se não quiser mais receber nossas mensagens, é só responder SAIR.|Caso não queira receber mais mensagens, responda SAIR.|Se preferir não receber, responda SAIR que tiramos seu número.}');
   return t;
@@ -15993,7 +16000,7 @@ function rvChange(ev){
   if(t.getAttribute('data-etq')!=null){var e=t.getAttribute('data-etq'),k=rvEtqKey(e),v=t.value||'nao';RV.cfg.etq=RV.cfg.etq||{};RV.cfg.etq[k]=v;RV.rows=null;
     rvFb('config/etq/'+k,'PUT',v).catch(function(err){alert('Não consegui salvar: '+err.message);});rvDraw();return;}
   if(t.id==='rvAbrirEm'){try{localStorage.setItem('rvAbrirEm',t.value);}catch(e){}return;}
-  if(t.id==='rvAddCamp'&&t.value){var cid=t.value,c=RV.camps[cid],add={},n=0;rvMontar().forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k)&&!(c.fila||{})[r.k]){add[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};n++;}});
+  if(t.id==='rvAddCamp'&&t.value){var cid=t.value,c=RV.camps[cid],add={},n=0;rvMontar().forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k)&&!(c.fila||{})[r.k]){add[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};n++;}});
     if(!n){alert('Os selecionados já estão nessa campanha.');t.value='';return;}
     rvFb('campanhas/'+cid+'/fila','PATCH',add).then(function(){c.fila=Object.assign(c.fila||{},add);RV.sel={};RV.toast='✅ '+n+' contato(s) adicionados em '+cqEsc(c.nome)+'.';rvDraw();}).catch(function(e){alert('Não consegui adicionar: '+e.message);});return;}
   if(t.id==='rvEImg'&&t.files&&t.files[0]){rvLerEditor();rvImgArquivo(t.files[0],function(d){RV.edit.img=d;rvDraw();});return;}
@@ -16022,9 +16029,9 @@ window.addEventListener('message',function(e){
   else if(m.type==='erro'){RV.blReq=null;RV.blStatus='❌ '+m.msg;}
   else if(m.type==='fim'){RV.blReq=null;var d=m.dados||{},cli={};
     Object.keys(d.cli||{}).forEach(function(k){cli[String(k).replace(/[.#$\/\[\]]/g,'_').slice(0,100)]=d.cli[k];});
-    var o={ts:Date.now(),u:rvMe(),meses:d.meses||+RV.meses,vendas:d.vendas||0,contatos:d.contatos||0,clientes:Object.keys(cli).length,semVinculo:d.semVinculo||0,campos:(d.campos||[]).slice(0,40),cli:cli};
+    var o={ts:Date.now(),u:rvMe(),meses:d.meses||+RV.meses,vendas:d.vendas||0,cotacoes:d.cotacoes||0,contatos:d.contatos||0,clientes:Object.keys(cli).length,semVinculo:d.semVinculo||0,campos:(d.campos||[]).slice(0,40),cli:cli};
     RV.blStatus='Salvando '+o.clientes+' clientes…';
-    rvFb('bling','PUT',o).then(function(){RV.bl=o;RV.rows=null;RV.blStatus='✅ '+o.vendas+' vendas de '+o.clientes+' clientes lidas do Bling.';rvDraw();})
+    rvFb('bling','PUT',o).then(function(){RV.bl=o;RV.rows=null;RV.blStatus='✅ '+o.vendas+' vendas e '+o.cotacoes+' cotações de '+o.clientes+' clientes lidas do Bling.'+(d.erroCotacoes?' ⚠️ Cotações: '+d.erroCotacoes:'');rvDraw();})
       .catch(function(err){RV.bl=o;RV.rows=null;RV.blStatus='⚠️ Li o Bling, mas não consegui salvar para a equipe ('+err.message+').';rvDraw();});
   }
   if(STATE.modulo==='mod26')rvDraw();

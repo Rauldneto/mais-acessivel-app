@@ -1059,8 +1059,32 @@ async function reativacaoBling(meses) {
     });
     if (vs.length < 100 || !novos) break;
   }
-  // quem comprou mas veio sem telefone na lista: abre o cadastro (no máximo 400, 4 por vez)
-  var falta = Object.keys(cli).filter(function(k) { return cli[k].cid && !cli[k].f.length; }).slice(0, 400);
+  // v2.7.4: cotações (propostas comerciais) do mesmo período — a data da última cotação é o "último contato"
+  var baseQ = '/Api/v3/propostas-comerciais/list?pesquisa=&unidadesNegocioSelect=0&idPsqCidade=0&psqCidade=&psqEmailCliente=&idPsqProduto=0&psqProduto=&idPsqVendedor=0&psqVendedor=' +
+    '&lojasVinculadas=todas&criterioPeriod=' + encodeURIComponent('Período customizado') + '&dataOpc=periodo&idLoja=todas&idConfUnidadeNegocio=0&situacaoPesq=' + encodeURIComponent('sit-') +
+    '&dataIni=' + encodeURIComponent(br(ini)) + '&dataFim=' + encodeURIComponent(br(fim));
+  var vistosQ = {}, nQ = 0, erroQ = '';
+  try {
+    for (var pq = 1; pq <= 300; pq++) {
+      var jq = await rvBlingGet(baseQ + '&pagina=' + pq);
+      var lq = (jq && jq.data) || [], novosQ = 0;
+      lq.forEach(function(q) {
+        if (!q || vistosQ[q.id]) return; vistosQ[q.id] = 1; novosQ++;
+        if (/or[cç]amento\s*vago/i.test(String(q.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) return;
+        var cid = q.idContato || (q.contato && q.contato.id) || q.idCliente || '';
+        if (!cid || !con[cid]) { var pn = porNome[nrm(q.nome || (q.contato && q.contato.nome))]; if (pn) cid = pn; }
+        var k = cid ? 'c' + cid : 'n' + nrm(q.nome).slice(0, 60).replace(/ /g, '_');
+        if (k === 'n') return;
+        var o = cli[k] || (cli[k] = { n: (cid && con[cid] && con[cid].n) || q.nome || '', d: (cid && con[cid] && con[cid].d) || '', f: (cid && con[cid] && con[cid].f) || [], cid: cid || '', uc: '', uv: 0, q: 0, tot: 0, vd: '' });
+        var dt = isoData(q.data || q.dataEmissao), tot = numX(q.totalOrcamento != null ? q.totalOrcamento : q.total);
+        o.nq = (o.nq || 0) + 1; nQ++;
+        if (dt && dt >= (o.uq || '')) { o.uq = dt; o.qv = tot || 0; var vq = q.vendedor && typeof q.vendedor === 'object' ? q.vendedor.nome : (q.nomeVendedor || q.vendedor || ''); if (vq) o.vq = String(vq).slice(0, 40); }
+      });
+      if (lq.length < 100 || !novosQ) break;
+    }
+  } catch (e) { if (e.message === 'SESSAO') throw e; erroQ = String(e.message || e); }
+  // quem comprou/cotou mas veio sem telefone na lista: abre o cadastro (no máximo 800, 4 por vez)
+  var falta = Object.keys(cli).filter(function(k) { return cli[k].cid && !cli[k].f.length; }).slice(0, 800);
   async function w() {
     while (falta.length) {
       var k = falta.shift();
@@ -1070,5 +1094,5 @@ async function reativacaoBling(meses) {
   }
   await Promise.all([w(), w(), w(), w()]);
   Object.keys(cli).forEach(function(k) { delete cli[k].cid; });
-  return { ok: true, cli: cli, contatos: nCon, vendas: nV, clientes: Object.keys(cli).length, semVinculo: semVinc, campos: campos || [], meses: +meses || 24 };
+  return { ok: true, cli: cli, contatos: nCon, vendas: nV, cotacoes: nQ, erroCotacoes: erroQ, clientes: Object.keys(cli).length, semVinculo: semVinc, campos: campos || [], meses: +meses || 24 };
 }
