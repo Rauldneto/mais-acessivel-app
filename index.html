@@ -15636,7 +15636,7 @@ function rvHtmlEtqCfg(){
     '</div><div class="rv-mut" style="margin-top:4px">O app reconhece sozinho; corrija aqui se alguma etiqueta estiver errada. Vale para toda a equipe.</div>';
   return h+'</div>';
 }
-function rvSelOpt(id,label,opts,val){return '<div><label>'+label+'</label><select id="rvF_'+id+'" data-f="'+id+'">'+opts.map(function(o){return '<option value="'+cqEsc(o[0])+'"'+(String(val)===String(o[0])?' selected':'')+'>'+cqEsc(o[1])+'</option>';}).join('')+'</select></div>';}
+function rvSelOpt(id,label,opts,val,off){return '<div title="'+(off?'Precisa ler as compras do Bling (botão 🧾 acima)':'')+'"><label>'+label+(off?' 🔒':'')+'</label><select id="rvF_'+id+'" data-f="'+id+'"'+(off?' disabled style="background:#f5f5f4;color:#a8a29e"':'')+'>'+opts.map(function(o){return '<option value="'+cqEsc(o[0])+'"'+(String(val)===String(o[0])?' selected':'')+'>'+cqEsc(o[1])+'</option>';}).join('')+'</select></div>';}
 
 function rvHtmlClientes(){
   var h='',bl=RV.bl,wm=RV.waMeta,ag=Date.now();
@@ -15658,18 +15658,19 @@ function rvHtmlClientes(){
 
   var all=rvMontar(),L=rvFiltrar(),F=RV.F;
   var n1=L.filter(function(r){return r.tier===1;}).length,n2=L.filter(function(r){return r.tier===2;}).length,nOpt=Object.keys(RV.opt||{}).length,nSel=Object.keys(RV.sel).length;
-  var Fd=RV.Fd||(RV.Fd=JSON.parse(JSON.stringify(F)));
+  var Fd=RV.Fd||(RV.Fd=JSON.parse(JSON.stringify(F))),semBl=!(RV.bl&&RV.bl.ts);
   h+='<div class="rv-card"><div style="font-size:12.5px;color:#57534e;margin-bottom:4px">Entram no envio as conversas do WhatsApp com etiqueta <b>Standby</b>, <b>Proposta Alta prob.</b> ou <b>Proposta Baixa prob.</b> Escolha os filtros e clique em <b>🔍 Buscar</b>.</div>';
   if(rvGestor())h+=rvHtmlEtqCfg();
   h+='<div class="rv-f" style="margin-top:12px">'+
     rvSelOpt('grp','Etiqueta',[['','Todas (Standby + Alta + Baixa)'],['standby','⏸ Standby'],['alta','🟢 Proposta alta prob.'],['baixa','🟠 Proposta baixa prob.']],Fd.grp)+
-    rvSelOpt('sq','Última cotação há',[['0','Qualquer'],['30','30+ dias'],['90','90+ dias'],['180','6+ meses'],['365','1+ ano'],['nunca','Nunca cotou']],Fd.sq)+
-    rvSelOpt('sc','Sem comprar há',[['0','Qualquer'],['60','60+ dias'],['90','90+ dias'],['180','6+ meses'],['365','1+ ano'],['nunca','Nunca comprou']],Fd.sc)+
+    rvSelOpt('sq','Última cotação há',[['0','Qualquer'],['30','30+ dias'],['90','90+ dias'],['180','6+ meses'],['365','1+ ano'],['nunca','Nunca cotou']],Fd.sq,semBl)+
+    rvSelOpt('sc','Sem comprar há',[['0','Qualquer'],['60','60+ dias'],['90','90+ dias'],['180','6+ meses'],['365','1+ ano'],['nunca','Nunca comprou']],Fd.sc,semBl)+
     rvSelOpt('sv','Sem conversar há',[['0','Qualquer'],['15','15+ dias'],['30','30+ dias'],['60','60+ dias'],['90','90+ dias'],['180','6+ meses']],Fd.sv)+
-    rvSelOpt('tier','Prioridade',[['','Todas'],['1','🔥 Alta'],['2','Média'],['3','Baixa']],Fd.tier)+
+    rvSelOpt('tier','Prioridade',[['','Todas'],['1','🔥 Alta'],['2','Média'],['3','Baixa']],Fd.tier,semBl)+
     '<div style="grid-column:span 2"><label>Empresa, CNPJ ou telefone</label><input id="rvQ" data-f="q" placeholder="Opcional" value="'+cqEsc(Fd.q)+'"></div>'+
     '<div><label>&nbsp;</label><label style="text-transform:none;font-weight:600;font-size:12.5px;display:flex;gap:6px;align-items:center"><input type="checkbox" id="rvF_rec" data-f="rec" style="width:auto"'+(Fd.rec?' checked':'')+'> Esconder quem recebeu envio nos últimos 30 dias</label></div>'+
-    '<div><label>&nbsp;</label><button class="rv-btn pri" data-a="buscar" style="width:100%;justify-content:center;padding:9px 12px;font-size:14px">🔍 Buscar</button></div></div>';
+    '<div><label>&nbsp;</label><button class="rv-btn pri" data-a="buscar" style="width:100%;justify-content:center;padding:9px 12px;font-size:14px">🔍 Buscar</button></div></div>'+
+    (semBl?'<div class="rv-mut" style="margin-top:6px">🔒 <b>Última cotação</b>, <b>Sem comprar</b> e <b>Prioridade</b> liberam depois de clicar em <b>🧾 Ler compras do Bling</b> (acima).</div>':'');
   if(RV.buscou){var cgr={standby:0,alta:0,baixa:0};L.forEach(function(r){r.grs.forEach(function(x){if(cgr[x]!=null)cgr[x]++;});});
     h+='<div style="margin-top:12px;background:#eff6ff;border:1.5px solid #93c5fd;border-radius:10px;padding:10px 14px;display:flex;gap:16px;flex-wrap:wrap;align-items:center">'+
       '<div style="font-size:16px;font-weight:900;color:#1d4ed8">🔍 '+L.length.toLocaleString('pt-BR')+' contato'+(L.length===1?'':'s')+' encontrado'+(L.length===1?'':'s')+'</div>'+
@@ -16059,7 +16060,7 @@ function rvChange(ev){
   if(t.getAttribute('data-arte')){rvArteLer();rvArteDesenhar();return;}
 }
 var rvIT=null;
-function rvBuscar(){RV.F=JSON.parse(JSON.stringify(RV.Fd||RV.F));RV.F.vend='';RV.buscou=true;RV.pg=1;RV.sel={};rvDraw();}
+function rvBuscar(){RV.F=JSON.parse(JSON.stringify(RV.Fd||RV.F));RV.F.vend='';if(!(RV.bl&&RV.bl.ts)){RV.F.sq='0';RV.F.sc='0';RV.F.tier='';}RV.buscou=true;RV.pg=1;RV.sel={};rvDraw();}
 document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target&&e.target.id==='rvQ'){e.preventDefault();rvBuscar();}});
 function rvInput(ev){
   var t=ev.target;
