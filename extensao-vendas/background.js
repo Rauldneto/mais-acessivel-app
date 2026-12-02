@@ -240,7 +240,7 @@ function coletarWA() {
           if (arr.length && diag.fontes.indexOf('labelItem') === -1) diag.fontes.push('labelItem');
           arr.forEach(function(it) { var pid = it.parentId || it.parentJid || (it.id && it.id.parentId) || it.id; addExtra(pid, nm); });
         } catch (e) { info.erro = String(e && e.message || e).slice(0, 80); }
-        diag.porEtiqueta[nm] = info;
+        info.nome = nm; diag.porEtiqueta[String(nm || '_').replace(/[.#$\/\[\]]/g, '_').slice(0, 80) || '_'] = info; // Firebase não aceita . # $ / [ ] em chave
       });
     } catch (e) { diag.erroLabel = String(e && e.message || e).slice(0, 120); }
     try {
@@ -274,7 +274,8 @@ async function sincronizarWA(manual) {
   var x = await fetch(FB + '/waChats.json', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(dados) });
   if (!x.ok) return { ok: false, erro: 'Firebase ' + x.status };
   var meta = { ts: Date.now(), conversas: r.chats.length - ((r.diag && r.diag.extras) || 0), etiquetas: r.labels, maquina: cfg.waNome || '', diag: r.diag || null };
-  await fetch(FB + '/waMeta.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta) });
+  var xm = await fetch(FB + '/waMeta.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta) });
+  if (!xm.ok) { meta.diag = null; await fetch(FB + '/waMeta.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(meta) }); } // nunca deixa a data parada por causa do diagnóstico
   await chrome.storage.local.set({ waUltima: meta.ts, waUltimaQtd: meta.conversas });
   vincularPropostas(r.docs || [], r.pdfs || []).catch(function() {});
   recalcularCobrancas().catch(function() {});
