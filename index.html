@@ -15499,8 +15499,8 @@ function rvCss(){
 function rvCarregar(forcar){
   if(RV.carregando)return;RV.carregando=true;RV.err='';
   var fb=function(p){return fetch(FIREBASE_DB+'/'+p+'.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});};
-  Promise.all([fb('waChats'),fb('waMeta'),fb(RV_P+'/bling'),fb(RV_P+'/campanhas'),fb(RV_P+'/envios'),fb(RV_P+'/optout'),fb('usuarios'),fb(RV_P+'/config')]).then(function(a){
-    RV.wa=a[0]||{};RV.waMeta=a[1];RV.bl=a[2];RV.users=a[6]||{};RV.cfg=a[7]||{};RV.camps=a[3]||{};RV.env=a[4]||{};RV.opt=a[5]||{};RV.carregando=false;RV.rows=null;rvDraw();
+  Promise.all([fb('waChats'),fb('waMeta'),fb(RV_P+'/bling'),fb(RV_P+'/campanhas'),fb(RV_P+'/envios'),fb(RV_P+'/optout'),fb('usuarios'),fb(RV_P+'/config'),fb(RV_P+'/respostas')]).then(function(a){
+    RV.wa=a[0]||{};RV.waMeta=a[1];RV.bl=a[2];RV.users=a[6]||{};RV.cfg=a[7]||{};RV.res=a[8]||{};RV.camps=a[3]||{};RV.env=a[4]||{};RV.opt=a[5]||{};RV.carregando=false;RV.rows=null;rvDraw();
   }).catch(function(e){RV.carregando=false;RV.err='Não consegui carregar ('+e.message+').';rvDraw();});
 }
 
@@ -15579,7 +15579,7 @@ function rvFiltrar(){
     if(F.sc==='nunca'){if(r.q)return false;}else if(+F.sc>0){if(!r.q||r.dc==null||r.dc<+F.sc)return false;}
     if(+F.sv>0&&r.dv!=null&&r.dv<+F.sv)return false;
     if(F.tier&&String(r.tier)!==F.tier)return false;
-    if(F.rec){var ue=rvUltEnvio(r.k);if(ue&&ue.ts>lim30)return false;}
+    if(F.rec){var ue=rvUltEnvio(r.k);if(ue&&ue.ts>(rvMenos(r.k)?Date.now()-180*86400000:lim30))return false;}
     if(q||qd.length>=4){var hay=cqNorm(r.nome+' '+r.vd+' '+r.vend.join(' ')+' '+((r.w&&r.w.n)||''));if(!(q&&hay.indexOf(q)!==-1)&&!(qd.length>=4&&(String(r.doc).indexOf(qd)!==-1||String(r.fone).indexOf(qd)!==-1||String(r.k).indexOf(qd)!==-1)))return false;}
     return true;
   });
@@ -15608,13 +15608,14 @@ function rvDraw(){
   if(RV.timer&&RV.view!=='envio'){clearInterval(RV.timer);RV.timer=null;}
   var foco=document.activeElement&&document.activeElement.id,sel=foco&&document.activeElement.selectionStart;
   var tb=document.getElementById('rvTbl'),tbS=tb?tb.scrollTop:0,pgY=window.scrollY;
-  var V=[['clientes','👥 Clientes para envio'],['campanhas','📣 Campanhas'+(RV.camps?' ('+Object.keys(RV.camps).length+')':'')],['arte','🎨 Criar arte'],['regras','🛡️ Regras anti-bloqueio']];
+  var V=[['clientes','👥 Clientes para envio'],['campanhas','📣 Campanhas'+(RV.camps?' ('+Object.keys(RV.camps).length+')':'')],['arte','🎨 Criar arte'],['respostas','📥 Respostas'],['regras','🛡️ Regras anti-bloqueio']];
   var h='<div class="rv-sub">'+V.map(function(v){return '<button data-a="view" data-v="'+v[0]+'" class="'+((RV.view===v[0]||(RV.view==='envio'&&v[0]==='campanhas')||(RV.view==='editar'&&v[0]==='campanhas'))?'on':'')+'">'+v[1]+'</button>';}).join('')+
     '<span style="flex:1"></span><button class="rv-btn sm" data-a="recarregar">🔄 Atualizar</button></div>';
   if(RV.toast){h+='<div class="rv-good">'+RV.toast+'</div>';setTimeout(function(){RV.toast='';},4000);}
   if(RV.err)h+='<div class="rv-bad">'+cqEsc(RV.err)+'</div>';
   if(!RV.wa){root.innerHTML=h+'<div class="rv-card" style="text-align:center;color:#78716c">Carregando…</div>';return;}
   if(RV.view==='clientes')h+=rvHtmlClientes();
+  else if(RV.view==='respostas')h+=rvHtmlRespostas();
   else if(RV.view==='campanhas')h+=rvHtmlCampanhas();
   else if(RV.view==='editar')h+=rvHtmlEditar();
   else if(RV.view==='envio')h+=rvHtmlEnvio();
@@ -15748,7 +15749,7 @@ function rvNovaCamp(){
   var rows=rvMontar(),fila={};rows.forEach(function(r){if(RV.sel[r.id]&&r.k&&!rvOptout(r.k))fila[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};});
   RV.edit={id:'',nome:'Envio em massa '+new Date().toLocaleDateString('pt-BR',{month:'long',year:'numeric'}),
     txt:['{Olá|Oi|Bom dia}, {contato}! Tudo bem? Aqui é {vendedor}, da Mais Acessível.\n\nPassando para saber como está a obra da {nome}. Ainda posso te ajudar com piso tátil e acessibilidade? Tem alguma novidade por aí?','',''],
-    sair:true,img:'',lim:40,imin:60,imax:150,fila:fila};
+    sair:'empresa',img:'',lim:40,imin:60,imax:150,fila:fila};
   RV.view='editar';rvDraw();
 }
 function rvHtmlEditar(){
@@ -15760,7 +15761,9 @@ function rvHtmlEditar(){
     e.txt.map(function(t,i){return '<textarea id="rvETxt'+i+'" class="rv-in" rows="'+(i?4:6)+'" style="margin-top:6px;resize:vertical" placeholder="Versão '+(i+1)+(i?' (opcional)':'')+'">'+cqEsc(t)+'</textarea>';}).join('')+
     '<div class="rv-mut" style="margin-top:4px">Campos: <b>{ultima_cotacao}</b> (mês/ano da última cotação), <b>{contato}</b> (nome da pessoa no WhatsApp; se não tiver, a empresa), <b>{nome}</b> (empresa), <b>{vendedor}</b> (quem envia), <b>{ultima_compra}</b> (mês/ano). Variações: <b>{Olá|Oi|Bom dia}</b> sorteia uma.</div>'+
     '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="rv-btn sm" data-a="iaVar"'+(RV.iaBusy?' disabled':'')+'>✨ '+(RV.iaBusy?'Gerando…':'Gerar versões com IA')+'</button></div></div>'+
-    '<label style="display:flex;gap:6px;align-items:center;margin-top:10px;font-weight:600"><input type="checkbox" id="rvESair"'+(e.sair?' checked':'')+'> Terminar com "Se não quiser receber, responda SAIR" (recomendado)</label>'+
+    '<div style="margin-top:10px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Opção de saída no fim da mensagem</label><select id="rvESair" class="rv-in" style="margin-top:4px">'+
+      [['empresa','Para quem saiu da empresa ou a empresa fechou — "responda 2" (recomendado)'],['sair','Genérica — "responda SAIR"'],['','Sem frase de saída']].map(function(o){return '<option value="'+o[0]+'"'+(rvSairModo(e)===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
+      '<div class="rv-mut" style="margin-top:3px">A opção "empresa" não convida o cliente ativo a sair por preguiça. Mesmo assim, <b>quem pedir para parar</b> (de qualquer jeito) deve ser marcado em <b>📥 Respostas</b> — é lei (LGPD) e evita denúncia.</div></div>'+
     '<div class="rv-f" style="margin-top:12px"><div><label>Limite por pessoa/dia</label><input id="rvELim" type="number" min="5" max="200" value="'+e.lim+'"></div>'+
     '<div><label>Intervalo mín. (s)</label><input id="rvEImin" type="number" min="30" value="'+e.imin+'"></div><div><label>Intervalo máx. (s)</label><input id="rvEImax" type="number" min="45" value="'+e.imax+'"></div></div>'+
     '<div style="margin-top:12px"><label style="font-size:11px;font-weight:800;color:#57534e;text-transform:uppercase">Imagem</label><div style="display:flex;gap:8px;align-items:center;margin-top:5px;flex-wrap:wrap">'+
@@ -15774,7 +15777,7 @@ function rvHtmlEditar(){
 }
 function rvLerEditor(){var e=RV.edit;if(!e)return;var g=function(id){var x=document.getElementById(id);return x?x.value:null;};
   if(g('rvENome')!=null)e.nome=g('rvENome');for(var i=0;i<3;i++){var t=g('rvETxt'+i);if(t!=null)e.txt[i]=t;}
-  var s=document.getElementById('rvESair');if(s)e.sair=s.checked;
+  var s=document.getElementById('rvESair');if(s)e.sair=s.value;
   if(g('rvELim')!=null)e.lim=Math.max(5,Math.min(200,+g('rvELim')||40));if(g('rvEImin')!=null)e.imin=Math.max(30,+g('rvEImin')||60);if(g('rvEImax')!=null)e.imax=Math.max(e.imin+15,+g('rvEImax')||150);}
 function rvSpin(t){var n=0;while(/\{[^{}]*\|[^{}]*\}/.test(t)&&n++<50)t=t.replace(/\{([^{}]*\|[^{}]*)\}/g,function(m,a){var o=a.split('|');return o[Math.floor(Math.random()*o.length)];});return t;}
 function rvNomeCurto(n){var s=String(n||'').replace(/\s+(ltda|me|epp|eireli|s\/?a)\.?$/i,'').replace(/\s+-\s+.*/,'').trim();
@@ -15785,14 +15788,18 @@ function rvMsgPara(c,f,i){
   var t=vs[(i||0)%vs.length];var uc=f.uc?f.uc.split('-'):null;
   t=t.replace(/\{contato\}/gi,f.c||rvNomeCurto(f.n)||'tudo bem').replace(/\{nome\}/gi,(f.emp!=null?f.emp:rvNomeCurto(f.n))||'sua empresa').replace(/\{vendedor\}/gi,rvMe().charAt(0).toUpperCase()+rvMe().slice(1)).replace(/\{ultima_compra\}/gi,uc?uc[1]+'/'+uc[0]:'').replace(/\{ultima_cotacao\}/gi,f.uq?f.uq.split('-')[1]+'/'+f.uq.split('-')[0]:'');
   t=rvSpin(t).replace(/\n{3,}/g,'\n\n').trim();
-  if(c.sair)t+='\n\n'+rvSpin('{Se não quiser mais receber nossas mensagens, é só responder SAIR.|Caso não queira receber mais mensagens, responda SAIR.|Se preferir não receber, responda SAIR que tiramos seu número.}');
+  var md=rvSairModo(c),emp=(f.emp!=null?f.emp:rvNomeCurto(f.n))||'';
+  if(md==='empresa')t+='\n\n'+rvSpin('{Não faz mais parte da '+(emp||'empresa')+' ou a empresa encerrou as atividades?|Se você não está mais na '+(emp||'empresa')+' ou ela encerrou as atividades,|Mudou de empresa ou a '+(emp||'empresa')+' fechou?} {Responda *2* que atualizamos nosso cadastro.|É só responder *2* para atualizarmos nosso cadastro.}');
+  else if(md==='sair')t+='\n\n'+rvSpin('{Se não quiser mais receber nossas mensagens, é só responder SAIR.|Caso não queira receber mais mensagens, responda SAIR.|Se preferir não receber, responda SAIR que tiramos seu número.}');
   return t;
 }
+function rvSairModo(c){var v=c&&c.sair;if(v===true)return 'sair';if(v===false||v==null)return v===false?'':'empresa';return v;}// campanhas antigas: true = SAIR
+function rvMenos(k){var r=RV.res&&RV.res[k];return !!(r&&r.r==='menos');}
 function rvSalvarCamp(){
   rvLerEditor();var e=RV.edit;if(!e)return;
   if(!String(e.txt[0]||'').trim()){alert('Escreva a mensagem (versão 1).');return;}
   if(!Object.keys(e.fila||{}).length){alert('A campanha está sem contatos. Selecione clientes na aba Clientes para envio.');return;}
-  var id=e.id||('c'+Date.now().toString(36)),o={nome:e.nome||'Campanha',txt:e.txt.filter(function(t){return String(t||'').trim();}),sair:!!e.sair,img:e.img||'',lim:e.lim,imin:e.imin,imax:e.imax,fila:e.fila,
+  var id=e.id||('c'+Date.now().toString(36)),o={nome:e.nome||'Campanha',txt:e.txt.filter(function(t){return String(t||'').trim();}),sair:e.sair==null?'empresa':e.sair,img:e.img||'',lim:e.lim,imin:e.imin,imax:e.imax,fila:e.fila,
     u:(RV.camps[id]&&RV.camps[id].u)||rvMe(),ts:(RV.camps[id]&&RV.camps[id].ts)||Date.now(),pausada:!!(RV.camps[id]&&RV.camps[id].pausada)};
   rvFb('campanhas/'+id,'PUT',o).then(function(){RV.camps[id]=o;RV.edit=null;RV.sel={};RV.view='campanhas';RV.toast='✅ Campanha salva com '+Object.keys(o.fila).length+' contato(s).';rvDraw();})
     .catch(function(err){alert('Não consegui salvar: '+err.message+(o.img&&o.img.length>900000?' (imagem grande demais — use uma menor)':''));});
@@ -15818,7 +15825,7 @@ function rvProximo(cid){
     if(rvOptout(k))continue;
     if(e&&e.st!=='abrindo')continue;
     if(e&&e.st==='abrindo'&&e.u!==rvMe()&&ag-e.ts<15*60000)continue;// outro colaborador está com ele
-    var ue=rvUltEnvio(k);if(ue&&ue.ts>lim30)continue;// já recebeu de outra campanha há pouco
+    var ue=rvUltEnvio(k);if(ue&&ue.ts>(rvMenos(k)?ag-180*86400000:lim30))continue;// já recebeu de outra campanha há pouco
     return k;}
   return null;
 }
@@ -15848,7 +15855,7 @@ function rvHtmlEnvio(){
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">'+
       '<button class="rv-btn pri" data-a="abrirEnvio"'+(espera?' disabled':'')+' style="font-size:14px;padding:10px 16px">'+(espera?'⏳ Aguarde '+espera+' s':'💬 Abrir no WhatsApp')+'</button>'+
       '<button class="rv-btn ok" data-a="marcar" data-st="env"'+(s.aberto?'':' disabled')+' style="font-size:14px;padding:10px 16px">✅ Enviei</button></div>'+
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="rv-btn sm" data-a="marcar" data-st="pulado">⏭ Pular</button><button class="rv-btn sm red" data-a="marcar" data-st="optout">🚫 Não quer receber</button><button class="rv-btn sm" data-a="marcar" data-st="invalido">❌ Número sem WhatsApp</button>'+
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="rv-btn sm" data-a="marcar" data-st="pulado">⏭ Pular</button><button class="rv-btn sm red" data-a="marcar" data-st="optout">🚫 Não quer / saiu da empresa</button><button class="rv-btn sm" data-a="marcar" data-st="invalido">❌ Número sem WhatsApp</button>'+
       '<button class="rv-btn sm" data-a="copiarTxt">📋 Copiar só o texto</button><button class="rv-btn sm" data-a="novaVar">🎲 Outra versão</button></div>'+
     '<div class="rv-mut" style="margin-top:10px">Abrir no: <select id="rvAbrirEm" class="rv-in" style="width:auto;padding:3px 6px">'+[['app','App do WhatsApp (computador)'],['web','WhatsApp Web'],['cel','Celular (wa.me)']].map(function(o){return '<option value="'+o[0]+'"'+(rvAbrirEm()===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select>'+
       ' <span title="O WhatsApp Web só funciona em uma aba: abrir outra desconecta a que sincroniza as conversas.">ⓘ No computador que sincroniza o WhatsApp, use o <b>App</b>.</span></div></div>'+
@@ -15874,7 +15881,7 @@ function rvAbrir(){
 function rvMarcar(st){
   var cid=RV.camp,s=RV.sess;if(!s||!s.k)return;var k=s.k,o={st:st,u:rvMe(),ts:Date.now()};
   RV.env[cid][k]=o;rvFb('envios/'+cid+'/'+k,'PUT',o).catch(function(){RV.err='Não consegui registrar no Firebase — confira a internet.';});
-  if(st==='optout'){var f=RV.camps[cid].fila[k]||{};RV.opt[k]={ts:o.ts,u:o.u,n:f.n||''};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});}
+  if(st==='optout'){var f=RV.camps[cid].fila[k]||{};RV.opt[k]={ts:o.ts,u:o.u,n:f.n||'',motivo:'naoquer'};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});}
   if(st==='env'){s.feitos++;var c=RV.camps[cid],a=(c.imin||60)*1000,b=(c.imax||150)*1000;s.ate=Date.now()+a+Math.random()*(b-a);}
   RV.rows=null;rvPegar();
 }
@@ -15925,6 +15932,46 @@ function rvArteLer(){var a=rvArteBase(),g=function(id){var x=document.getElement
   if(g('rvATit')!=null){a.tit=g('rvATit');a.sub=g('rvASub');a.cta=g('rvACta');a.rod=g('rvARod');a.cor=g('rvACor');a.cor2=g('rvACor2');}}
 
 // ── regras ──
+// ── 📥 Respostas: o que cada cliente respondeu depois do envio ──
+// reativacao/respostas/{chave} = {r:'interessado'|'saiu'|'fechou'|'naoquer'|'menos', novo:{n,p}, ts,u,c,n}
+var RV_RES={interessado:['✅ Interessado','#15803d','#dcfce7','Avise o vendedor e siga a conversa.'],
+  saiu:['👋 Saiu da empresa','#1d4ed8','#dbeafe','Sai da lista. Anote o contato novo, se ele indicar.'],
+  fechou:['🏚️ Empresa fechou','#57534e','#e7e5e4','Sai da lista.'],
+  naoquer:['🔕 Não quer receber','#b91c1c','#fee2e2','Sai da lista para sempre.'],
+  menos:['📉 Receber menos','#92400e','#fef3c7','Fica na lista, mas no máximo 1 mensagem a cada 6 meses.']};
+function rvHtmlRespostas(){
+  var lim=Date.now()-90*86400000,L=[],q=cqNorm(RV.resQ||''),idx={};
+  Object.keys(RV.env||{}).forEach(function(cid){var E=RV.env[cid]||{},c=(RV.camps||{})[cid]||{};Object.keys(E).forEach(function(k){var e=E[k];if(!e||e.st!=='env'||e.ts<lim)return;
+    if(idx[k]&&idx[k].ts>=e.ts)return;var f=(c.fila||{})[k]||{};idx[k]={k:k,ts:e.ts,u:e.u,cid:cid,camp:c.nome||'',n:f.n||'',p:f.p||k};});});
+  Object.keys(idx).forEach(function(k){L.push(idx[k]);});
+  var wi=RV.waIdx||{};
+  L.forEach(function(x){var w=wi[x.k];x.resp=!!(w&&w.uc&&w.uc*1000>x.ts);});
+  var F=RV.resF||'pend';
+  var cont={pend:0,resp:0,todos:L.length};L.forEach(function(x){if(!RV.res[x.k])cont.pend++;if(x.resp)cont.resp++;});
+  L=L.filter(function(x){if(F==='pend'&&RV.res[x.k])return false;if(F==='resp'&&!x.resp)return false;if(F!=='pend'&&F!=='resp'&&F!=='todos'&&(!RV.res[x.k]||RV.res[x.k].r!==F))return false;
+    if(q&&cqNorm(x.n+' '+x.p).indexOf(q)===-1)return false;return true;}).sort(function(a,b){return b.ts-a.ts;});
+  var h='<div class="rv-card"><b style="font-size:15px">📥 Respostas dos envios</b><div class="rv-mut" style="margin-top:3px">Quem recebeu mensagem nos últimos 90 dias. Quando o cliente responder no número de envio, marque aqui o que ele disse — principalmente quem respondeu <b>2</b> (saiu da empresa / empresa fechou) ou pediu para parar.</div>'+
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">'+[['pend','⏳ Sem marcação ('+cont.pend+')'],['todos','Todos ('+cont.todos+')']].concat(Object.keys(RV_RES).map(function(r){var n=0;Object.keys(RV.res||{}).forEach(function(k){if(RV.res[k].r===r)n++;});return [r,RV_RES[r][0]+' ('+n+')'];}))
+      .map(function(o){return '<button class="rv-btn sm'+(F===o[0]?' pri':'')+'" data-a="resF" data-v="'+o[0]+'">'+o[1]+'</button>';}).join('')+'</div>'+
+    '<input id="rvResQ" class="rv-in" style="margin-top:10px" placeholder="Buscar empresa ou telefone…" value="'+cqEsc(RV.resQ||'')+'"></div>';
+  h+='<div class="rv-card" style="padding:0;overflow:auto"><table class="rv-t"><tr><th>Cliente</th><th>Enviado</th><th>O que respondeu</th></tr>';
+  if(!L.length)h+='<tr><td colspan="3" style="text-align:center;padding:26px;color:#78716c">'+(cont.todos?'Nada neste filtro.':'Ainda não há envios nos últimos 90 dias.')+'</td></tr>';
+  L.slice(0,300).forEach(function(x){var r=RV.res[x.k],num=String(x.p).replace(/\D/g,'');if(num.length<=11)num='55'+num;
+    h+='<tr><td><b>'+cqEsc(x.n||rvFone(x.p))+'</b><div class="rv-mut"><a href="https://wa.me/'+num+'" target="maWA" style="color:#15803d">'+cqEsc(rvFone(x.p))+'</a></div></td>'+
+      '<td>'+new Date(x.ts).toLocaleDateString('pt-BR')+'<div class="rv-mut">'+cqEsc(x.camp)+' · '+cqEsc(x.u||'')+'</div></td><td>'+
+      (r?'<span class="rv-tag" style="background:'+RV_RES[r.r][2]+';color:'+RV_RES[r.r][1]+'">'+RV_RES[r.r][0]+'</span>'+(r.novo&&(r.novo.n||r.novo.p)?'<div class="rv-mut">➡️ Novo contato: <b>'+cqEsc(r.novo.n||'')+'</b> '+(r.novo.p?'<a href="https://wa.me/'+(String(r.novo.p).replace(/\D/g,'').length<=11?'55':'')+String(r.novo.p).replace(/\D/g,'')+'" target="maWA" style="color:#15803d">'+cqEsc(rvFone(r.novo.p))+'</a>':'')+'</div>':'')+
+        '<div class="rv-mut">'+cqEsc(r.u||'')+' em '+new Date(r.ts).toLocaleDateString('pt-BR')+' · <a href="#" data-a="resDesfazer" data-k="'+cqEsc(x.k)+'" style="color:#78716c">desfazer</a></div>':
+        (x.resp?'<span class="rv-tag" style="background:#dcfce7;color:#15803d">💬 Respondeu no WhatsApp da loja</span><br>':'')+
+        '<div style="display:flex;gap:4px;flex-wrap:wrap">'+Object.keys(RV_RES).map(function(rr){return '<button class="rv-btn sm" title="'+cqEsc(RV_RES[rr][3])+'" data-a="resMarcar" data-r="'+rr+'" data-k="'+cqEsc(x.k)+'" data-n="'+cqEsc(x.n)+'" data-c="'+cqEsc(x.cid)+'">'+RV_RES[rr][0]+'</button>';}).join('')+'</div>')+'</td></tr>';});
+  return h+'</table></div>'+(L.length>300?'<div class="rv-mut">Mostrando os 300 mais recentes — use a busca.</div>':'');
+}
+function rvResMarcar(k,r,n,cid){
+  var o={r:r,ts:Date.now(),u:rvMe(),c:cid||'',n:n||''};
+  if(r==='saiu'){var nn=prompt('Ele indicou quem cuida das compras agora? Nome (opcional):','');if(nn===null)return;var np=nn?prompt('Telefone/WhatsApp do novo contato (opcional):',''):'';if(nn||np)o.novo={n:String(nn||'').slice(0,60),p:String(np||'').replace(/\D/g,'').slice(0,13)};}
+  RV.res[k]=o;rvFb('respostas/'+k,'PUT',o).catch(function(e){RV.err='Não consegui salvar a resposta: '+e.message;rvDraw();});
+  if(r==='saiu'||r==='fechou'||r==='naoquer'){RV.opt[k]={ts:o.ts,u:o.u,n:n||'',motivo:r};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});}
+  RV.rows=null;rvDraw();
+}
 function rvHtmlRegras(){
   var b=function(t,itens,cl){return '<div class="rv-card '+(cl||'')+'"><div style="font-weight:900;font-size:15px;margin-bottom:6px">'+t+'</div><ul class="rv-li">'+itens.map(function(i){return '<li>'+i+'</li>';}).join('')+'</ul></div>';};
   return '<div class="rv-bad"><b>A verdade sobre "disparo em massa":</b> com o WhatsApp comum ou Business (app/Web), <b>nenhum</b> método garante que o número não seja bloqueado — o próprio envio automatizado em massa é proibido pelos termos do WhatsApp. Por isso esta aba faz <b>envio assistido</b>: uma pessoa aperta enviar em cada conversa, com ritmo humano. O único caminho 100% oficial para volume alto é a <b>API oficial (Cloud API)</b> com modelos de marketing aprovados, pagos por mensagem.</div>'+
@@ -15938,7 +15985,7 @@ function rvHtmlRegras(){
     '<b>Intervalo aleatório</b> entre envios (padrão 60–150 s, nunca menos de 30 s) — bem abaixo de 30 mensagens por hora.',
     '<b>Até 3 versões da mensagem</b> + variações {Oi|Olá} + campos personalizados: nenhuma mensagem sai igual.',
     '<b>Imagem com "impressão digital" diferente</b> a cada envio (muda pixels invisíveis).',
-    '<b>"Responda SAIR"</b> no fim e botão 🚫 que tira o número de todas as campanhas para sempre.',
+    '<b>Opção de saída</b> no fim ("não está mais na empresa ou ela fechou? responda 2") e a aba <b>📥 Respostas</b>, que tira da lista quem saiu, fechou ou pediu para parar — e deixa quem pediu "menos" recebendo só a cada 6 meses.',
     'Ninguém recebe <b>mais de 1 disparo a cada 30 dias</b>, nem é chamado por dois colaboradores ao mesmo tempo.',
     'Aviso fora do horário comercial e <b>alerta quando a taxa de resposta cai</b> (abaixo de 30% atenção; abaixo de 15% pare).'],'') +
   b('🧠 Boas práticas da equipe',[
@@ -15973,10 +16020,13 @@ function rvClick(ev){
   if(a==='grp'){var g=b.getAttribute('data-v');RV.F.grp=RV.F.grp===g?'':g;RV.pg=1;rvDraw();return;}
   if(a==='fvend'){var vv=b.getAttribute('data-v');RV.F.vend=RV.F.vend===vv?'':vv;RV.pg=1;rvDraw();return;}
   if(a==='etqTog'){RV.etqAberto=!RV.etqAberto;rvDraw();return;}
+  if(a==='resF'){RV.resF=b.getAttribute('data-v');rvDraw();return;}
+  if(a==='resMarcar'){rvResMarcar(b.getAttribute('data-k'),b.getAttribute('data-r'),b.getAttribute('data-n'),b.getAttribute('data-c'));return;}
+  if(a==='resDesfazer'){var kk=b.getAttribute('data-k');if(!confirm('Desfazer a marcação deste cliente? Se ele tinha saído da lista, volta para ela.'))return;delete RV.res[kk];rvFb('respostas/'+kk,'DELETE').catch(function(){});if(RV.opt[kk]&&RV.opt[kk].motivo){delete RV.opt[kk];rvFb('optout/'+kk,'DELETE').catch(function(){});}RV.rows=null;rvDraw();return;}
   if(a==='novaCamp'){rvNovaCamp();return;}
   if(a==='abrirWa'){var id2=b.getAttribute('data-id'),r2=null;rvMontar().some(function(x){if(x.id===id2){r2=x;return true;}return false;});if(!r2)return;var num=r2.w?r2.w.p:('55'+r2.k);if(num.length<=11)num='55'+num;window.open('https://wa.me/'+num,'maWA');return;}
   if(a==='optout'){var k=b.getAttribute('data-k');if(!k||!confirm('Marcar '+b.getAttribute('data-n')+' como "não quer receber"? Ele sai de todas as campanhas.'))return;RV.opt[k]={ts:Date.now(),u:rvMe(),n:b.getAttribute('data-n')};rvFb('optout/'+k,'PUT',RV.opt[k]).catch(function(){});RV.rows=null;rvDraw();return;}
-  if(a==='editar'){var c=RV.camps[b.getAttribute('data-c')];RV.edit={id:b.getAttribute('data-c'),nome:c.nome,txt:[(c.txt||[])[0]||'',(c.txt||[])[1]||'',(c.txt||[])[2]||''],sair:c.sair!==false,img:c.img||'',lim:c.lim||40,imin:c.imin||60,imax:c.imax||150,fila:c.fila||{}};RV.view='editar';rvDraw();return;}
+  if(a==='editar'){var c=RV.camps[b.getAttribute('data-c')];RV.edit={id:b.getAttribute('data-c'),nome:c.nome,txt:[(c.txt||[])[0]||'',(c.txt||[])[1]||'',(c.txt||[])[2]||''],sair:rvSairModo(c),img:c.img||'',lim:c.lim||40,imin:c.imin||60,imax:c.imax||150,fila:c.fila||{}};RV.view='editar';rvDraw();return;}
   if(a==='pausar'){var cid=b.getAttribute('data-c'),cc=RV.camps[cid];cc.pausada=!cc.pausada;rvFb('campanhas/'+cid+'/pausada','PUT',cc.pausada).catch(function(){});rvDraw();return;}
   if(a==='excluir'){var cid2=b.getAttribute('data-c');if(!confirm('Excluir a campanha "'+(RV.camps[cid2].nome||'')+'"? O histórico de envios dela também sai.'))return;Promise.all([rvFb('campanhas/'+cid2,'DELETE'),rvFb('envios/'+cid2,'DELETE')]).then(function(){delete RV.camps[cid2];delete RV.env[cid2];rvDraw();}).catch(function(e){alert('Não consegui excluir: '+e.message);});return;}
   if(a==='salvarCamp'){rvSalvarCamp();return;}
@@ -16013,6 +16063,7 @@ function rvChange(ev){
 var rvIT=null;
 function rvInput(ev){
   var t=ev.target;
+  if(t.id==='rvResQ'){RV.resQ=t.value;clearTimeout(rvIT);rvIT=setTimeout(rvDraw,250);return;}
   if(t.getAttribute('data-f')==='q'){RV.F.q=t.value;RV.pg=1;clearTimeout(rvIT);rvIT=setTimeout(rvDraw,250);return;}
   if(t.getAttribute('data-arte')){rvArteLer();clearTimeout(rvIT);rvIT=setTimeout(rvArteDesenhar,120);return;}
 }
