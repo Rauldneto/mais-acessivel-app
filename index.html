@@ -15836,13 +15836,20 @@ function rvHtmlCampanhas(){
   return h;
 }
 function rvCampIds(){return Object.keys(RV.camps||{}).sort(function(a,b){return (RV.camps[b].ts||0)-(RV.camps[a].ts||0);});}
+function rvLimparEnvios(ks){var n=0;Object.keys(RV.env||{}).forEach(function(c){var E=RV.env[c]||{};ks.forEach(function(k){if(E[k]){delete E[k];n++;rvFb('envios/'+c+'/'+k,'DELETE').catch(function(){});}});});RV.rows=null;return n;}
+function rvJaReceberam(cid,ks){var lim=Date.now()-30*86400000;return ks.filter(function(k){var ue=rvUltEnvio(k),e=(RV.env[cid]||{})[k];return (ue&&ue.ts>lim)||(e&&e.st!=='abrindo'&&e.st!=='erro');});}
 function rvAddCamp(enviar){
   var sel=document.getElementById('rvCampAlvo'),cid=sel?sel.value:'';RV.campAlvo=cid;
   if(!cid||cid==='__nova'){rvNovaCamp();return;}
   var c=RV.camps[cid],add={},n=0,ja=0;if(!c)return;
   rvMontar().forEach(function(r){if(!RV.sel[r.id]||!r.k||rvOptout(r.k))return;if((c.fila||{})[r.k]){ja++;return;}
     add[r.k]={n:String(r.nome).slice(0,80),p:r.w?r.w.p:('55'+r.k),uc:r.uc||'',uq:r.uq||'',vd:r.vd||'',sc:r.sc||0,c:rvContato(r),g:r.grs||[],ve:r.vend||[],emp:rvEmpresa(r)};n++;});
-  if(!n){if(enviar){rvAbrirEnvio(cid);return;}alert('Os selecionados já estão na campanha "'+(c.nome||'')+'".');return;}
+  if(!n&&enviar){var sel=rvMontar().filter(function(r){return RV.sel[r.id]&&r.k;}).map(function(r){return r.k;}),ja2=rvJaReceberam(cid,sel);
+    if(sel.length&&ja2.length===sel.length&&!rvStats(cid).pend){
+      if(!confirm(ja2.length+' contato(s) selecionado(s) já receberam mensagem nos últimos 30 dias (o app não repete para não incomodar o cliente).\n\nÉ um TESTE e quer enviar de novo para eles?'))return;
+      rvLimparEnvios(ja2);}
+    RV.sel={};rvAbrirEnvio(cid);return;}
+  if(!n){alert('Os selecionados já estão na campanha "'+(c.nome||'')+'".');return;}
   rvFb('campanhas/'+cid+'/fila','PATCH',add).then(function(){c.fila=Object.assign(c.fila||{},add);RV.sel={};
       if(enviar){rvAbrirEnvio(cid);return;}
       RV.toast='✅ '+n+' contato(s) adicionados à campanha <b>'+cqEsc(c.nome)+'</b>'+(ja?' ('+ja+' já estavam nela)':'')+'. Clique em ▶ Enviar para começar.';rvDraw();})
@@ -16030,7 +16037,7 @@ async function rvAutoPasso(){
   if(rvEnviosHoje()>=rvLimiteHoje())return rvAutoParar('✋ Limite de hoje atingido ('+rvLimiteHoje()+' mensagens). Continue amanhã — o limite sobe sozinho conforme o ⚙️ Ritmo de envio.','limite');
   if(rvForaHora()&&!A.foraHora)return rvAutoParar('🌙 Saiu do horário comercial (seg–sex, 8h–18h). Pausei para proteger o número.','pausado');
   var st=rvStats(cid);if(st.env>=20&&st.taxa!=null&&st.taxa<15)return rvAutoParar('🛑 Só '+st.taxa+'% responderam depois de '+st.env+' envios. Pausei: mude a mensagem/arte ou o público antes de continuar.','pausado');
-  var k=rvProximo(cid);if(!k)return rvAutoParar('✅ Campanha concluída — não há mais contatos para enviar.','fim');
+  var k=rvProximo(cid);if(!k)return rvAutoParar(A.feitos?'✅ Campanha concluída — todos os contatos receberam.':'ℹ️ Ninguém para enviar: todos desta campanha já receberam (o app não repete a mesma pessoa em 30 dias). Para testar de novo, use 🔁 Reenviar para todos.','fim');
   var f=c.fila[k];rvRegistrar(cid,k,'abrindo');
   A.fase='enviando';A.atual={k:k,n:f.n,p:f.p};A.msg='';rvDraw();
   var P=rvMsgPartes(c,f),P2=[];
@@ -16119,7 +16126,7 @@ function rvHtmlEnviados(cid){
   var pct=Math.round(st.env/tot*100),wi=RV.waIdx||{};
   var h='<div class="rv-card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:15px;flex:1">📋 Andamento da campanha</b>'+
     Object.keys(RV_ST).filter(function(k){return cnt[k];}).map(function(k){return '<span class="rv-tag" style="color:'+RV_ST[k][2]+'">'+RV_ST[k][0]+' '+RV_ST[k][1]+': <b>'+cnt[k]+'</b></span>';}).join('')+
-    '<span class="rv-tag">⌛ Faltam: <b>'+st.pend+'</b></span>'+(cnt.erro?'<button class="rv-btn sm" data-a="refazerErros" data-c="'+cqEsc(cid)+'">🔁 Tentar de novo os que falharam ('+cnt.erro+')</button>':'')+'</div>'+
+    '<span class="rv-tag">⌛ Faltam: <b>'+st.pend+'</b></span>'+(cnt.env||cnt.invalido||cnt.verificar?'<button class="rv-btn sm" data-a="reenviarTodos" data-c="'+cqEsc(cid)+'" title="Para testes: apaga o registro de envio destes contatos e manda de novo">🔁 Reenviar para todos (teste)</button>':'')+(cnt.erro?'<button class="rv-btn sm" data-a="refazerErros" data-c="'+cqEsc(cid)+'">🔁 Tentar de novo os que falharam ('+cnt.erro+')</button>':'')+'</div>'+
     '<div style="margin-top:10px;background:#e7e5e4;border-radius:999px;height:12px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:linear-gradient(90deg,#16a34a,#22c55e)"></div></div>'+
     '<div class="rv-mut" style="margin-top:4px">'+st.env+' de '+Object.keys(fila).length+' enviados ('+pct+'%)'+(st.taxa!=null?' · '+st.resp+' responderam ('+st.taxa+'%)':'')+'</div>';
   if(!L.length)return h+'<div class="rv-mut" style="margin-top:10px">Nenhum envio ainda.</div></div>';
@@ -16403,6 +16410,9 @@ function rvClick(ev){
   var b=ev.target.closest('[data-a]');if(!b)return;var a=b.getAttribute('data-a');
   if(b.tagName==='A')ev.preventDefault();
   if(a==='view'){if(RV.view==='editar')rvLerEditor();if(RV.view==='arte')rvArteLer();RV.view=b.getAttribute('data-v');RV.err='';rvDraw();if(RV.view==='respostas')rvChecarRespostas(true);return;}
+  if(a==='reenviarTodos'){var rc2=b.getAttribute('data-c'),ks2=Object.keys((RV.camps[rc2]||{}).fila||{});
+    if(!confirm('Reenviar a campanha para os '+ks2.length+' contato(s) dela, mesmo quem já recebeu?\n\nUse só para testes — em cliente de verdade, mensagem repetida aumenta denúncias.'))return;
+    rvLimparEnvios(ks2);if(RV.auto)RV.auto=null;RV.toast='🔁 '+ks2.length+' contato(s) voltaram para a fila.';rvAbrirEnvio(rc2);return;}
   if(a==='refazerErros'){var rc=b.getAttribute('data-c'),EE=RV.env[rc]||{},ks=Object.keys(EE).filter(function(k){return EE[k]&&EE[k].st==='erro';});
     ks.forEach(function(k){delete EE[k];rvFb('envios/'+rc+'/'+k,'DELETE').catch(function(){});});RV.rows=null;RV.toast='🔁 '+ks.length+' contato(s) voltaram para a fila.';rvDraw();return;}
   if(a==='lerResp'){b.textContent='⏳ Lendo…';rvChecarRespostas(false).then(function(){rvDraw();});return;}
