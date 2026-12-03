@@ -16110,7 +16110,7 @@ function rvHtmlEnviados(cid){
   var pct=Math.round(st.env/tot*100),wi=RV.waIdx||{};
   var h='<div class="rv-card"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:15px;flex:1">📋 Andamento da campanha</b>'+
     Object.keys(RV_ST).filter(function(k){return cnt[k];}).map(function(k){return '<span class="rv-tag" style="color:'+RV_ST[k][2]+'">'+RV_ST[k][0]+' '+RV_ST[k][1]+': <b>'+cnt[k]+'</b></span>';}).join('')+
-    '<span class="rv-tag">⌛ Faltam: <b>'+st.pend+'</b></span></div>'+
+    '<span class="rv-tag">⌛ Faltam: <b>'+st.pend+'</b></span>'+(cnt.erro?'<button class="rv-btn sm" data-a="refazerErros" data-c="'+cqEsc(cid)+'">🔁 Tentar de novo os que falharam ('+cnt.erro+')</button>':'')+'</div>'+
     '<div style="margin-top:10px;background:#e7e5e4;border-radius:999px;height:12px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:linear-gradient(90deg,#16a34a,#22c55e)"></div></div>'+
     '<div class="rv-mut" style="margin-top:4px">'+st.env+' de '+Object.keys(fila).length+' enviados ('+pct+'%)'+(st.taxa!=null?' · '+st.resp+' responderam ('+st.taxa+'%)':'')+'</div>';
   if(!L.length)return h+'<div class="rv-mut" style="margin-top:10px">Nenhum envio ainda.</div></div>';
@@ -16394,6 +16394,8 @@ function rvClick(ev){
   var b=ev.target.closest('[data-a]');if(!b)return;var a=b.getAttribute('data-a');
   if(b.tagName==='A')ev.preventDefault();
   if(a==='view'){if(RV.view==='editar')rvLerEditor();if(RV.view==='arte')rvArteLer();RV.view=b.getAttribute('data-v');RV.err='';rvDraw();if(RV.view==='respostas')rvChecarRespostas(true);return;}
+  if(a==='refazerErros'){var rc=b.getAttribute('data-c'),EE=RV.env[rc]||{},ks=Object.keys(EE).filter(function(k){return EE[k]&&EE[k].st==='erro';});
+    ks.forEach(function(k){delete EE[k];rvFb('envios/'+rc+'/'+k,'DELETE').catch(function(){});});RV.rows=null;RV.toast='🔁 '+ks.length+' contato(s) voltaram para a fila.';rvDraw();return;}
   if(a==='lerResp'){b.textContent='⏳ Lendo…';rvChecarRespostas(false).then(function(){rvDraw();});return;}
   if(a==='autoPausar'){rvAutoParar('⏸ Pausado por '+rvMe()+'.','pausado');return;}
   if(a==='autoContinuar'){var A=RV.auto;if(!A)return;if(rvForaHora()&&!A.foraHora){if(!confirm('Fora do horário comercial. Enviar mesmo assim?'))return;A.foraHora=true;}A.on=true;A.erros=0;A.fase='iniciando';A.msg='';rvAutoTick();rvDraw();rvAutoPasso();return;}
