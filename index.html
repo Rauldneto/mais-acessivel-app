@@ -16753,7 +16753,7 @@ function gaCss(){
 function renderGoogleAds(){
   gaCss();
   var wrap=document.createElement('div');wrap.className='ga-wrap';wrap.id='gaRoot';
-  wrap.addEventListener('click',gaClick);wrap.addEventListener('change',gaChange);
+  wrap.addEventListener('click',gaClick);wrap.addEventListener('change',gaChange);wrap.addEventListener('mousemove',gvHover);wrap.addEventListener('mouseleave',gvHover);
   setTimeout(function(){gaDraw();gaCarregar();},0);
   return wrap;
 }
@@ -16772,6 +16772,13 @@ function gaDraw(){
   root.innerHTML=h;
 }
 function gaGeral(){
+  var h=gvTela();
+  if(GV.erro)return h+gaGeralSnap();
+  var t=gaProgresso();
+  return h+'<div class="ga-card"><h3>Andamento do plano</h3><div class="ga-muted">'+t.feitos+' de '+t.total+' ações concluídas</div><div class="ga-bar"><i style="width:'+Math.round(t.feitos/t.total*100)+'%"></i></div>'+
+    '<div style="margin-top:10px"><button type="button" class="ga-a" data-a="sub" data-v="plano" style="border:0;background:none;padding:0;cursor:pointer;font:inherit">Ver plano de ação →</button></div></div>';
+}
+function gaGeralSnap(){
   var S=GA_SNAP,gasto=0,conv=0;S.campanhas.forEach(function(c){gasto+=c.gasto;conv+=c.conv;});
   var p=S.campanhas[0];
   var h='<div class="ga-card"><h3>Google Ads · maisacessivel.com.br</h3><div class="ga-muted">Retrato de '+gaEsc(S.periodo)+'. Os números passam a atualizar sozinhos quando o script diário (Fase 4) estiver ligado.</div>'+
@@ -16984,6 +16991,159 @@ function grAplicar(btn){
     .then(function(){alert('Pronto! '+sel.length+' mudança(s) na fila. O robô aplica em até 1 hora e o status aparece aqui.');gaDraw();})
     .catch(function(e){alert('Não consegui enviar: '+e.message);btn.disabled=false;btn.textContent='✔ Aplicar marcadas';});
 }
+// ---------------- 📊 Visão geral: gráficos mês x mês anterior x mesmo mês do ano anterior ----------------
+// Fonte: abas 'dia' e 'acoes' da planilha do robô (googleads/robo-regioes.js › gravaHistorico).
+var GV={dia:null,acoes:null,carr:false,erro:'',camp:'',mes:'',met:'conv',tabela:false};
+var GV_MES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+var GV_MES_L=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+var GV_COR={atual:'#257de0',ant:'#00b894',ano:'#f47230'};
+var GV_MET={conv:{n:'Conversões',f:function(v){return gvNum(v,0);}},cliques:{n:'Cliques',f:function(v){return gvNum(v,0);}},gasto:{n:'Gasto',f:gaBRL},cpa:{n:'Custo por conversão',f:gaBRL,menor:true}};
+function gvNum(v,c){return (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:c||0,maximumFractionDigits:c||0});}
+function gvCarregar(){
+  if(GV.carr||GV.dia)return;GV.carr=true;GV.erro='';
+  gaFb('config').then(function(c){
+    if(!c||!c.sheetId)throw new Error('a planilha do robô ainda não foi ligada (aba Regiões › ligar planilha)');
+    return Promise.all([grSheet(c.sheetId,'dia'),grSheet(c.sheetId,'acoes').catch(function(){return [];})]);
+  }).then(function(v){
+    var d=v[0].filter(function(r){return /^\d{4}-\d{2}-\d{2}$/.test(r.data||'');}).map(function(r){return {data:r.data,camp:r.campanha,canal:r.canal,gasto:grNum(r.gasto),impr:grNum(r.impr),cliques:grNum(r.cliques),conv:grNum(r.conv)};});
+    if(!d.length)throw new Error('a aba "dia" está vazia: o robô precisa da versão nova (googleads/robo-regioes.js) colada no Google Ads');
+    GV.dia=d;GV.acoes=v[1]||[];
+  }).catch(function(e){GV.erro=e.message||String(e);}).then(function(){GV.carr=false;if(STATE.modulo==='mod29'&&GA.sub==='geral')gaDraw();});
+}
+function gvDiasMes(ym){var p=ym.split('-');return new Date(+p[0],+p[1],0).getDate();}
+function gvAddMes(ym,n){var p=ym.split('-'),d=new Date(+p[0],+p[1]-1+n,1);return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2);}
+function gvNomeMes(ym,longo){var p=ym.split('-');return (longo?GV_MES_L:GV_MES)[+p[1]-1]+(longo?' de '+p[0]:'/'+p[0].slice(2));}
+function gvFiltra(r){return !GV.camp||r.camp===GV.camp;}
+function gvAgg(de,ate){var t={gasto:0,impr:0,cliques:0,conv:0,porCamp:{}};
+  GV.dia.forEach(function(r){if(r.data<de||r.data>ate||!gvFiltra(r))return;t.gasto+=r.gasto;t.impr+=r.impr;t.cliques+=r.cliques;t.conv+=r.conv;
+    var c=t.porCamp[r.camp]||(t.porCamp[r.camp]={gasto:0,cliques:0,conv:0});c.gasto+=r.gasto;c.cliques+=r.cliques;c.conv+=r.conv;});
+  t.cpa=t.conv?t.gasto/t.conv:null;t.cpc=t.cliques?t.gasto/t.cliques:null;t.taxa=t.cliques?t.conv/t.cliques*100:null;t.ctr=t.impr?t.cliques/t.impr*100:null;return t;}
+// série acumulada por dia do mês (1..n)
+function gvAcum(ym,ateDia,met){var n=gvDiasMes(ym),g=[],c=[],k=[],out=[];for(var i=0;i<n;i++){g[i]=0;c[i]=0;k[i]=0;}
+  var temDado=false;GV.dia.forEach(function(r){if(r.data.slice(0,7)!==ym||!gvFiltra(r))return;var i=+r.data.slice(8)-1;g[i]+=r.gasto;c[i]+=r.conv;k[i]+=r.cliques;temDado=true;});
+  if(!temDado)return null;var sg=0,sc=0,sk=0;
+  for(var j=0;j<Math.min(n,ateDia||n);j++){sg+=g[j];sc+=c[j];sk+=k[j];out.push(met==='gasto'?sg:met==='cliques'?sk:met==='cpa'?(sc?sg/sc:null):sc);}return out;}
+function gvMensal(met){var m={};GV.dia.forEach(function(r){if(!gvFiltra(r))return;var k=r.data.slice(0,7),o=m[k]||(m[k]={gasto:0,cliques:0,conv:0,impr:0});o.gasto+=r.gasto;o.cliques+=r.cliques;o.conv+=r.conv;o.impr+=r.impr;});return m;}
+function gvVar(a,b,menor,neutro){
+  if(a==null||b==null||!isFinite(b)||b===0)return '<span class="gv-v">sem base</span>';
+  var p=Math.round((a/b-1)*100);if(!p)return '<span class="gv-v">igual</span>';
+  var cls=neutro?'':((menor?p<0:p>0)?'ok':'mau');return '<span class="gv-v '+cls+'">'+(p>0?'▲ +':'▼ ')+p+'%</span>';}
+function gvCss(){if(document.getElementById('gvCss'))return;var st=document.createElement('style');st.id='gvCss';
+  st.textContent='.gv-fil{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.gv-fil select{font:inherit;padding:6px 8px;border:1px solid #d6d3d1;border-radius:8px;background:#fff}'+
+  '.gv-chip{border:1px solid #d6d3d1;background:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;color:#44403c}.gv-chip.on{background:#1c1917;border-color:#1c1917;color:#fff}'+
+  '.gv-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}.gv-kpi{border:1px solid #e7e5e4;border-radius:10px;padding:10px 12px;background:#fff}.gv-kpi .gv-l{color:#78716c;font-size:12px}.gv-kpi b{display:block;font-size:20px;margin:2px 0 4px}'+
+  '.gv-cmp{display:flex;justify-content:space-between;gap:6px;white-space:nowrap;font-size:11.5px;color:#57534e;margin-top:2px}.gv-v{font-weight:700;color:#57534e}.gv-v.ok{color:#166534}.gv-v.mau{color:#b91c1c}'+
+  '.gv-leg{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:#44403c;margin:6px 0}.gv-leg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}'+
+  '.gv-svg{display:block;width:100%;height:auto;overflow:visible}.gv-svg text{font-family:inherit;fill:#78716c;font-size:11px}.gv-svg .gv-dl{fill:#1c1917;font-weight:700;font-size:11.5px}'+
+  '#gvTip{position:fixed;z-index:9999;pointer-events:none;background:#1c1917;color:#fff;border-radius:8px;padding:7px 9px;font-size:12px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.2);display:none;max-width:260px}'+
+  '.gv-ins{font-size:14px;line-height:1.55;background:#f8fbff;border-color:#bfdbfe}.gv-ins li{margin:3px 0}';
+  document.head.appendChild(st);}
+function gvLinhas(series,n,W,met){
+  var H=230,L=56,R=86,T=14,B=26,pw=W-L-R,ph=H-T-B,max=0;
+  series.forEach(function(s){(s.v||[]).forEach(function(v){if(v!=null&&v>max)max=v;});});if(!max)max=1;
+  var passo=Math.pow(10,Math.floor(Math.log10(max))),nice=Math.ceil(max/passo)*passo;if(nice/passo>6)passo*=2;max=nice;
+  var x=function(i){return L+(n<=1?0:i/(n-1)*pw);},y=function(v){return T+ph-(v/max)*ph;},f=GV_MET[met].f;
+  var s='<svg class="gv-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+gaEsc(GV_MET[met].n)+' acumulado por dia do mês">';
+  for(var g=0;g<=max+1e-9;g+=passo){s+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+y(g)+'" y2="'+y(g)+'" stroke="#f0efee"/><text x="'+(L-6)+'" y="'+(y(g)+4)+'" text-anchor="end">'+gaEsc(met==='gasto'||met==='cpa'?'R$ '+gvNum(g):gvNum(g))+'</text>';}
+  [1,5,10,15,20,25,n].forEach(function(dd){if(dd<=n)s+='<text x="'+x(dd-1)+'" y="'+(H-6)+'" text-anchor="middle">'+dd+'</text>';});
+  var rot=[];
+  series.slice().reverse().forEach(function(se){if(!se.v)return;var d='',ult=null;se.v.forEach(function(v,i){if(v==null)return;d+=(d?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1);ult=i;});
+    if(!d)return;s+='<path d="'+d+'" fill="none" stroke="'+se.cor+'" stroke-width="'+(se.forte?2.5:2)+'" stroke-linejoin="round" stroke-linecap="round"'+(se.trac?' stroke-dasharray="5 4"':'')+'/>';
+    if(ult!=null){s+='<circle cx="'+x(ult)+'" cy="'+y(se.v[ult])+'" r="4" fill="'+se.cor+'" stroke="#fff" stroke-width="2"/>';rot.push({y:y(se.v[ult]),x:x(ult),t:se.curto+': '+f(se.v[ult])});}});
+  rot.sort(function(a,b){return a.y-b.y;});for(var i=1;i<rot.length;i++)if(rot[i].y-rot[i-1].y<14)rot[i].y=rot[i-1].y+14;
+  rot.forEach(function(r){s+='<text class="gv-dl" x="'+(L+pw+8)+'" y="'+(r.y+4)+'">'+gaEsc(r.t)+'</text>';});
+  for(var j=0;j<n;j++){var tip='<b>Dia '+(j+1)+'</b>';series.forEach(function(se){var v=se.v&&se.v[j];tip+='<br><span style="color:'+se.cor+'">●</span> '+gaEsc(se.curto)+': '+(v==null?'—':gaEsc(f(v)));});
+    s+='<rect x="'+(x(j)-pw/(2*Math.max(1,n-1)))+'" y="'+T+'" width="'+(pw/Math.max(1,n-1))+'" height="'+ph+'" fill="transparent" data-tip="'+gaEsc(tip)+'" data-cx="'+x(j)+'"/>';}
+  s+='<line id="gvCross" x1="0" x2="0" y1="'+T+'" y2="'+(T+ph)+'" stroke="#a8a29e" stroke-dasharray="3 3" style="display:none"/>';
+  return s+'</svg>';}
+function gvBarras(meses,M,met,W){
+  var H=210,L=56,R=10,T=18,B=26,pw=W-L-R,ph=H-T-B,max=0,f=GV_MET[met].f;
+  meses.forEach(function(m){if(m.v!=null&&m.v>max)max=m.v;});if(!max)max=1;
+  var passo=Math.pow(10,Math.floor(Math.log10(max))),nice=Math.ceil(max/passo)*passo;if(nice/passo>6)passo*=2;max=nice;
+  var y=function(v){return T+ph-(v/max)*ph;},bw=pw/meses.length,gap=Math.max(2,bw*0.28);
+  var s='<svg class="gv-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+gaEsc(GV_MET[met].n)+' por mês">';
+  s+='<defs><pattern id="gvHach" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#bcd6f6"/><line x1="0" y1="0" x2="0" y2="6" stroke="#257de0" stroke-width="2"/></pattern></defs>';
+  for(var g=0;g<=max+1e-9;g+=passo)s+='<line x1="'+L+'" x2="'+(L+pw)+'" y1="'+y(g)+'" y2="'+y(g)+'" stroke="#f0efee"/><text x="'+(L-6)+'" y="'+(y(g)+4)+'" text-anchor="end">'+gaEsc(met==='gasto'||met==='cpa'?'R$ '+gvNum(g):gvNum(g))+'</text>';
+  meses.forEach(function(m,i){var x0=L+i*bw+gap/2,w=bw-gap,cor=m.ym===M?(m.parcial?'url(#gvHach)':GV_COR.atual):(m.ym===gvAddMes(M,-1)?GV_COR.ant:(m.ym===gvAddMes(M,-12)?GV_COR.ano:'#d6d3d1'));
+    s+='<text x="'+(x0+w/2)+'" y="'+(H-6)+'" text-anchor="middle"'+(m.ym===M?' style="font-weight:700;fill:#1c1917"':'')+'>'+gaEsc(GV_MES[+m.ym.slice(5)-1])+'</text>';
+    if(m.v==null||!m.v)return;var yy=y(m.v),h=T+ph-yy,r=Math.min(4,w/2,h);
+    s+='<path d="M'+x0+' '+(T+ph)+'V'+(yy+r)+'Q'+x0+' '+yy+' '+(x0+r)+' '+yy+'H'+(x0+w-r)+'Q'+(x0+w)+' '+yy+' '+(x0+w)+' '+(yy+r)+'V'+(T+ph)+'Z" fill="'+cor+'"/>';
+    if(m.ym===M||m.ym===gvAddMes(M,-1)||m.ym===gvAddMes(M,-12))s+='<text class="gv-dl" x="'+(x0+w/2)+'" y="'+(yy-5)+'" text-anchor="middle">'+gaEsc(met==='gasto'?'R$ '+gvNum(m.v):met==='cpa'?gvNum(m.v,0):gvNum(m.v))+'</text>';
+    s+='<rect x="'+(L+i*bw)+'" y="'+T+'" width="'+bw+'" height="'+ph+'" fill="transparent" data-tip="'+gaEsc('<b>'+gvNomeMes(m.ym,true)+(m.parcial?' (até dia '+m.parcial+')':'')+'</b><br>Gasto: '+gaBRL(m.o.gasto)+'<br>Cliques: '+gvNum(m.o.cliques)+'<br>Conversões: '+gvNum(m.o.conv)+'<br>Custo/conv.: '+(m.o.conv?gaBRL(m.o.gasto/m.o.conv):'—'))+'"/>';});
+  return s+'</svg>';}
+function gvTela(){
+  gvCss();
+  if(!GV.dia){if(!GV.carr&&!GV.erro)setTimeout(gvCarregar,0);
+    if(GV.erro)return '<div class="ga-alert">⚠️ Gráficos indisponíveis: '+gaEsc(GV.erro)+'.</div>';
+    return '<div class="ga-card ga-muted">Carregando o histórico do Google Ads…</div>';}
+  var root=document.getElementById('gaRoot'),W=Math.max(320,Math.min(1060,((root&&root.clientWidth)||700)-60));
+  var max=GV.dia.reduce(function(a,r){return r.data>a?r.data:a;},''),ultMes=max.slice(0,7),M=GV.mes||ultMes;
+  var parcial=M===ultMes&&+max.slice(8)<gvDiasMes(M)?+max.slice(8):0,corte=parcial||gvDiasMes(M);
+  var A=gvAddMes(M,-1),Y=gvAddMes(M,-12);
+  var per=function(ym){var n=Math.min(corte,gvDiasMes(ym));return [ym+'-01',ym+'-'+('0'+n).slice(-2)];};
+  var pa=per(M),pb=per(A),pc=per(Y),a=gvAgg(pa[0],pa[1]),b=gvAgg(pb[0],pb[1]),c=gvAgg(pc[0],pc[1]);
+  var temAno=GV.dia.some(function(r){return r.data.slice(0,7)===Y;});
+  var meses={};GV.dia.forEach(function(r){meses[r.data.slice(0,7)]=1;});var lista=Object.keys(meses).sort();
+  var camps={};GV.dia.forEach(function(r){camps[r.camp]=(camps[r.camp]||0)+r.gasto;});
+  var rotA=gvNomeMes(A),rotY=gvNomeMes(Y),rotM=gvNomeMes(M);
+  var h='<div class="ga-card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline"><h3>📊 Resultado do Google Ads · '+gaEsc(gvNomeMes(M,true))+'</h3><span class="ga-muted">'+(parcial?'dias 1 a '+parcial+' (até ontem), comparado com os mesmos dias':'mês completo')+'</span></div>';
+  h+='<div class="gv-fil" style="margin-top:10px"><select data-gv="mes" aria-label="Mês">'+lista.slice().reverse().map(function(m){return '<option value="'+m+'"'+(m===M?' selected':'')+'>'+gaEsc(gvNomeMes(m,true))+'</option>';}).join('')+'</select>'+
+    '<button type="button" class="gv-chip'+(!GV.camp?' on':'')+'" data-a="gvCamp" data-v="">Toda a conta</button>'+
+    Object.keys(camps).sort(function(x,y){return camps[y]-camps[x];}).map(function(n){return '<button type="button" class="gv-chip'+(GV.camp===n?' on':'')+'" data-a="gvCamp" data-v="'+gaEsc(n)+'">'+gaEsc(n)+'</button>';}).join('')+'</div>';
+  var kpi=function(rot,va,vb,vc,fmt,menor,neutro,obs){return '<div class="gv-kpi"><div class="gv-l">'+rot+'</div><b>'+(va==null?'—':fmt(va))+'</b>'+
+    '<div class="gv-cmp"><span>'+gaEsc(rotA)+': '+(vb==null?'—':gaEsc(fmt(vb)))+'</span>'+gvVar(va,vb,menor,neutro)+'</div>'+
+    '<div class="gv-cmp"><span>'+gaEsc(rotY)+': '+(!temAno||vc==null?'—':gaEsc(fmt(vc)))+'</span>'+(temAno?gvVar(va,vc,menor,neutro):'<span class="gv-v">sem dados</span>')+'</div>'+(obs?'<div class="ga-muted" style="font-size:11px;margin-top:4px">'+obs+'</div>':'')+'</div>';};
+  var pct=function(v){return gvNum(v,1)+'%';},n0=function(v){return gvNum(v);};
+  h+='<div class="ga-muted" style="margin-bottom:6px">Cada cartão compara com o mês anterior e com o mesmo mês do ano passado, nos mesmos dias.</div><div class="gv-kpis">'+
+    kpi('💰 Investimento',a.gasto,b.gasto,c.gasto,gaBRL,false,true)+
+    kpi('💬 Conversões (cliques no WhatsApp)',a.conv,b.conv,c.conv,n0)+
+    kpi('🎯 Custo por conversão',a.cpa,b.cpa,c.cpa,gaBRL,true)+
+    kpi('👆 Cliques no anúncio',a.cliques,b.cliques,c.cliques,n0)+
+    kpi('🔁 Taxa de conversão',a.taxa,b.taxa,c.taxa,pct,false,false,'de cada 100 cliques, quantos chamam no WhatsApp')+
+    kpi('🪙 Custo por clique',a.cpc,b.cpc,c.cpc,gaBRL,true)+'</div></div>';
+  // leitura rápida
+  var ins=[];
+  var sumiu=Object.keys(b.porCamp).filter(function(n){return b.porCamp[n].conv>0&&!(a.porCamp[n]&&a.porCamp[n].gasto>0);});
+  if(!GV.camp&&sumiu.length){var cs=sumiu.reduce(function(t,n){return t+b.porCamp[n].conv;},0);
+    ins.push('⚠️ <b>Comparação com '+gaEsc(rotA)+' não é justa na conta toda:</b> '+gaEsc(sumiu.join(', '))+' gerou '+gvNum(cs)+' conversões lá e não rodou agora. Toque no nome da campanha que ficou ativa para comparar igual com igual.');}
+  if(a.cpa!=null&&b.cpa!=null){var pp=Math.round((a.cpa/b.cpa-1)*100);ins.push((pp<=0?'✅':'🔺')+' Cada conversão está custando <b>'+gaBRL(a.cpa)+'</b>, '+(pp===0?'igual a':(Math.abs(pp)+'% '+(pp<0?'menos':'mais')+' que'))+' em '+gaEsc(rotA)+' ('+gaBRL(b.cpa)+').');}
+  if(parcial&&a.gasto){var proj=a.gasto/parcial*gvDiasMes(M),projC=a.conv/parcial*gvDiasMes(M);ins.push('📅 No ritmo atual, '+gaEsc(GV_MES_L[+M.slice(5)-1])+' fecha com cerca de <b>'+gaBRL(proj)+'</b> investidos e <b>'+gvNum(projC)+' conversões</b>.');}
+  if(parcial&&parcial<5)ins.push('ℹ️ Só '+parcial+' dia'+(parcial>1?'s':'')+' de mês: as porcentagens ainda oscilam muito. Ganham peso a partir da 2ª semana.');
+  if(!temAno)ins.push('ℹ️ Sem dados de '+gaEsc(gvNomeMes(Y,true))+' na planilha (conta sem anúncios naquela época ou histórico ainda não carregado).');
+  if(ins.length)h+='<div class="ga-card gv-ins"><h3>Leitura rápida</h3><ul style="margin:6px 0 0;padding-left:18px">'+ins.map(function(t){return '<li>'+t+'</li>';}).join('')+'</ul></div>';
+  // gráfico de linhas acumulado
+  var mets=['conv','cliques','gasto','cpa'];
+  var chips='<div class="gv-fil">'+mets.map(function(m){return '<button type="button" class="gv-chip'+(GV.met===m?' on':'')+'" data-a="gvMet" data-v="'+m+'">'+GV_MET[m].n+'</button>';}).join('')+'</div>';
+  var nDias=Math.max(gvDiasMes(M),gvDiasMes(A),temAno?gvDiasMes(Y):0);
+  var series=[{curto:rotM,cor:GV_COR.atual,v:gvAcum(M,parcial||0,GV.met),forte:true},{curto:rotA,cor:GV_COR.ant,v:gvAcum(A,0,GV.met)},{curto:rotY,cor:GV_COR.ano,v:temAno?gvAcum(Y,0,GV.met):null,trac:true}];
+  h+='<div class="ga-card"><h3>'+({conv:'Conversões somadas',cliques:'Cliques somados',gasto:'Gasto somado',cpa:'Custo por conversão acumulado'})[GV.met]+' dia a dia</h3><div class="ga-muted">Mostra se o mês está andando à frente ou atrás dos anteriores no mesmo dia.</div>'+chips+
+    '<div class="gv-leg">'+series.map(function(s){return s.v?'<span><i style="background:'+s.cor+(s.trac?';background:repeating-linear-gradient(90deg,'+s.cor+' 0 5px,transparent 5px 8px)':'')+'"></i>'+gaEsc(s.curto)+'</span>':'';}).join('')+'</div>'+
+    gvLinhas(series,nDias,W,GV.met)+'</div>';
+  // barras mês a mês
+  var mm=gvMensal(),ult13=[];for(var i=12;i>=0;i--){var ym=gvAddMes(ultMes,-i),o=mm[ym]||{gasto:0,cliques:0,conv:0,impr:0};
+    var v=GV.met==='cpa'?(o.conv?o.gasto/o.conv:null):o[GV.met];ult13.push({ym:ym,v:v,o:o,parcial:ym===ultMes&&+max.slice(8)<gvDiasMes(ym)?+max.slice(8):0});}
+  h+='<div class="ga-card"><h3>'+gaEsc(GV_MET[GV.met].n)+' mês a mês (13 meses)</h3><div class="ga-muted">Azul = '+gaEsc(rotM)+(ult13[12].parcial?' (listrado = mês em andamento)':'')+' · verde = mês anterior · laranja = mesmo mês do ano anterior.</div>'+
+    gvBarras(ult13,M,GV.met,W)+
+    '<details style="margin-top:8px"><summary class="ga-a" style="cursor:pointer">Ver em tabela</summary><table class="ga-tab"><thead><tr><th>Mês</th><th class="n">Gasto</th><th class="n">Cliques</th><th class="n">Conversões</th><th class="n">Custo/conv.</th></tr></thead><tbody>'+
+    ult13.slice().reverse().map(function(m){return '<tr><td>'+gaEsc(gvNomeMes(m.ym,true))+(m.parcial?' <span class="ga-muted">(até dia '+m.parcial+')</span>':'')+'</td><td class="n">'+gaBRL(m.o.gasto)+'</td><td class="n">'+gvNum(m.o.cliques)+'</td><td class="n">'+gvNum(m.o.conv)+'</td><td class="n">'+(m.o.conv?gaBRL(m.o.gasto/m.o.conv):'—')+'</td></tr>';}).join('')+'</tbody></table></details></div>';
+  // por campanha
+  var nomes=Object.keys(a.porCamp).concat(Object.keys(b.porCamp)).filter(function(n,i,arr){return arr.indexOf(n)===i;});
+  if(!GV.camp&&nomes.length)h+='<div class="ga-card"><h3>Por campanha</h3><table class="ga-tab"><thead><tr><th>Campanha</th><th class="n">Gasto</th><th class="n">Conv.</th><th class="n">Custo/conv.</th><th class="n ga-hide-m">'+gaEsc(rotA)+' custo/conv.</th></tr></thead><tbody>'+
+    nomes.map(function(n){var x=a.porCamp[n]||{gasto:0,conv:0},z=b.porCamp[n]||{gasto:0,conv:0};return '<tr><td>'+gaEsc(n)+'</td><td class="n">'+gaBRL(x.gasto)+'</td><td class="n">'+gvNum(x.conv)+'</td><td class="n">'+(x.conv?gaBRL(x.gasto/x.conv):'—')+'</td><td class="n ga-hide-m">'+(z.conv?gaBRL(z.gasto/z.conv):'—')+'</td></tr>';}).join('')+'</tbody></table></div>';
+  // o que é conversão
+  var ac=(GV.acoes||[]).filter(function(r){return String(r.mes||'').slice(0,7)===M||String(r.mes||'').slice(0,7)===A;});
+  h+='<div class="ga-card"><h3>O que o Google está contando como "conversão"</h3>'+
+    '<div class="ga-alert" style="margin:8px 0">Hoje a conversão é o <b>clique no botão do WhatsApp</b> do site, antes de a pessoa mandar a mensagem. Não é lead confirmado nem venda. Por isso o número certo para julgar o sucesso é o <b>custo por conversão olhando a mesma campanha</b>, e, quando estiver medido, o custo por venda.</div>';
+  if(ac.length){var tab={};ac.forEach(function(r){var k=r.acao,o=tab[k]||(tab[k]={});o[String(r.mes).slice(0,7)]=grNum(r.conv);});
+    h+='<table class="ga-tab"><thead><tr><th>Ação de conversão</th><th class="n">'+gaEsc(rotM)+'</th><th class="n">'+gaEsc(rotA)+'</th></tr></thead><tbody>'+Object.keys(tab).map(function(k){return '<tr><td>'+gaEsc(k)+'</td><td class="n">'+gvNum(tab[k][M]||0)+'</td><td class="n">'+gvNum(tab[k][A]||0)+'</td></tr>';}).join('')+'</tbody></table><div class="ga-muted" style="margin-top:4px">Mês inteiro, toda a conta.</div>';}
+  h+='<div style="margin-top:10px"><b>Para medir sucesso de verdade (próximos passos):</b><ol style="margin:4px 0 0;padding-left:18px"><li><b>Leads reais:</b> contar as mensagens que chegam com "Ref: G-…" no WhatsApp (o código já está no site).</li><li><b>Vendas:</b> anotar o código "Ref" no pedido do Bling quando fechar. Aí esta tela mostra custo por venda e retorno do anúncio.</li></ol></div></div>';
+  return h+'<div id="gvTip"></div>';
+}
+function gvHover(ev){var tip=document.getElementById('gvTip');if(!tip)return;var t=ev.target.closest&&ev.target.closest('[data-tip]');var cr=document.getElementById('gvCross');
+  if(!t){tip.style.display='none';if(cr)cr.style.display='none';return;}
+  tip.innerHTML=t.getAttribute('data-tip');tip.style.display='block';var x=ev.clientX+14,y=ev.clientY+14,w=tip.offsetWidth,hh=tip.offsetHeight;
+  if(x+w>window.innerWidth-8)x=ev.clientX-w-14;if(y+hh>window.innerHeight-8)y=ev.clientY-hh-14;tip.style.left=x+'px';tip.style.top=y+'px';
+  var svg=t.ownerSVGElement,c=svg&&svg.querySelector('#gvCross'),cx=t.getAttribute('data-cx');if(c&&cx){c.setAttribute('x1',cx);c.setAttribute('x2',cx);c.style.display='';}}
 // ---------------- 📱 Hoje: resumo diário do gestor (googleads/diario.json, escrito pela rotina diária) ----------------
 var GH={dados:null,carr:false,erro:'',idx:0,vivo:null};
 function ghCarregar(){
@@ -17147,7 +17307,9 @@ function gaOrganico(){
 function gaClick(ev){
   var b=ev.target.closest('[data-a]');if(!b)return;
   var a=b.getAttribute('data-a'),v=b.getAttribute('data-v');
-  if(a==='sub'){GA.sub=v;if(v==='organico')goCarregar();if(v==='hoje')ghCarregar();gaDraw();window.scrollTo(0,0);}
+  if(a==='sub'){GA.sub=v;if(v==='organico')goCarregar();if(v==='hoje')ghCarregar();if(v==='geral')gvCarregar();gaDraw();window.scrollTo(0,0);}
+  else if(a==='gvCamp'){GV.camp=v||'';gaDraw();}
+  else if(a==='gvMet'){GV.met=v;gaDraw();}
   else if(a==='ghDia'){GH.idx=Math.max(0,+v);gaDraw();window.scrollTo(0,0);}
   else if(a==='grNivel'){GR.nivel=v;gaDraw();}
   else if(a==='grMarcarTodas'){(GR._acoes||[]).forEach(function(x){var id=grPedidoId(x);if(!grStatusPedido(id))GR.marc[id]=1;});gaDraw();}
@@ -17168,6 +17330,7 @@ function gaClick(ev){
 }
 function rvMeGa(){return typeof rvMe==='function'?rvMe():(STATE.usuarioLogado||'');}
 function gaChange(ev){
+  var gvA=ev.target.getAttribute&&ev.target.getAttribute('data-gv');if(gvA==='mes'){GV.mes=ev.target.value;gaDraw();return;}
   var rec=ev.target.getAttribute&&ev.target.getAttribute('data-rec');
   if(rec!=null){var x=(GR._acoes||[])[+rec];if(x){var id=grPedidoId(x);if(ev.target.checked)GR.marc[id]=1;else delete GR.marc[id];}return;}
   var g=ev.target.getAttribute&&ev.target.getAttribute('data-g');

@@ -8,6 +8,8 @@
  * O app (Lead › Google Ads › Regiões) lê essa planilha e filtra pelo período escolhido.
  *   resumo/alertas/termos → números de ontem x média de 7 dias, alertas e termos que gastam sem converter
  *   execucoes → mudanças aplicadas pelo robô
+ *   dia   → dia a dia por campanha (~14 meses): gasto, impressões, cliques, conversões (Visão geral: mês x mês anterior x ano anterior)
+ *   acoes → conversões por mês e por ação de conversão (mostra o que o Google está contando como "conversão")
  * Mudanças: o robô só aplica o que estiver em googleads/aprovadas.json com status "aprovada"
  * (gravado pelo Claude depois que o Raul aprovou na conversa). Cada id é aplicado uma única vez.
  * Pode rodar de hora em hora: a coleta é leve e as aprovações entram em até 1 hora.
@@ -106,6 +108,7 @@ function main() {
   }
   grava(ss, 'geo', geo); grava(ss, 'alvos', alv); grava(ss, 'meta', meta);
   gravaResumo(ss, tz);
+  try { gravaHistorico(ss, tz); } catch (e) { Logger.log('Histórico (dia/acoes) falhou: ' + e); }
   aplicaAprovadas(ss, tz);
   Logger.log('Planilha: ' + ss.getUrl());
   Logger.log('ID para colar no app: ' + ss.getId());
@@ -159,6 +162,26 @@ function gravaResumo(ss, tz) {
   while (tq.hasNext()) { var t = tq.next(), mt = t.metrics || {}; if (Number(mt.conversions || 0) > 0) continue;
     termos.push([t.searchTermView.searchTerm, t.campaign.name, Number(mt.clicks || 0), r2(Number(mt.costMicros || 0) / 1e6), 0]); if (termos.length > 16) break; }
   grava(ss, 'resumo', res); grava(ss, 'alertas', alertas); grava(ss, 'termos', termos);
+}
+
+// ---------------- Histórico para a Visão geral do app ----------------
+var DIAS_HIST = 430; // cobre o mês atual, o anterior e o mesmo mês do ano passado
+function gravaHistorico(ss, tz) {
+  var hoje = new Date(), d = function (n) { return Utilities.formatDate(new Date(hoje.getTime() - n * 864e5), tz, 'yyyy-MM-dd'); };
+  var periodo = "segments.date BETWEEN '" + d(DIAS_HIST) + "' AND '" + d(1) + "'";
+  var dia = [['data', 'campanha', 'canal', 'gasto', 'impr', 'cliques', 'conv']];
+  var it = AdsApp.search('SELECT segments.date, campaign.name, campaign.advertising_channel_type, metrics.cost_micros, metrics.impressions, ' +
+    'metrics.clicks, metrics.conversions FROM campaign WHERE ' + periodo + ' AND metrics.impressions > 0');
+  while (it.hasNext()) { var r = it.next(), m = r.metrics || {};
+    dia.push([r.segments.date, r.campaign.name, r.campaign.advertisingChannelType, r2(Number(m.costMicros || 0) / 1e6), Number(m.impressions || 0), Number(m.clicks || 0), r2(Number(m.conversions || 0))]); }
+  var ac = {}, it2 = AdsApp.search('SELECT segments.month, segments.conversion_action_name, metrics.conversions, metrics.all_conversions FROM campaign WHERE ' +
+    periodo + ' AND metrics.all_conversions > 0');
+  while (it2.hasNext()) { var x = it2.next(), k = x.segments.month + '|' + x.segments.conversionActionName, mm = x.metrics || {};
+    var o = ac[k] || (ac[k] = { mes: x.segments.month, acao: x.segments.conversionActionName, conv: 0, todas: 0 });
+    o.conv += Number(mm.conversions || 0); o.todas += Number(mm.allConversions || 0); }
+  var acoes = [['mes', 'acao', 'conv', 'todas']];
+  Object.keys(ac).sort().forEach(function (k) { var o = ac[k]; acoes.push([o.mes, o.acao, r2(o.conv), r2(o.todas)]); });
+  grava(ss, 'dia', dia); grava(ss, 'acoes', acoes);
 }
 
 // ---------------- Aplicar mudanças aprovadas ----------------
