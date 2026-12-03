@@ -6763,7 +6763,7 @@ function dspHtmlFormCard(f,mob,ext){
    '<div class="fin-sec"><p class="fin-st">Fornecedor '+(f.contato?'<span class="fin-chip ok">No Bling: '+dspEsc(f.contato.nome)+'</span>':'<span class="fin-chip">Se não existir no Bling, é cadastrado ao lançar</span>')+'</p>'+
     (DSP.revisao?'':dspHtmlCandidatos(DSP.sel))+'<div class="fin-g"><div class="fin-f fin-c4"><label for="fNome">Nome / razão social '+tag('fornecedor_nome')+'</label><input class="fin-in'+rd()+'" id="fNome" value="'+dspEsc(f.fornecedor.nome)+'"></div>'+
     '<div class="fin-f fin-c2"><label for="fDoc">CPF/CNPJ '+tag('fornecedor_documento')+(f.fornecedor.doc&&!dspDocValido(f.fornecedor.doc)?' <span class="fin-tag unc" title="Os dígitos verificadores não batem: provável erro de leitura">inválido</span>':'')+'</label><input class="fin-in'+rd()+'" id="fDoc" inputmode="numeric" value="'+dspEsc(dspDoc(f.fornecedor.doc))+'"></div></div>'+
-    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Trocar fornecedor':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':(f.contato?'':'<p class="fin-mu" style="margin:0">O vínculo com o cadastro do Bling é feito no computador.</p>'))+'</div>'+
+    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Trocar fornecedor':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':dspMobFornHtml(f))+'</div>'+
    '<div class="fin-sec"><p class="fin-st">Pagamento</p><div class="fin-g">'+
     '<div class="fin-f fin-c3"><label for="fForma">Forma de pagamento '+(f.incertos&&!f.formaId?'<span class="fin-tag unc">escolher</span>':'')+'</label><select id="fForma">'+dspOpts(finFormasPagar(dspListas(),f.formaId),f.formaId,'Selecione')+'</select></div>'+
     '<div class="fin-f fin-c3"><label for="fConta">Conta financeira</label><select id="fConta">'+dspOpts(dspListas().contas,f.contaId,'Selecione')+'</select></div>'+
@@ -7028,7 +7028,7 @@ function dspDrawMob(){
   if(t==='lanc')dspBindLancBarra(function(){var lm=dspEl('lfMob');if(!lm)return;lm.innerHTML=dspMobLista(dspLancFiltrados().slice(0,DSP.lf.q?150:40),'Nada encontrado','Nenhuma despesa lançada com essa busca.',true);
     lm.querySelectorAll('.dm-card[data-id]').forEach(function(b){b.onclick=function(){dspMobAbrir(b.dataset.id);};});dspBindAnexar();});
   if(t==='item'&&DSP.form){var dd=dspEl('dmDireto');if(dd)dd.onclick=function(){dspMobDireto(dd);};}
-  if(t==='item'&&DSP.form){dspBindConferencia();var sv=dspEl('dmSalvar');if(sv)sv.onclick=async function(){sv.disabled=true;sv.textContent='Salvando…';var ok=await dspSalvarForm(true);
+  if(t==='item'&&DSP.form){dspBindConferencia();var mc=dspEl('fMobChecar');if(mc)mc.onclick=dspMobChecarForn;var _ff=DSP.form;DSP.fornAuto=DSP.fornAuto||{};if(_ff&&!_ff.contato&&!DSP.fornAuto[DSP.sel]&&_ff.fornecedor&&_ff.fornecedor.nome&&_ff.fornecedor.nome!==DSP_SEM_FORN&&!DSP.lendo[DSP.sel]&&!((DSP.desp[DSP.sel]||{}).fornCand||[]).length){DSP.fornAuto[DSP.sel]=1;setTimeout(dspMobChecarForn,50);}var sv=dspEl('dmSalvar');if(sv)sv.onclick=async function(){sv.disabled=true;sv.textContent='Salvando…';var ok=await dspSalvarForm(true);
     if(ok&&DSP.desp[DSP.sel]&&DSP.desp[DSP.sel].status==='lancado'){var pnd=dspPendencias(DSP.form);try{await dspFb('despesas/'+DSP.sel,{method:'PATCH',body:{precisaAtualizar:true,pendencias:pnd.length?pnd:['Atualizar no Bling']}});}catch(e){}DSP.desp[DSP.sel].precisaAtualizar=true;DSP.desp[DSP.sel].pendencias=pnd.length?pnd:['Atualizar no Bling'];}
     if(ok){DSP.msg='Salvo. O lançamento no Bling é feito na Conferência do computador.';DSP.msgTipo='ok';DSP.mtela='pend';DSP.sel=null;DSP.form=null;}dspDraw();window.scrollTo(0,0);};}
 }
@@ -7088,6 +7088,27 @@ function dspMobLista(L,vazioT,vazioD,lanc){
       '<div class="m">'+dspEsc(dspBr(d.status==='lancado'?d.vencimento:d.emissao))+(d.status==='lancado'?' (venc.)':'')+(d.numeroDocumento?' · '+dspEsc(d.numeroDocumento):'')+(d.formaId?' · '+dspEsc(dspFormaNome(d.formaId)):'')+'</div><div class="c">'+dspChips(d)+'</div>'+(abre?'</button>':'</div>')+
       (lanc&&dspEmailPronto()?'<div class="c" style="margin:-6px 4px 0;align-items:center">'+dspEmailChip(d)+'</div>':'');
   }).join('');
+}
+// Celular: confere se o fornecedor está no Bling e deixa cadastrar na hora (pelo servidor do Bling).
+function dspMobFornHtml(f){
+  var st=(DSP.fornSt||{})[DSP.sel]||'',d=DSP.desp[DSP.sel]||{};
+  if(f.contato)return st==='criado'?'<div class="fin-msg ok" style="display:block;margin:0"><b>✓ Cadastrado agora no Bling:</b> '+dspEsc(f.contato.nome)+'</div>':'';
+  if(d.fornCand&&d.fornCand.length)return '';
+  if(!f.fornecedor||!f.fornecedor.nome||f.fornecedor.nome===DSP_SEM_FORN)return '<p class="fin-mu" style="margin:0">Preencha o nome e o CPF/CNPJ para conferir o cadastro no Bling.</p>';
+  if(st==='checando')return '<div class="fin-msg info" style="display:block;margin:0">🔎 Procurando o fornecedor no Bling…</div>';
+  if(st.indexOf('erro:')===0)return '<div class="fin-msg err" style="display:block;margin:0"><b>Não consegui conferir no Bling:</b> '+dspEsc(st.slice(5))+'<div style="margin-top:6px"><button type="button" class="fin-btn sm" id="fMobChecar">Tentar de novo</button></div></div>';
+  if(st==='naoachei')return '<div class="fin-msg warn" style="display:block;margin:0"><b>⚠️ Não está cadastrado no Bling:</b> '+dspEsc(f.fornecedor.nome)+(f.fornecedor.doc?' · '+dspEsc(dspDoc(f.fornecedor.doc)):' (sem CPF/CNPJ)')+
+    '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="fin-btn sm pri" id="fCadAgora">➕ Cadastrar agora no Bling</button><button type="button" class="fin-btn sm" id="fMobChecar">Procurar de novo</button></div></div>';
+  return '<div><button type="button" class="fin-btn sm" id="fMobChecar">🔎 Conferir cadastro no Bling</button></div>';
+}
+async function dspMobChecarForn(){
+  var sel=DSP.sel,f=dspLerCampos();if(!sel||!f||f.contato)return;
+  DSP.fornSt=DSP.fornSt||{};DSP.fornSt[sel]='checando';dspDraw();
+  try{var c=await dspResolverFornecedor(sel,f,false);
+    if(DSP.sel!==sel)return;
+    if(c){if(DSP.form)DSP.form.contato=c;delete DSP.fornSt[sel];}else DSP.fornSt[sel]='naoachei';
+  }catch(e){if(e.ambiguo)delete DSP.fornSt[sel];else DSP.fornSt[sel]='erro:'+e.message;}
+  if(DSP.sel===sel)dspDraw();
 }
 function dspMobItem(){
   var f=DSP.sel&&DSP.desp[DSP.sel]?dspFormAtual():null;
@@ -8276,7 +8297,7 @@ function frtHtmlFormCard(f,mob,ext){
    '<div class="fin-sec"><p class="fin-st">Transportadora '+(f.contato?'<span class="fin-chip ok">No Bling: '+frtEsc(f.contato.nome)+'</span>':'<span class="fin-chip">Se não existir no Bling, é cadastrado ao lançar</span>')+'</p>'+
     (FRT.revisao?'':frtHtmlCandidatos(FRT.sel))+'<div class="fin-g"><div class="fin-f fin-c4"><label for="fNome">Nome / razão social '+tag('fornecedor_nome')+'</label><input class="fin-in'+rd()+'" id="fNome" value="'+frtEsc(f.fornecedor.nome)+'"></div>'+
     '<div class="fin-f fin-c2"><label for="fDoc">CPF/CNPJ '+tag('fornecedor_documento')+(f.fornecedor.doc&&!frtDocValido(f.fornecedor.doc)?' <span class="fin-tag unc" title="Os dígitos verificadores não batem: provável erro de leitura">inválido</span>':'')+'</label><input class="fin-in'+rd()+'" id="fDoc" inputmode="numeric" value="'+frtEsc(frtDoc(f.fornecedor.doc))+'"></div></div>'+
-    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Trocar fornecedor':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':(f.contato?'':'<p class="fin-mu" style="margin:0">O vínculo com o cadastro do Bling é feito no computador.</p>'))+'</div>'+
+    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Trocar fornecedor':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':frtMobFornHtml(f))+'</div>'+
    '<div class="fin-sec"><p class="fin-st">Pagamento</p><div class="fin-g">'+
     '<div class="fin-f fin-c3"><label for="fForma">Forma de pagamento '+(f.incertos&&!f.formaId?'<span class="fin-tag unc">escolher</span>':'')+'</label><select id="fForma">'+frtOpts(finFormasPagar(frtListas(),f.formaId),f.formaId,'Selecione')+'</select></div>'+
     '<div class="fin-f fin-c3"><label for="fConta">Conta financeira</label><select id="fConta">'+frtOpts(frtListas().contas,f.contaId,'Selecione')+'</select></div>'+
@@ -8547,7 +8568,7 @@ function frtDrawMob(){
   }
   FRT.root.querySelectorAll('.dm-card[data-id]').forEach(function(b){b.onclick=function(){frtMobAbrir(b.dataset.id);};});
   if(t==='item'&&FRT.form){var dd=frtEl('dmDireto');if(dd)dd.onclick=function(){frtMobDireto(dd);};}
-  if(t==='item'&&FRT.form){frtBindConferencia();var sv=frtEl('dmSalvar');if(sv)sv.onclick=async function(){sv.disabled=true;sv.textContent='Salvando…';var ok=await frtSalvarForm(true);
+  if(t==='item'&&FRT.form){frtBindConferencia();var mc=frtEl('fMobChecar');if(mc)mc.onclick=frtMobChecarForn;var _ff=FRT.form;FRT.fornAuto=FRT.fornAuto||{};if(_ff&&!_ff.contato&&!FRT.fornAuto[FRT.sel]&&_ff.fornecedor&&_ff.fornecedor.nome&&_ff.fornecedor.nome!==FRT_SEM_FORN&&!FRT.lendo[FRT.sel]&&!((FRT.desp[FRT.sel]||{}).fornCand||[]).length){FRT.fornAuto[FRT.sel]=1;setTimeout(frtMobChecarForn,50);}var sv=frtEl('dmSalvar');if(sv)sv.onclick=async function(){sv.disabled=true;sv.textContent='Salvando…';var ok=await frtSalvarForm(true);
     if(ok&&FRT.desp[FRT.sel]&&FRT.desp[FRT.sel].status==='lancado'){var pnd=frtPendencias(FRT.form);try{await frtFb('fretes/'+FRT.sel,{method:'PATCH',body:{precisaAtualizar:true,pendencias:pnd.length?pnd:['Atualizar no Bling']}});}catch(e){}FRT.desp[FRT.sel].precisaAtualizar=true;FRT.desp[FRT.sel].pendencias=pnd.length?pnd:['Atualizar no Bling'];}
     if(ok){FRT.msg='Salvo. Fica pendente: lance pelo botão 📤 aqui no celular ou na Conferência do computador.';FRT.msgTipo='ok';FRT.mtela='pend';FRT.sel=null;FRT.form=null;}frtDraw();window.scrollTo(0,0);};}
 }
@@ -8583,6 +8604,27 @@ function frtMobLista(L,vazioT,vazioD,lanc){
     return (abre?'<button type="button" data-id="'+d.id+'"':'<div')+' class="dm-card '+cls+'"><div class="l1"><span class="n">'+frtEsc(nome)+'</span><span class="v">'+(d.valor>0?'R$ '+frtMoney(d.valor):'—')+'</span></div>'+
       '<div class="m">'+frtEsc(frtBr(d.status==='lancado'?d.vencimento:d.emissao))+(d.status==='lancado'?' (venc.)':'')+(d.formaId?' · '+frtEsc(frtFormaNome(d.formaId)):'')+'</div><div class="c">'+frtChips(d)+'</div>'+(abre?'</button>':'</div>');
   }).join('');
+}
+// Celular: confere se o fornecedor está no Bling e deixa cadastrar na hora (pelo servidor do Bling).
+function frtMobFornHtml(f){
+  var st=(FRT.fornSt||{})[FRT.sel]||'',d=FRT.desp[FRT.sel]||{};
+  if(f.contato)return st==='criado'?'<div class="fin-msg ok" style="display:block;margin:0"><b>✓ Cadastrado agora no Bling:</b> '+frtEsc(f.contato.nome)+'</div>':'';
+  if(d.fornCand&&d.fornCand.length)return '';
+  if(!f.fornecedor||!f.fornecedor.nome||f.fornecedor.nome===FRT_SEM_FORN)return '<p class="fin-mu" style="margin:0">Preencha o nome e o CPF/CNPJ para conferir o cadastro no Bling.</p>';
+  if(st==='checando')return '<div class="fin-msg info" style="display:block;margin:0">🔎 Procurando o fornecedor no Bling…</div>';
+  if(st.indexOf('erro:')===0)return '<div class="fin-msg err" style="display:block;margin:0"><b>Não consegui conferir no Bling:</b> '+frtEsc(st.slice(5))+'<div style="margin-top:6px"><button type="button" class="fin-btn sm" id="fMobChecar">Tentar de novo</button></div></div>';
+  if(st==='naoachei')return '<div class="fin-msg warn" style="display:block;margin:0"><b>⚠️ Não está cadastrado no Bling:</b> '+frtEsc(f.fornecedor.nome)+(f.fornecedor.doc?' · '+frtEsc(frtDoc(f.fornecedor.doc)):' (sem CPF/CNPJ)')+
+    '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="fin-btn sm pri" id="fCadAgora">➕ Cadastrar agora no Bling</button><button type="button" class="fin-btn sm" id="fMobChecar">Procurar de novo</button></div></div>';
+  return '<div><button type="button" class="fin-btn sm" id="fMobChecar">🔎 Conferir cadastro no Bling</button></div>';
+}
+async function frtMobChecarForn(){
+  var sel=FRT.sel,f=frtLerCampos();if(!sel||!f||f.contato)return;
+  FRT.fornSt=FRT.fornSt||{};FRT.fornSt[sel]='checando';frtDraw();
+  try{var c=await frtResolverFornecedor(sel,f,false);
+    if(FRT.sel!==sel)return;
+    if(c){if(FRT.form)FRT.form.contato=c;delete FRT.fornSt[sel];}else FRT.fornSt[sel]='naoachei';
+  }catch(e){if(e.ambiguo)delete FRT.fornSt[sel];else FRT.fornSt[sel]='erro:'+e.message;}
+  if(FRT.sel===sel)frtDraw();
 }
 function frtMobItem(){
   var f=FRT.sel&&FRT.desp[FRT.sel]?frtFormAtual():null;
