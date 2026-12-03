@@ -1539,13 +1539,38 @@ async function waEnviarMAIN(num, partes, opts) {
     return { ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) };
   }
 }
+// acha a aba do WhatsApp Web que está LOGADA (pode haver mais de uma aberta, ou uma pedindo "Usar aqui")
+function waQuemSou() {
+  try {
+    if (!window.require) return { st: 'carregando' };
+    if (document.body && /usar aqui|use here/i.test(document.body.innerText.slice(0, 600))) return { st: 'outra_janela' };
+    var me = String(window.require('WAWebUserPrefsMeUser').getMaybeMePnUser() || '').split('@')[0];
+    if (!me) return { st: 'nao_logado' };
+    if (!document.querySelector('#pane-side, [aria-label="Lista de conversas"], [aria-label="Chat list"]')) return { st: 'carregando', me: me };
+    return { st: 'ok', me: me };
+  } catch (e) { return { st: 'carregando' }; }
+}
+async function waAbaLogada() {
+  var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+  if (!abas.length) return { erro: 'sem_aba' };
+  var pior = 'nao_logado';
+  for (var i = 0; i < abas.length; i++) {
+    try {
+      var r = await chrome.scripting.executeScript({ target: { tabId: abas[i].id }, world: 'MAIN', func: waQuemSou });
+      var q = r && r[0] && r[0].result;
+      if (q && q.st === 'ok') return { tab: abas[i], me: q.me };
+      if (q && q.st === 'outra_janela') pior = 'outra_janela'; else if (q && q.st === 'carregando' && pior !== 'outra_janela') pior = 'carregando';
+    } catch (e) {}
+  }
+  return { erro: pior };
+}
 chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   if (!msg || msg.action !== 'waEnviar') return;
   (async function() {
     try {
-      var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
-      if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
-      var res = await chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', func: waEnviarMAIN, args: [msg.num, msg.partes || [], msg.opts || {}] });
+      var A = await waAbaLogada();
+      if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
+      var res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waEnviarMAIN, args: [msg.num, msg.partes || [], msg.opts || {}] });
       responder((res && res[0] && res[0].result) || { ok: false, erro: 'falha', msg: 'Sem resposta do WhatsApp Web' });
     } catch (e) { responder({ ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) }); }
   })();
@@ -1579,9 +1604,9 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   if (!msg || msg.action !== 'waRespostas') return;
   (async function() {
     try {
-      var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
-      if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
-      var res = await chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', func: waRespostasMAIN, args: [msg.lista || []] });
+      var A = await waAbaLogada();
+      if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
+      var res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waRespostasMAIN, args: [msg.lista || []] });
       responder((res && res[0] && res[0].result) || { ok: false, msg: 'Sem resposta do WhatsApp Web' });
     } catch (e) { responder({ ok: false, msg: String(e && e.message || e).slice(0, 200) }); }
   })();
