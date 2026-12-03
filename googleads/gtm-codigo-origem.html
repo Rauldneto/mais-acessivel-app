@@ -6,6 +6,7 @@
  *   os demais visitantes recebem S-XXXX (orgânico, direto, redes).
  * - O código fica guardado no navegador por 90 dias (o clique pago mais recente vence).
  * - Todo botão/link de WhatsApp do site passa a levar "Ref: G-XXXX" no fim da mensagem.
+ * - Em página de produto (Produto.aspx), a mensagem também leva o nome e o link do produto.
  * - Links sem texto (wa.me/message/...) viram api.whatsapp.com/send com a mensagem padrão + código.
  * Nada é enviado a servidor nenhum por esta tag.
  */
@@ -27,7 +28,19 @@
   window.dataLayer.push({ event: 'ma_origem', ma_codigo: o.cod, ma_pago: o.cod.charAt(0) === 'G' });
 
   var marca = 'Ref: ' + o.cod;
-  function comCodigo(txt) { txt = txt || MSG_PADRAO; return txt.indexOf('Ref: ') >= 0 ? txt : txt + '\n\n' + marca; }
+  // Em página de produto, a mensagem leva o nome e o link do produto (lidos na hora do clique)
+  function produtoAtual() {
+    if (!/produto\.aspx/i.test(location.pathname)) return '';
+    var h = document.querySelector('h1'), nome = (h && h.textContent || document.title || '').replace(/\s+/g, ' ').trim();
+    return 'Produto: ' + (nome ? nome + '\n' : '') + location.href;
+  }
+  function comCodigo(txt) {
+    txt = txt || MSG_PADRAO;
+    if (txt.indexOf('Ref: ') >= 0) return txt;
+    var prod = produtoAtual();
+    if (prod && txt.indexOf(location.href) < 0) txt += '\n\n' + prod;
+    return txt + '\n\n' + marca;
+  }
   function ajustarUrl(url) {
     try {
       var u = new URL(url, location.href);
@@ -40,7 +53,7 @@
   }
   // botão flutuante do C2TI: usa a variável global zap_mensagem
   function ajustarFlutuante() { if (typeof window.zap_mensagem === 'string') window.zap_mensagem = comCodigo(window.zap_mensagem); }
-  ajustarFlutuante(); document.addEventListener('DOMContentLoaded', ajustarFlutuante);
+  ajustarFlutuante(); document.addEventListener('DOMContentLoaded', ajustarFlutuante); window.addEventListener('load', ajustarFlutuante);
   // links <a> (Compre pelo WhatsApp, ícones): ajusta no clique, antes de abrir
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest && ev.target.closest('a[href]');
