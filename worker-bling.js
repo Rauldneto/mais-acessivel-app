@@ -670,7 +670,7 @@ async function listarAbertos(env) {
     // se o pedido foi editado no Bling (total ou datas mudaram), busca de novo na hora
     const mudou = c && c.d && (Math.abs(Number(c.d.total) - Number(p.total)) >= 0.01 || (p.data && c.d.data !== p.data) || (p.dataPrevista && c.d.dataPrevista !== p.dataPrevista) || (p.dataSaida && c.d.dataSaida !== p.dataSaida));
     if (c && !mudou && Date.now() - c.ts < (Date.now() - c.ts < 20 * 60e3 ? 20 * 60e3 : 45 * 60e3)) d = c.d;
-    else if (novasBuscas < 30) {
+    else if (novasBuscas < 18) {   // no máx. 18 detalhes por montagem (o resto vem nas próximas, a cada ~1 min) — cabe nas 50 chamadas do plano grátis
       novasBuscas++;
       try { d = (await bling(env, '/pedidos/vendas/' + p.id)).data; } catch (e) { d = null; }
       if (d) await env.BLING_KV.put(ck, JSON.stringify({ ts: Date.now(), d }), { expirationTtl: 3 * 3600 });
