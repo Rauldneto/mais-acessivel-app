@@ -327,9 +327,20 @@ body.appendChild(montarBlocoWhatsApp());
 
 var AVISO_SEM_PROPOSTA='<p class="status">Abra uma <b>proposta comercial</b> no Bling para usar Cotação de Frete, Cotação avulsa e Check Proposta.</p>';
 
+// Pedido de venda ou NF aberto no Bling: botão para ir direto ao Pagamentos do app com ele já buscado
+function montarBotaoPagamento(tipo,id){
+  var btn=document.createElement('button');
+  btn.className='btn';btn.id='btnPagamento';
+  btn.style.cssText='background:#34ad61;color:#fff';
+  btn.textContent='💠 Gerar pagamento '+(tipo==='nota'?'desta NF':'deste pedido');
+  btn.onclick=function(){chrome.tabs.create({url:APP+'#pagamentos='+tipo+':'+id});window.close();};
+  return btn;
+}
 chrome.tabs.query({active:true,currentWindow:true},function(tabs){
   var tab=tabs[0];
   var url=(tab&&tab.url)||'';
+  var mDoc=url.indexOf('bling.com.br')>=0&&url.match(/(vendas|notas\.fiscais|nfe)\.php[^#]*#edit\/(\d+)/);
+  if(mDoc){dynamicWrap.innerHTML='';dynamicWrap.appendChild(montarBotaoPagamento(mDoc[1]==='vendas'?'pedido':'nota',mDoc[2]));return;}
   // Só libera os botões na tela de proposta (orcamentos.php#edit/... ou #add)
   if(url.indexOf('bling.com.br')===-1||url.indexOf('orcamentos.php')===-1||!/#(edit|add)/.test(url)){
     dynamicWrap.innerHTML=AVISO_SEM_PROPOSTA;

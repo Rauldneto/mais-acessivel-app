@@ -864,6 +864,13 @@ async function buscarDoc(env, q) {
   const fp = await formas(env), vend = await vendedores(env);
   const itens = [];
   const so = dig(q);
+  const porId = q.match(/^(pedido|nota):(\d+)$/);
+  if (porId) {
+    if (porId[1] === 'pedido') { const it = await itemDoPedido(env, porId[2], fp, vend); if (it) itens.push(it); }
+    else { const nf = ((await bling(env, '/nfe/' + porId[2]).catch(() => null)) || {}).data; if (nf) itens.push(await itemDaNota(env, nf, fp)); }
+    await enriquecerItens(env, itens);
+    return { ok: true, itens, q };
+  }
   if (so && so.length <= 9 && /^[\s#nNfF.º°:-]*\d+\s*$/.test(q.replace(/^(nf|pedido|ped)\s*/i, ''))) {
     const n = Number(so);
     const peds = ((await bling(env, '/pedidos/vendas?numero=' + n).catch(() => null)) || {}).data || [];
