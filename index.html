@@ -8659,7 +8659,7 @@ async function frtMobDireto(b){
 //   produtos/{k}      -> cod, nome, pl (planilha), nf (última compra), hist, ed (edições), aprovado
 //   historico/{k}/{id}-> cada preço aplicado
 // Cálculo: custo total = custo + IPI/ajuste da NF + ST + frete rateado pelo valor da NF.
-//   Preço atualizado = custo total x (1 + %Lucro)  (mesmo método da planilha)
+//   Preço atualizado = custo líquido / (1 - (ICMS + PIS/COFINS + Desp.F+V + %Lucro))  (%Lucro sobre a venda; vazio = lucro alvo)
 //   Margem real = (preço x (1 - ICMS - PIS/COFINS - Desp.F+V) - custo líquido) / preço
 //   Preço sugerido = custo líquido / (1 - (ICMS + PIS/COFINS + Desp.F+V + lucro alvo))  (markup divisor)
 var FP={aba:'tabela',_rend:'',dados:null,carregando:false,erro:'',q:'',filtro:'todos',ord:'cod',lim:150,root:null,salvando:0,toast:''};
@@ -8755,10 +8755,12 @@ function fpCalc(p){
   var credIcms=ufCred!=null?custo*(+ufCred)/100:0;
   var credPC=(comIpi+freteUnit)*P.credPisCofins/100;
   var liq=bruto-credIcms-credPC;
-  var lucro=fpVal(ed.lucro,pl.lucro||0);
-  var precoNovo=bruto*(1+lucro/100);
   var desp=P.icms+P.pisCofins+P.despFV;
   var alvo=fpVal(ed.lucroAlvo,P.lucroAlvo);
+  // Lucro % sobre o PREÇO DE VENDA (vazio = lucro alvo dos Parâmetros). A coluna "lucro" da planilha antiga era markup sobre o custo e não é mais usada.
+  var lucro=fpVal(ed.lucro,alvo);
+  var divNovo=1-(desp+lucro)/100;
+  var precoNovo=divNovo>0?liq/divNovo:0;
   var div=1-(desp+alvo)/100,divMin=1-desp/100;
   var precoSug=div>0?liq/div:0,precoMin=divMin>0?liq/divMin:0;
   var precoAtual=p.aprovado&&p.aprovado.preco?+p.aprovado.preco:(pl.preco||0);
@@ -9013,8 +9015,8 @@ function fpCalcLinha(p){
     L('− Crédito de ICMS'+(c.ufCred!=null?' ('+nf.uf+' '+fpN(c.ufCred,2)+'%)':''),fpR(c.credIcms),c.ufCred!=null?fpN(c.ufCred,2)+'% × custo':'sem crédito (estado não preenchido em Parâmetros ou NF sem ICMS)')+
     L('− Crédito de PIS/COFINS ('+fpN(P.credPisCofins,2)+'%)',fpR(c.credPC),fpN(P.credPisCofins,2)+'% × (custo + IPI + frete)')+
     L('= Custo líquido (custo de verdade)',fpR(c.liq),'','tot')+
-    T('3) Preço pelo seu método (o da planilha)')+
-    L('Preço atualizado = custo total × (1 + '+fpN(c.lucro,1)+'%)',fpR(c.precoNovo),fpR(c.bruto)+' × '+fpN(1+c.lucro/100,3))+
+    T('3) Preço de venda (custo líquido ÷ divisor)')+
+    L('Preço atualizado = custo líquido ÷ (1 − '+fpN(c.desp,2)+'% − '+fpN(c.lucro,1)+'%)',fpR(c.precoNovo),fpR(c.liq)+' ÷ '+fpN(1-(c.desp+c.lucro)/100,4)+' (impostos + despesas + lucro, tudo sobre o preço)')+
     T('4) O que sobra de verdade vendendo por esse preço')+
     L('Preço de venda',fpR(c.precoNovo))+
     L('− Impostos e despesas da venda ('+fpN(c.desp,2)+'%)',fpR(imp),'ICMS '+fpN(P.icms,2)+'% + PIS/COFINS '+fpN(P.pisCofins,2)+'% + despesas '+fpN(P.despFV,2)+'%, sobre o preço')+
