@@ -651,6 +651,12 @@ async function emLotes(lista, fn, n) {
   return out;
 }
 
+// nomes das chaves do KV com um prefixo (1 operação para cada 1000 chaves) — evita ler chave por chave o que nem existe
+async function kvNomes(env, prefixo) {
+  const out = new Set(); let cur;
+  do { const l = await env.BLING_KV.list({ prefix: prefixo, cursor: cur }); l.keys.forEach(k => out.add(k.name)); cur = l.list_complete ? null : l.cursor; } while (cur);
+  return out;
+}
 async function listarAbertos(env) {
   const fp = await formas(env);
   const vend = await vendedores(env);
@@ -723,7 +729,8 @@ async function listarAbertos(env) {
   let acoesLog = null, cur;
   do {
     const l = await env.BLING_KV.list({ prefix: 'pagosdoc:', cursor: cur });
-    const chaves = l.keys.filter(k => { const [, t, i] = k.name.split(':'); return !ja.has(t + ':' + i); });
+    const chaves = l.keys.filter(k => { const [, t, i] = k.name.split(':'); return !ja.has(t + ':' + i); })
+      .sort((a, b) => Number(b.name.split(':')[2]) - Number(a.name.split(':')[2])).slice(0, 40);   // só os 40 mais recentes (limite de operações do plano grátis)
     const lidos = await emLotes(chaves, async k => [k, await env.BLING_KV.get('docmeta:' + k.name.split(':')[1] + ':' + k.name.split(':')[2], 'json'), await env.BLING_KV.get(k.name, 'json')]);
     for (const [k, m0, pg0] of lidos) {
       const [, tipo, id] = k.name.split(':');
@@ -745,13 +752,14 @@ async function listarAbertos(env) {
   } while (cur);
 
   // linhas tiradas da lista à mão (ex.: pedidos de teste)
-  const ocultos = await emLotes(itens, it => env.BLING_KV.get('oculto:' + it.tipo + ':' + it.id));
-  for (let i = itens.length - 1; i >= 0; i--) if (ocultos[i]) itens.splice(i, 1);
+  const temOculto = await kvNomes(env, 'oculto:');
+  for (let i = itens.length - 1; i >= 0; i--) if (temOculto.has('oculto:' + itens[i].tipo + ':' + itens[i].id)) itens.splice(i, 1);
+  const temPixdoc = await kvNomes(env, 'pixdoc:'), temExtras = await kvNomes(env, 'extras:'), temPagos = await kvNomes(env, 'pagosdoc:');
 
   const ctxTef = { alertas: (await env.BLING_KV.get('tef:alertas', 'json')) || [] };
   await emLotes(itens, async it => {
     // PIX gerados pelo app que continuam valendo (não pagos, não cancelados, dentro das 24 h): o app mostra de novo ao reabrir
-    const pd = (await env.BLING_KV.get('pixdoc:' + it.tipo + ':' + it.id, 'json')) || [];
+    const pd = temPixdoc.has('pixdoc:' + it.tipo + ':' + it.id) ? ((await env.BLING_KV.get('pixdoc:' + it.tipo + ':' + it.id, 'json')) || []) : [];
     const vivos = [];
     for (const x of pd) {
       if (x.cancelado || Date.now() > Number(x.expira || (Number(x.criado || 0) + 86400e3))) continue;
@@ -762,9 +770,9 @@ async function listarAbertos(env) {
         parcela: (reg.parcela && reg.parcela.chave) || '', extra: !!reg.extraConta });
     }
     if (vivos.length) it.pixAtivos = vivos.sort((a, b) => b.criado - a.criado);
-    const ex = await env.BLING_KV.get('extras:' + it.tipo + ':' + it.id, 'json');
+    const ex = temExtras.has('extras:' + it.tipo + ':' + it.id) ? await env.BLING_KV.get('extras:' + it.tipo + ':' + it.id, 'json') : null;
     if (ex && ex.length) it.extras = ex;
-    const pg = (await env.BLING_KV.get('pagosdoc:' + it.tipo + ':' + it.id, 'json')) || [];
+    const pg = temPagos.has('pagosdoc:' + it.tipo + ':' + it.id) ? ((await env.BLING_KV.get('pagosdoc:' + it.tipo + ':' + it.id, 'json')) || []) : [];
     if (pg.length) { it.pago = Math.round(pg.reduce((s, x) => s + Number(x.valor || 0), 0) * 100) / 100; it.pagos = pg; }
     // TEF/ECONF (evento 110750): quantos PIX recebidos deste pedido/nota já foram informados à Sefaz
     const pix = pg.filter(x => x.e2e);
