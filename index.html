@@ -20419,9 +20419,40 @@ if((location.hash||'')==='#bling'){STATE.modulo='mod17';}
 if((location.hash||'')==='#pagamentos'){STATE.modulo='mod22';}
 (function(){try{var q=new URLSearchParams(location.search);if(q.get('code')&&(q.get('state')||'').indexOf('wb')===0)STATE.modulo='mod17';}catch(e){}})();
 
+// ---- Pagamentos por busca: a tela abre só com o que o app já sabe (sem chamar o Bling); o Bling é consultado na busca ----
+function blgPagBusca(){return blgPag()&&!BLG.pagTodos;}
+function blgPagRec(){if(!BLG.pagRec){try{BLG.pagRec=JSON.parse(localStorage.getItem('pagRecentes')||'[]');}catch(e){BLG.pagRec=[];}}return BLG.pagRec;}
+function blgPagGuardar(itens){var R=blgPagRec();(itens||[]).forEach(function(x){var k=blgChave(x);for(var i=R.length-1;i>=0;i--)if(blgChave(R[i])===k)R.splice(i,1);x.grupo='buscado';x.buscadoEm=Date.now();R.unshift(x);});
+  BLG.pagRec=R.slice(0,15);try{localStorage.setItem('pagRecentes',JSON.stringify(BLG.pagRec));}catch(e){}}
+function blgPagJuntar(base){var out=[],vis={};blgPagRec().forEach(function(x){var k=blgChave(x);if(!vis[k]){vis[k]=1;out.push(x);}});(base||[]).forEach(function(x){var k=blgChave(x);if(!vis[k]){vis[k]=1;out.push(x);}});return out;}
+function blgPagBuscar(q,selecionar){
+  q=String(q||'').trim();if(q.length<2)return;
+  BLG.pagBuscando=q;BLG.pagMsg='';blgDraw();
+  blgApi('/doc/busca?q='+encodeURIComponent(q)).then(function(r){
+    BLG.pagBuscando='';
+    if(!r||!r.ok){BLG.pagMsg='❌ '+((r&&r.erro)||'Não consegui buscar no Bling.');blgDraw();return;}
+    var L=r.itens||[];
+    if(!L.length){BLG.pagMsg='Nada encontrado para "'+blgEsc(q)+'". Confira o número (pedido de venda ou NF) ou o nome do cliente.';blgDraw();return;}
+    blgPagGuardar(L);BLG.dados=blgPagJuntar(BLG.pagBase||[]);
+    BLG.f.busca='';BLG.f.sit='todos';
+    if(L.length===1||selecionar)BLG.sel=blgChave(L[0]);
+    BLG.pagMsg=L.length>1?L.length+' resultados para "'+blgEsc(q)+'" — no topo da lista.':'';
+    blgDraw();
+  }).catch(function(e){BLG.pagBuscando='';BLG.pagMsg='❌ Sem conexão: '+blgEsc(e&&e.message||e);blgDraw();});
+}
 function blgCarregar(forcar){
   if(BLG.demo){BLG.dados=blgDemo();BLG.ts=Date.now();blgDraw();return;}
   if(!blgUrl())return;
+  if(blgPagBusca()){
+    BLG.dadosModo='busca';BLG.carr=true;BLG.erro=null;if(!BLG.dados)BLG.dados=blgPagJuntar([]);blgDraw();
+    blgApi('/pagamentos/inicio').then(function(r){
+      BLG.carr=false;if(!r||!r.ok){BLG.erro=(r&&r.erro)||'Não consegui ler os pagamentos.';blgDraw();return;}
+      BLG.pagBase=r.itens||[];BLG.dados=blgPagJuntar(BLG.pagBase);BLG.ts=r.ts||Date.now();BLG.atualizando=false;
+      if(BLG.sel&&!BLG.dados.some(function(x){return blgChave(x)===BLG.sel;}))BLG.sel=null;blgDraw();
+    }).catch(function(e){BLG.carr=false;BLG.erro='Sem conexão com o Worker: '+(e&&e.message||e);blgDraw();});
+    return;
+  }
+  BLG.dadosModo='todos';
   if(!BLG.stChecado){BLG.stChecado=true;blgApi('/status').then(function(r){if(r&&r.ok){BLG.pixAtivo=!!r.pixAtivo;if(BLG.sel)blgDraw();}}).catch(function(){});}
   // mostra na hora a última lista deste navegador enquanto busca a nova
   if(!BLG.dados){try{var lc=JSON.parse(localStorage.getItem('blgAbertos')||'null');if(lc&&lc.itens&&Date.now()-lc.ts<3*86400e3){BLG.dados=lc.itens;BLG.ts=lc.ts;BLG.atualizando=true;}}catch(e){}}
@@ -21140,6 +21171,8 @@ var BLG_IC={
 function blgPag(){return BLG.modo==='pag';}
 function renderBling(modo){
   var novo=(modo||'conc');if(BLG.modo!==novo){BLG.sel=null;BLG.view=novo==='conc'?'sit':'';}BLG.modo=novo;
+  var querModo=(novo==='pag'&&!BLG.pagTodos)?'busca':'todos';if(BLG.dadosModo&&BLG.dadosModo!==querModo){BLG.dados=null;BLG.carr=false;}
+  if(novo==='pag'&&!BLG.pagIni){BLG.pagIni=true;BLG.f.sit='todos';}
   if(novo==='conc'&&BLG.view==='sit')setTimeout(sitIniciar,0);
   blgCss();
   var w=document.createElement('div');w.className='blg';w.id='blgRoot';BLG.root=w;
@@ -21179,7 +21212,11 @@ function blgDraw(){
      '</aside>';
   // centro
   h+='<section class="blg-mid">';
-  h+='<div class="blg-bar"><div class="blg-srch"><input id="blgBusca" placeholder="Pesquisar por nome, CPF/CNPJ ou nº do pedido/nota" value="'+blgEsc(BLG.f.busca)+'">'+BLG_IC.busca+'</div>'+
+  if(blgPag())h+='<div class="blg-msg" style="margin:0 0 8px;background:#123524;border-color:#1f6b45;color:#d1fae5">'+(blgPagBusca()?
+      '🔎 <b>Digite o nº do pedido ou da NF</b> (ou nome/CNPJ do cliente) e aperte <b>Enter</b>: o app busca só ele no Bling. Abaixo ficam os que você buscou, as cobranças <b>aguardando pagamento</b> e os <b>pagos</b> recentes. <a style="cursor:pointer;color:#86efac;text-decoration:underline" data-a="pagTodos">Ver todos em aberto</a> (lista completa, mais lenta)':
+      '📋 Mostrando <b>todos em aberto</b> (lista completa do Bling). <a style="cursor:pointer;color:#86efac;text-decoration:underline" data-a="pagBusca">Voltar para a busca</a>')+
+    (BLG.pagBuscando?'<br><span class="blg-spin"></span> Buscando "'+blgEsc(BLG.pagBuscando)+'" no Bling…':'')+(BLG.pagMsg?'<br>'+BLG.pagMsg:'')+'</div>';
+  h+='<div class="blg-bar"><div class="blg-srch"><input id="blgBusca" placeholder="'+(blgPagBusca()?'Nº do pedido ou NF (ou nome/CNPJ do cliente) + Enter':'Pesquisar por nome, CPF/CNPJ ou nº do pedido/nota')+'" value="'+blgEsc(BLG.f.busca)+'">'+BLG_IC.busca+'</div>'+
      blgPeriodoTopo()+
      '<button class="blg-date" data-a="soAbertos" style="cursor:pointer;'+(BLG.f.sit==='aberto'?'background:#34ad61;color:#fff;border-color:#34ad61':'')+'" title="Mostrar só o que ainda não foi pago">'+(BLG.f.sit==='aberto'?'✓ ':'')+'Somente em aberto</button>'+
      '<span style="font-size:11px;color:#969696">'+(BLG.demo?'dados de exemplo':(BLG.ts?'atualizado '+new Date(BLG.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+(BLG.atualizando||BLG.carr?' · atualizando…':''):''))+'</span>'+
@@ -21743,6 +21780,7 @@ function blgQr(el,texto){
 
 function blgLigar(w){
   var b=w.querySelector('#blgBusca');
+  if(b&&blgPagBusca())b.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();blgPagBuscar(b.value);}};
   if(b){b.oninput=function(){BLG.f.busca=b.value;var pos=b.selectionStart;blgDraw();var nb=BLG.root.querySelector('#blgBusca');if(nb){nb.focus();try{nb.setSelectionRange(pos,pos);}catch(e){}}};}
   // filtros da lateral: só valem quando clica em "Filtrar"
   var marcar=function(){var bt=w.querySelector('[data-a="aplicarFiltro"]');if(bt){bt.style.boxShadow='0 0 0 3px #bbf7d0';bt.textContent='🔎 Filtrar (alterações não aplicadas)';}};
@@ -21752,7 +21790,9 @@ function blgLigar(w){
   w.querySelectorAll('input[data-pc]').forEach(function(s){s.onchange=function(){BLG.perD=BLG.perD||Object.assign({},BLG.per);BLG.perD.campo=s.getAttribute('data-pc');};});
   w.querySelectorAll('input[data-fd]').forEach(function(s){s.onchange=function(){BLG.fd=BLG.fd||Object.assign({},BLG.f);BLG.fd[s.getAttribute('data-fd')]=s.value;marcar();};});
   w.querySelectorAll('select[data-sel]').forEach(function(s){s.onchange=function(){var pp=(BLG.pend||[])[s.getAttribute('data-sel')];if(!pp)return;if(s.value)BLG.stage[pp.e2e]=s.value;else delete BLG.stage[pp.e2e];blgDraw();};});
-  w.querySelectorAll('tbody tr[data-k]').forEach(function(tr){tr.onclick=function(){var k=tr.getAttribute('data-k');BLG.sel=BLG.sel===k?null:k;blgDraw();};});
+  w.querySelectorAll('tbody tr[data-k]').forEach(function(tr){tr.onclick=function(){var k=tr.getAttribute('data-k');BLG.sel=BLG.sel===k?null:k;
+    var it=BLG.sel&&(BLG.dados||[]).filter(function(x){return blgChave(x)===k;})[0];if(it&&it.leve&&blgPagBusca()&&!BLG.pagBuscando)blgPagBuscar(String(it.numero),true);
+    blgDraw();};});
   var tmsg=w.querySelector('#blgMsg');if(tmsg)tmsg.oninput=function(){var pp=BLG.pix[BLG.sel];if(pp)pp.msg=tmsg.value;};
   var vi=w.querySelector('#blgValor');if(vi)vi.oninput=function(){BLG.valorEdit[BLG.sel]=vi.value;};
   var qr=w.querySelector('#blgQr');if(qr&&BLG.sel&&BLG.pix[BLG.sel]){blgQr(qr,BLG.pix[BLG.sel].copia);var xs=blgSelecionado();if(xs)blgPreparaImg(xs,BLG.pix[BLG.sel]).catch(function(){});}   // imagem pronta antes do clique (o celular exige)
@@ -21822,6 +21862,8 @@ function blgAcao(a){
     };
     prox(0);return;}
   if(a==='verificarAgora'){BLG.pagCarr=true;blgDraw();blgApi('/pagamentos/verificar',{method:'POST',body:{}}).then(function(r){BLG.pagMsg=r&&r.ok?('Verificado: '+r.novos+' pagamento(s) novo(s) entre '+r.vistos+' PIX recebidos.'):('Erro: '+((r&&r.erro)||'?'));blgCarregarPag();if(r&&r.novos)blgCarregar(true);});return;}
+  if(a==='pagTodos'){BLG.pagTodos=true;BLG.dados=null;BLG.sel=null;BLG.pagMsg='';blgCarregar(false);return;}
+  if(a==='pagBusca'){BLG.pagTodos=false;BLG.dados=null;BLG.sel=null;blgCarregar(false);return;}
   if(a==='recarregar'){
     if(BLG.demo||!BLG.pixAtivo){blgCarregar(true);return;}
     BLG.carr=true;blgDraw();

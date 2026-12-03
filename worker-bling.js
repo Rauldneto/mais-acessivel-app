@@ -175,6 +175,8 @@ export default {
         return resp({ ok: r.ok, status: r.status, corpo: t.slice(0, 200) });
       }
       if (url.pathname === '/receber/pixboleto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(Object.assign({ ok: true }, await pixEmContaBoleto(env, Number(b.contaId), b))); }
+      if (url.pathname === '/doc/busca') return resp(await buscarDoc(env, url.searchParams.get('q')));
+      if (url.pathname === '/pagamentos/inicio') return resp(await pagamentosInicio(env));
       if (url.pathname === '/receber/relatorio-atraso') {
         const dia = soData(url.searchParams.get('dia')) || hojeLocal();
         let r = await env.BLING_KV.get('relatraso:' + dia, 'json');
@@ -756,6 +758,23 @@ async function listarAbertos(env) {
   for (let i = itens.length - 1; i >= 0; i--) if (temOculto.has('oculto:' + itens[i].tipo + ':' + itens[i].id)) itens.splice(i, 1);
   const temPixdoc = await kvNomes(env, 'pixdoc:'), temExtras = await kvNomes(env, 'extras:'), temPagos = await kvNomes(env, 'pagosdoc:');
 
+  await enriquecerItens(env, itens, { temPixdoc, temExtras, temPagos });
+  // baixas automáticas feitas no Bling (para o filtro "Baixa automática" / dia da baixa)
+  const log = (await env.BLING_KV.get('acoes', 'json')) || [];
+  const baixas = {};
+  for (const a of log) {
+    if (a.modo !== 'real' || !['baixa', 'contas_pedido'].includes(a.acao) || !/^ok/.test(String(a.resultado || ''))) continue;
+    (baixas[a.tipo + ':' + a.id] = baixas[a.tipo + ':' + a.id] || []).push({ quando: a.quando, dia: new Date(a.quando - 3 * 3600e3).toISOString().slice(0, 10), valor: Number(a.valorBaixa || a.valor || 0), resultado: a.resultado });
+  }
+  for (const it of itens) if (baixas[it.tipo + ':' + it.id]) it.baixasAuto = baixas[it.tipo + ':' + it.id];
+  itens.sort((a, b) => String(b.data).localeCompare(String(a.data)) || Number(b.numero) - Number(a.numero));
+  return { itens, faltaram };
+}
+
+// PIX ativos, cobranças extras, pagamentos já recebidos e TEF de cada pedido/nota (tudo do KV do app — nenhuma chamada ao Bling)
+async function enriquecerItens(env, itens, tem) {
+  tem = tem || {};
+  const temPixdoc = tem.temPixdoc || await kvNomes(env, 'pixdoc:'), temExtras = tem.temExtras || await kvNomes(env, 'extras:'), temPagos = tem.temPagos || await kvNomes(env, 'pagosdoc:');
   const ctxTef = { alertas: (await env.BLING_KV.get('tef:alertas', 'json')) || [] };
   await emLotes(itens, async it => {
     // PIX gerados pelo app que continuam valendo (não pagos, não cancelados, dentro das 24 h): o app mostra de novo ao reabrir
@@ -789,16 +808,117 @@ async function listarAbertos(env) {
       it.tef = t;
     }
   });
-  // baixas automáticas feitas no Bling (para o filtro "Baixa automática" / dia da baixa)
-  const log = (await env.BLING_KV.get('acoes', 'json')) || [];
-  const baixas = {};
-  for (const a of log) {
-    if (a.modo !== 'real' || !['baixa', 'contas_pedido'].includes(a.acao) || !/^ok/.test(String(a.resultado || ''))) continue;
-    (baixas[a.tipo + ':' + a.id] = baixas[a.tipo + ':' + a.id] || []).push({ quando: a.quando, dia: new Date(a.quando - 3 * 3600e3).toISOString().slice(0, 10), valor: Number(a.valorBaixa || a.valor || 0), resultado: a.resultado });
+  return itens;
+}
+
+// ================= Pagamentos por busca (Raul, 03/12/2026): a tela abre sem chamar o Bling; o Bling só é consultado na busca =================
+function itemDoContas(tipo, id, contas, fp, base) {
+  const it = Object.assign({ tipo, id, numero: '', data: '', prevista: '', cliente: '', doc: '', total: 0, aReceber: 0, formas: [], formaNome: '', vendedor: '', situacao: 'Em aberto', contas: [], link: '', contatoId: 0 }, base || {});
+  let pago = 0;
+  for (const c of contas) {
+    const f = fp[c.formaPagamento && c.formaPagamento.id] || { codigo: Number(c.formaPagamento && c.formaPagamento.codigoFiscal), nome: '' };
+    const t = tipoForma(f);
+    if (Number(c.situacao) === 2) { pago = r2(pago + Number(c.valor || 0)); continue; }
+    if (!t) continue;
+    it.aReceber = r2(it.aReceber + Number(c.valor || 0));
+    if (!it.formas.includes(t)) it.formas.push(t);
+    if (!it.formaNome) it.formaNome = f.nome || '';
+    it.contas.push({ id: c.id, valor: Number(c.valor || 0), venc: c.vencimento, pixBling: c.linkQRCodePix || '', t, forma: f.nome || '', boleto: c.linkBoleto || '' });
   }
-  for (const it of itens) if (baixas[it.tipo + ':' + it.id]) it.baixasAuto = baixas[it.tipo + ':' + it.id];
-  itens.sort((a, b) => String(b.data).localeCompare(String(a.data)) || Number(b.numero) - Number(a.numero));
-  return { itens, faltaram };
+  it.contas.sort((a, b) => String(a.venc).localeCompare(String(b.venc)));
+  it.venc = it.contas.map(c => c.venc).filter(Boolean).sort()[0] || '';
+  if (!it.contas.length && pago > 0) it.situacao = 'Pago';
+  return it;
+}
+// contas a receber de um pedido/nota (procura pelo cliente, a partir da data de emissão)
+async function contasDaOrigem(env, contatoId, origemId, desde) {
+  if (!contatoId) return [];
+  const ini = somaDias(soData(desde) || hojeLocal(), -3), fim = [somaDias(ini, 360), hojeLocal()].sort()[0];
+  const l = await paginas(env, '/contas/receber?situacoes[]=1&situacoes[]=2&situacoes[]=3&tipoFiltroData=E&idContato=' + Number(contatoId) + '&dataInicial=' + ini + '&dataFinal=' + fim, 2);
+  return l.filter(c => c.origem && String(c.origem.id) === String(origemId));
+}
+async function itemDoPedido(env, pedidoId, fp, vend) {
+  const d = ((await bling(env, '/pedidos/vendas/' + pedidoId).catch(() => null)) || {}).data;
+  if (!d) return null;
+  const base = { numero: String(d.numero || ''), data: d.data, prevista: d.dataPrevista || '', cliente: (d.contato && d.contato.nome) || '', doc: (d.contato && d.contato.numeroDocumento) || '',
+    total: Number(d.total || 0), vendedor: vend[d.vendedor && d.vendedor.id] || '', loja: (d.loja && d.loja.id) || 0, nf: !!(d.notaFiscal && d.notaFiscal.id), contatoId: (d.contato && d.contato.id) || 0 };
+  const contas = await contasDaOrigem(env, base.contatoId, d.id, d.data).catch(() => []);
+  if (contas.length) return itemDoContas('pedido', d.id, contas, fp, base);   // pedido já com o "C" (contas lançadas)
+  const parc = (d.parcelas || []).map(x => ({ valor: Number(x.valor || 0), venc: x.dataVencimento, forma: fp[x.formaPagamento && x.formaPagamento.id] }));
+  const pg = parc.filter(x => tipoForma(x.forma));
+  return Object.assign({ tipo: 'pedido', id: d.id, situacao: Number(d.situacao && d.situacao.id) === SIT_PEDIDO_ABERTO ? 'Em aberto' : 'Em aberto',
+    aReceber: r2(pg.reduce((s2, x) => s2 + x.valor, 0)), formas: [...new Set(pg.map(x => tipoForma(x.forma)))], formaNome: pg.map(x => x.forma && x.forma.nome).filter(Boolean)[0] || '',
+    venc: pg.map(x => x.venc).filter(Boolean).sort()[0] || '',
+    parcelas: pg.map(x => ({ valor: r2(x.valor), venc: x.venc || '', t: tipoForma(x.forma), forma: (x.forma && x.forma.nome) || '' })).sort((a, b) => String(a.venc).localeCompare(String(b.venc))) }, base);
+}
+async function itemDaNota(env, nf, fp) {
+  const ct = nf.contato || {};
+  const base = { numero: String(nf.numero || ''), data: soData(nf.dataEmissao), cliente: ct.nome || '', doc: ct.numeroDocumento || '', total: Number(nf.valorNota || nf.valor || 0), contatoId: ct.id || 0 };
+  const contas = await contasDaOrigem(env, ct.id, nf.id, nf.dataEmissao).catch(() => []);
+  return itemDoContas('nota', nf.id, contas, fp, base);
+}
+// GET /doc/busca?q=  — número do pedido/NF, ou nome/CNPJ do cliente
+async function buscarDoc(env, q) {
+  q = String(q || '').trim();
+  if (q.length < 2) return { ok: false, erro: 'Digite o número do pedido/NF ou o nome/CNPJ do cliente.' };
+  const fp = await formas(env), vend = await vendedores(env);
+  const itens = [];
+  const so = dig(q);
+  if (so && so.length <= 9 && /^[\s#nNfF.º°:-]*\d+\s*$/.test(q.replace(/^(nf|pedido|ped)\s*/i, ''))) {
+    const n = Number(so);
+    const peds = ((await bling(env, '/pedidos/vendas?numero=' + n).catch(() => null)) || {}).data || [];
+    for (const p of peds.filter(p => Number(p.numero) === n).slice(0, 2)) { const it = await itemDoPedido(env, p.id, fp, vend); if (it) itens.push(it); }
+    const nfs = ((await bling(env, '/nfe?numero=' + n + '&tipo=1').catch(() => null)) || {}).data || [];
+    for (const nf of nfs.filter(x => Number(x.numero) === n).slice(0, 2)) itens.push(await itemDaNota(env, nf, fp));
+  } else {
+    // cliente: pedidos em aberto + contas a receber em aberto dele (últimos 6 meses)
+    const cts = ((await bling(env, '/contatos?' + (so.length >= 11 ? 'numeroDocumento=' + so : 'pesquisa=' + encodeURIComponent(q)) + '&limite=5').catch(() => null)) || {}).data || [];
+    for (const ct of cts.slice(0, 2)) {
+      const peds = ((await bling(env, '/pedidos/vendas?idContato=' + ct.id + '&idsSituacoes[]=' + SIT_PEDIDO_ABERTO + '&limite=10').catch(() => null)) || {}).data || [];
+      const contas = await paginas(env, '/contas/receber?situacoes[]=1&situacoes[]=3&tipoFiltroData=E&idContato=' + ct.id + '&dataInicial=' + somaDias(hojeLocal(), -180) + '&dataFinal=' + hojeLocal(), 2).catch(() => []);
+      const porOrig = {};
+      for (const c of contas) { const o = c.origem || {}; if (o.tipoOrigem !== 'notafiscal' && o.tipoOrigem !== 'venda') continue; const k = o.tipoOrigem + ':' + o.id; (porOrig[k] = porOrig[k] || { o, l: [] }).l.push(c); }
+      for (const { o, l } of Object.values(porOrig)) itens.push(itemDoContas(o.tipoOrigem === 'venda' ? 'pedido' : 'nota', o.id, l, fp, { numero: String(o.numero || ''), data: o.dataEmissao || '', cliente: ct.nome || '', doc: ct.numeroDocumento || '', total: Number(o.valor || 0), contatoId: ct.id, link: o.url || '' }));
+      for (const p of peds.slice(0, 6)) { if (itens.some(x => x.tipo === 'pedido' && String(x.id) === String(p.id))) continue; const it = await itemDoPedido(env, p.id, fp, vend); if (it) itens.push(it); }
+      if (itens.length >= 12) break;
+    }
+  }
+  const out = itens.filter(Boolean).filter(it => it.aReceber > 0 || it.situacao === 'Pago' || (it.parcelas || []).length);
+  await enriquecerItens(env, out);
+  out.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  return { ok: true, itens: out, q };
+}
+// GET /pagamentos/inicio — cobranças aguardando e pagamentos recebidos pelo app (só KV, nenhuma chamada ao Bling)
+async function pagamentosInicio(env) {
+  const itens = [], vistos = new Set();
+  const temPixdoc = await kvNomes(env, 'pixdoc:'), temPagos = await kvNomes(env, 'pagosdoc:'), temExtras = await kvNomes(env, 'extras:');
+  const recentes = l => [...l].sort((a, b) => Number(b.split(':')[2]) - Number(a.split(':')[2])).slice(0, 60);
+  for (const k of recentes(temPixdoc)) {
+    const [, tipo, id] = k.split(':');
+    const pd = (await env.BLING_KV.get(k, 'json')) || [];
+    const vivo = pd.filter(x => !x.cancelado && Date.now() < Number(x.expira || (Number(x.criado || 0) + 86400e3))).pop();
+    if (!vivo) continue;
+    const reg = await env.BLING_KV.get('pix:' + vivo.txid, 'json');
+    if (!reg || reg.status === 'PAGO' || reg.status === 'CANCELADA') continue;
+    vistos.add(tipo + ':' + id);
+    itens.push({ tipo, id: Number(id), numero: String(reg.numero || id), data: new Date(Number(reg.criado || Date.now()) - 3 * 3600e3).toISOString().slice(0, 10), cliente: reg.cliente || '', doc: reg.doc || '', total: Number(reg.total || reg.valor || 0),
+      aReceber: Number(reg.aReceber || reg.valor || 0), formas: ['pix'], formaNome: 'PIX', situacao: 'Em aberto', contas: reg.contas || [], venc: reg.venc || '', leve: true, grupo: 'aguardando' });
+  }
+  for (const k of recentes(temPagos).slice(0, 40)) {
+    const [, tipo, id] = k.split(':');
+    if (vistos.has(tipo + ':' + id)) continue;
+    const pg = (await env.BLING_KV.get(k, 'json')) || [];
+    const ultimo = pg.map(x => diaLocal(x.horario)).sort().pop() || '';
+    if (!ultimo || ultimo < somaDias(hojeLocal(), -15)) continue;
+    const m = (await env.BLING_KV.get('docmeta:' + tipo + ':' + id, 'json')) || {};
+    const pago = r2(pg.reduce((t, x) => t + Number(x.valor || 0), 0));
+    itens.push({ tipo, id: Number(id), numero: String(m.numero || id), data: ultimo, cliente: m.cliente || (pg[0] && pg[0].pagador) || '', doc: m.doc || '', total: Number(m.total || pago),
+      aReceber: Math.max(Number(m.aReceber || 0), pago), formas: [...new Set(pg.map(x => x.boleto ? 'boleto' : x.cartao ? 'credito' : 'pix'))], formaNome: pg.some(x => x.boleto) ? 'Boleto' : pg.some(x => x.cartao) ? 'Cartão' : 'PIX',
+      situacao: Number(m.aReceber || 0) > pago + 0.009 ? 'Em aberto' : 'Pago', leve: true, grupo: 'pagos' });
+  }
+  await enriquecerItens(env, itens, { temPixdoc, temExtras, temPagos });
+  itens.sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  return { ok: true, itens, ts: Date.now() };
 }
 
 // ---------------- PIX pelo Sicoob (cobrança imediata) ----------------
