@@ -126,6 +126,7 @@ export default {
         if (!st) return resp({ ok: false, erro: 'Autorização expirada ou não iniciada por este app. Comece de novo.' }, 400);
         await env.BLING_KV.delete('state:' + b.state);
         await trocarToken(env, 'grant_type=authorization_code&code=' + encodeURIComponent(b.code));
+        await env.BLING_KV.delete('tokenBloqueio').catch(() => {}); TOKEN_MEM = null;
         await abertosVelho(env);
         const emp = await bling(env, '/empresas/me/dados-basicos');
         return resp({ ok: true, empresa: emp && emp.data && emp.data.nome });
@@ -535,12 +536,29 @@ async function trocarToken(env, corpo) {
   return t;
 }
 
+let TOKEN_MEM = null;
 async function tokenValido(env) {
+  if (TOKEN_MEM && Date.now() < TOKEN_MEM.exp) return TOKEN_MEM.access;
   let t = await env.BLING_KV.get('tokens', 'json');
   if (!t) throw new Error('Bling não conectado. Peça ao administrador para conectar na aba BLING.');
-  if (Date.now() < t.exp) return t.access;
-  t = await trocarToken(env, 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(t.refresh));
-  return t.access;
+  if (Date.now() < t.exp) { TOKEN_MEM = t; return t.access; }
+  // renovar: se o Bling recusou há pouco (429 = muitas tentativas), espera antes de tentar de novo — insistir só prolonga o bloqueio
+  const bq = await env.BLING_KV.get('tokenBloqueio', 'json');
+  if (bq && Date.now() < bq.ate) throw new Error('Bling recusou o acesso: ' + bq.motivo + ' (nova tentativa às ' + new Date(bq.ate - 3 * 3600e3).toISOString().slice(11, 16) + ')');
+  // uma renovação por vez (outra rodada/aba pode estar renovando agora)
+  const trava = await env.BLING_KV.get('tokenRenovando', 'json');
+  if (trava && Date.now() - trava.ts < 20000) { await new Promise(r => setTimeout(r, 2500)); const t2 = await env.BLING_KV.get('tokens', 'json'); if (t2 && Date.now() < t2.exp) { TOKEN_MEM = t2; return t2.access; } }
+  await env.BLING_KV.put('tokenRenovando', JSON.stringify({ ts: Date.now() }), { expirationTtl: 60 }).catch(() => {});
+  try {
+    t = await trocarToken(env, 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(t.refresh));
+    await env.BLING_KV.delete('tokenBloqueio').catch(() => {});
+    TOKEN_MEM = t; return t.access;
+  } catch (e) {
+    const msg = String(e.message || e), n = ((bq && bq.n) || 0) + 1;
+    const min = Math.min(60, 5 * n);   // 5, 10, 15 … até 60 minutos entre tentativas
+    await env.BLING_KV.put('tokenBloqueio', JSON.stringify({ ate: Date.now() + min * 60e3, n, motivo: msg.replace(/^Bling recusou o acesso: /, ''), ts: Date.now() }), { expirationTtl: 2 * 3600 }).catch(() => {});
+    throw e;
+  } finally { await env.BLING_KV.delete('tokenRenovando').catch(() => {}); }
 }
 
 let ultimaChamada = 0;
@@ -554,6 +572,7 @@ async function bling(env, caminho, tentativa) {
   if (r.status === 429 && (tentativa || 0) < 3) { await new Promise(x => setTimeout(x, 1200)); return bling(env, caminho, (tentativa || 0) + 1); }
   if (r.status === 401 && !tentativa) { // token derrubado: força renovar uma vez
     const t = await env.BLING_KV.get('tokens', 'json');
+    TOKEN_MEM = null;
     if (t) { t.exp = 0; await env.BLING_KV.put('tokens', JSON.stringify(t)); }
     return bling(env, caminho, 1);
   }
