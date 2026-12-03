@@ -264,6 +264,9 @@ async function sincronizarWA(manual) {
   var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
   if (!abas.length) return { ok: false, erro: 'WhatsApp Web não está aberto neste computador' };
   if (!cfg.waSync) chrome.storage.local.set({ waSync: true });
+  // v2.8.4: o número usado no Envio em Massa não entra na sincronização (não mistura com as conversas da loja)
+  try { var AL = await waAbaLogada();
+    if (AL.tab) { if ((await waEnvioNums()).indexOf(AL.me) !== -1) return { ok: false, erro: 'Este WhatsApp Web é o número de envio em massa — não sincroniza' }; abas = [AL.tab]; } } catch (e) {}
   var res = await chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', func: coletarWA });
   var r = res && res[0] && res[0].result;
   if (!r || !r.ok) return { ok: false, erro: (r && r.erro) || 'Não consegui ler o WhatsApp Web (ele terminou de carregar?)' };
@@ -1573,9 +1576,13 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
     try {
       var A = await waAbaLogada();
       if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
+      for (var w = 0; w < 120 && waOcupado; w++) await new Promise(function(r) { setTimeout(r, 1000); });
+      waOcupado = true;
       var acordar = waManterAcordado(), res;
       try { res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waEnviarMAIN, args: [msg.num, msg.partes || [], msg.opts || {}] }); }
-      finally { acordar(); }
+      finally { acordar(); waOcupado = false; }
+      var me = res && res[0] && res[0].result && res[0].result.me;
+      if (me && fim8(me) !== fim8('556235173971')) { var c0 = await chrome.storage.local.get('waEnvioNums'); var l0 = c0.waEnvioNums || []; if (l0.indexOf(me) === -1) { l0.push(me); chrome.storage.local.set({ waEnvioNums: l0 }); var pz = {}; pz[me] = true; fbW('reativacao/config/envioNums', 'PATCH', pz); } }
       responder((res && res[0] && res[0].result) || { ok: false, erro: 'falha', msg: 'Sem resposta do WhatsApp Web' });
     } catch (e) { responder({ ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) }); }
   })();
@@ -1619,3 +1626,83 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   })();
   return true;
 });
+
+// ====================== v2.8.4: RESPOSTAS DO ENVIO EM MASSA, AUTOMÁTICO ======================
+// A cada minuto, em QUALQUER computador com o WhatsApp Web aberto:
+//  • se for o número de ENVIO: lê as respostas dos clientes que receberam campanha; "OK" → confirma ao cliente e cria o pedido;
+//    "2" / "parar" → tira da lista e confirma. (grava em reativacao/retornos, respostas e optout)
+//  • se for o WhatsApp da LOJA (62) 3517-3971: chama sozinho cada cliente que pediu atendimento e marca como atendido.
+var WA_LOJA = '556235173971';
+var waOcupado = false; // um envio por vez na mesma aba (campanha do app x respostas automáticas)
+function fim8(t) { return String(t || '').replace(/\D/g, '').slice(-8); }
+function waNorm(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function waClassificar(txt) {
+  var t = waNorm(txt);
+  if (/^ok\b|^okay|^okk+|^quero atendimento|^sim quero|^quero sim/.test(t)) return 'atender';
+  if (/^2$|^2 |^dois$/.test(t)) return 'saiu';
+  if (/\b(sair|pare|parar|nao quero|nao me mande|nao mande|remover|remova|descadastr|bloquear|nao tenho interesse|chega)\b/.test(t)) return 'naoquer';
+  return '';
+}
+async function waRodar(tab, func, args) {
+  var acordar = waManterAcordado(), res;
+  try { res = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: func, args: args }); } finally { acordar(); }
+  return res && res[0] && res[0].result;
+}
+async function waRespostasAuto(tab, me) {
+  var envios = (await fbJ('reativacao/envios')) || {}, ret = (await fbJ('reativacao/retornos')) || {}, res = (await fbJ('reativacao/respostas')) || {};
+  var lim = Date.now() - 30 * 86400000, dono = {};
+  Object.keys(envios).forEach(function(cid) { var E = envios[cid] || {}; Object.keys(E).forEach(function(k) { var e = E[k]; if (!e || e.st !== 'env' || e.ts < lim) return; if (dono[k] && dono[k].ts >= e.ts) return; dono[k] = { ts: e.ts, cid: cid }; }); });
+  var lista = Object.keys(dono).map(function(k) { return { num: k, ts: dono[k].ts }; });
+  if (!lista.length) return;
+  var r = await waRodar(tab, waRespostasMAIN, [lista]);
+  if (!r || !r.ok) return;
+  for (var k in (r.r || {})) {
+    var x = r.r[k], old = ret[k];
+    if (old && old.ts >= x.ts) continue;
+    await fbW('reativacao/retornos/' + k, 'PUT', x);
+    var cl = waClassificar(x.txt), atual = res[k];
+    if (!cl || (atual && atual.ts >= x.ts)) continue;
+    var f = (await fbJ('reativacao/campanhas/' + dono[k].cid + '/fila/' + k)) || {};
+    var num = String(f.p || k).replace(/\D/g, ''); if (num.length <= 11) num = '55' + num;
+    var o = { r: cl, ts: Date.now(), u: 'automático', c: dono[k].cid, n: f.n || '', auto: 1, txt: String(x.txt || '').slice(0, 120), p: num, ct: f.c || '', emp: f.emp || '' };
+    var conf = cl === 'atender' ? 'Perfeito! 👍 Já passei para o nosso time. Em instantes te chamamos pelo WhatsApp da loja (62) 3517-3971.' :
+      cl === 'saiu' ? 'Obrigado pelo aviso! Já atualizamos nosso cadastro e não enviaremos mais mensagens para este número.' :
+      'Tudo certo, não enviaremos mais mensagens. Obrigado!';
+    var e2 = await waRodar(tab, waEnviarMAIN, [num, [{ t: 'txt', v: conf, esp: 3 }], { proibidos: [WA_LOJA] }]);
+    o.conf = e2 && e2.ok ? 1 : 0;
+    await fbW('reativacao/respostas/' + k, 'PUT', o);
+    if (cl !== 'atender') await fbW('reativacao/optout/' + k, 'PUT', { ts: o.ts, u: 'automático', n: o.n, motivo: cl });
+  }
+}
+async function waLojaAtender(tab) {
+  var res = (await fbJ('reativacao/respostas')) || {};
+  var pend = Object.keys(res).filter(function(k) { var r = res[k]; return r && r.r === 'atender' && !r.feito && !(r.lojaTent >= 3) && Date.now() - r.ts < 7 * 86400000; }).slice(0, 3);
+  for (var i = 0; i < pend.length; i++) {
+    var k = pend[i], r = res[k], num = String(r.p || k).replace(/\D/g, ''); if (num.length <= 11) num = '55' + num;
+    var nome = String(r.ct || '').trim();
+    var msg = 'Olá' + (nome ? ', ' + nome : '') + '! Aqui é da Mais Acessível 👋 Você pediu atendimento' + (r.emp ? ' para a ' + r.emp : '') + ' — como posso te ajudar?';
+    var e = await waRodar(tab, waEnviarMAIN, [num, [{ t: 'txt', v: msg, esp: 4 }], {}]);
+    if (e && e.ok) await fbW('reativacao/respostas/' + k, 'PATCH', { feito: Date.now(), uf: 'automático (WhatsApp da loja)', loja: 1 });
+    else await fbW('reativacao/respostas/' + k, 'PATCH', { lojaTent: (r.lojaTent || 0) + 1, lojaErro: String((e && (e.msg || e.erro)) || 'falha').slice(0, 120) });
+  }
+}
+async function waEnvioNums() {
+  var c = await chrome.storage.local.get('waEnvioNums'), l = (c.waEnvioNums || []).slice();
+  var fb = (await fbJ('reativacao/config/envioNums')) || {};
+  Object.keys(fb).forEach(function(n) { if (fb[n] && l.indexOf(n) === -1) l.push(n); });
+  return l;
+}
+async function waMassaCiclo() {
+  if (waOcupado) return;
+  waOcupado = true;
+  try {
+    var A = await waAbaLogada();
+    if (!A.tab) return;
+    if (fim8(A.me) === fim8(WA_LOJA)) await waLojaAtender(A.tab);
+    else {
+      if ((await waEnvioNums()).indexOf(A.me) !== -1) await waRespostasAuto(A.tab, A.me);
+    }
+  } catch (e) {} finally { waOcupado = false; }
+}
+alarme('waMassa', 1);
+chrome.alarms.onAlarm.addListener(function(a) { if (a.name === 'waMassa') waMassaCiclo().catch(function() {}); });
