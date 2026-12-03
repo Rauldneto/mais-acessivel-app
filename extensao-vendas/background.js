@@ -1613,6 +1613,16 @@ function waRespostasMAIN(lista) {
   } catch (e) { return { ok: false, msg: String(e && e.message || e).slice(0, 200) }; }
 }
 chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.action !== 'waSilencioso') return;
+  (async function() {
+    try { var A = await waAbaLogada(); if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
+      for (var w = 0; w < 60 && waOcupado; w++) await new Promise(function(r) { setTimeout(r, 1000); });
+      waOcupado = true; try { responder((await waRodar(A.tab, waSilenciosoMAIN, [msg.num, msg.texto, { digitando: msg.digitando || 0 }])) || { ok: false }); } finally { waOcupado = false; }
+    } catch (e) { responder({ ok: false, msg: String(e && e.message || e) }); }
+  })();
+  return true;
+});
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   if (!msg || msg.action !== 'waRespostas') return;
   (async function() {
     try {
@@ -1643,6 +1653,29 @@ function waClassificar(txt) {
   if (/\b(sair|pare|parar|nao quero|nao me mande|nao mande|remover|remova|descadastr|bloquear|nao tenho interesse|chega)\b/.test(t)) return 'naoquer';
   return '';
 }
+// v2.8.5: envio SILENCIOSO — manda o texto por dentro do WhatsApp Web, sem abrir/trocar a conversa na tela.
+// É o único jeito usado no WhatsApp da LOJA, para não atrapalhar quem está atendendo nele.
+async function waSilenciosoMAIN(num, texto, opts) {
+  opts = opts || {};
+  var sleep = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+  try {
+    var req = window.require;
+    var me = String(req('WAWebUserPrefsMeUser').getMaybeMePnUser() || '').split('@')[0];
+    if (!me) return { ok: false, erro: 'nao_logado' };
+    var QE = req('WAWebQueryExistsJob'), FC = req('WAWebFindChatAction'), ST = req('WAWebSendTextMsgChatAction');
+    var PCA = null; try { PCA = req('WAWebPresenceChatAction'); } catch (e) {}
+    var n = String(num || '').replace(/\D/g, ''); if (n.length <= 11) n = '55' + n;
+    var tent = [n]; if (n.length === 13 && n.charAt(4) === '9') tent.push(n.slice(0, 4) + n.slice(5)); if (n.length === 12) tent.push(n.slice(0, 4) + '9' + n.slice(4));
+    var ex = null; for (var i = 0; i < tent.length && !(ex && ex.wid); i++) { try { ex = await QE.queryPhoneExists(tent[i]); } catch (e) { ex = null; } }
+    if (!ex || !ex.wid) return { ok: false, erro: 'sem_whatsapp', me: me };
+    var r = await FC.findOrCreateLatestChat(ex.wid); var chat = r && r.chat ? r.chat : r;
+    if (!chat) return { ok: false, erro: 'falha', msg: 'conversa não encontrada', me: me };
+    var seg = Math.max(0, +opts.digitando || 0);
+    if (seg && PCA && PCA.markComposing) { try { PCA.markComposing(chat); } catch (e) {} await sleep(seg * 1000); try { PCA.markPaused(chat); } catch (e) {} }
+    await ST.sendTextMsgToChat(chat, String(texto));
+    return { ok: true, me: me };
+  } catch (e) { return { ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) }; }
+}
 async function waRodar(tab, func, args) {
   var acordar = waManterAcordado(), res;
   try { res = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', func: func, args: args }); } finally { acordar(); }
@@ -1668,7 +1701,7 @@ async function waRespostasAuto(tab, me) {
     var conf = cl === 'atender' ? 'Perfeito! 👍 Já passei para o nosso time. Em instantes te chamamos pelo WhatsApp da loja (62) 3517-3971.' :
       cl === 'saiu' ? 'Obrigado pelo aviso! Já atualizamos nosso cadastro e não enviaremos mais mensagens para este número.' :
       'Tudo certo, não enviaremos mais mensagens. Obrigado!';
-    var e2 = await waRodar(tab, waEnviarMAIN, [num, [{ t: 'txt', v: conf, esp: 3 }], { proibidos: [WA_LOJA] }]);
+    var e2 = await waRodar(tab, waSilenciosoMAIN, [num, conf, { digitando: 3 }]);
     o.conf = e2 && e2.ok ? 1 : 0;
     await fbW('reativacao/respostas/' + k, 'PUT', o);
     if (cl !== 'atender') await fbW('reativacao/optout/' + k, 'PUT', { ts: o.ts, u: 'automático', n: o.n, motivo: cl });
@@ -1681,7 +1714,8 @@ async function waLojaAtender(tab) {
     var k = pend[i], r = res[k], num = String(r.p || k).replace(/\D/g, ''); if (num.length <= 11) num = '55' + num;
     var nome = String(r.ct || '').trim();
     var msg = 'Olá' + (nome ? ', ' + nome : '') + '! Aqui é da Mais Acessível 👋 Você pediu atendimento' + (r.emp ? ' para a ' + r.emp : '') + ' — como posso te ajudar?';
-    var e = await waRodar(tab, waEnviarMAIN, [num, [{ t: 'txt', v: msg, esp: 4 }], {}]);
+    if (fim8(num) === fim8(WA_LOJA)) { await fbW('reativacao/respostas/' + k, 'PATCH', { feito: Date.now(), uf: 'ignorado (é o número da loja)' }); continue; }
+    var e = await waRodar(tab, waSilenciosoMAIN, [num, msg, { digitando: 4 }]);
     if (e && e.ok) await fbW('reativacao/respostas/' + k, 'PATCH', { feito: Date.now(), uf: 'automático (WhatsApp da loja)', loja: 1 });
     else await fbW('reativacao/respostas/' + k, 'PATCH', { lojaTent: (r.lojaTent || 0) + 1, lojaErro: String((e && (e.msg || e.erro)) || 'falha').slice(0, 120) });
   }

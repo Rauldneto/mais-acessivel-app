@@ -122,6 +122,12 @@
       }
       return;
     }
+    if (req.type === 'waSilencioso') {
+      try { chrome.runtime.sendMessage({ action: 'waSilencioso', num: req.num, texto: req.texto, digitando: req.digitando || 0 }, function(resp) { var er = chrome.runtime.lastError ? chrome.runtime.lastError.message : null;
+        window.postMessage(Object.assign({ source: 'ma-ext', type: 'waSilenciosoResp', reqId: req.reqId }, resp || { ok: false, msg: er || 'Sem resposta' }), '*'); }); }
+      catch (err) { window.postMessage({ source: 'ma-ext', type: 'waSilenciosoResp', reqId: req.reqId, ok: false, msg: 'recarregue o app' }, '*'); }
+      return;
+    }
     if (req.type === 'waRespostas') {
       try {
         chrome.runtime.sendMessage({ action: 'waRespostas', lista: req.lista || [] }, function(resp) {
