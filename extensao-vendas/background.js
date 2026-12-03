@@ -1446,3 +1446,144 @@ chrome.alarms.onAlarm.addListener(function(a){
   fwBaixarPolitica();
 });
 
+
+// ====================== ENVIO EM MASSA AUTOMÁTICO (v2.8.0) ======================
+// O app (Lead › Envio em Massa WhatsApp) manda um contato por vez: {num, partes:[{t:'txt'|'img'|'arq', v|d, nome, mime, esp}], opts}.
+// Roda no WhatsApp Web DESTE computador: confere o número logado (nunca o da loja), abre a conversa sem recarregar,
+// mostra "digitando…" pelo tempo de cada balão, cola o texto/arquivo e clica em Enviar.
+async function waEnviarMAIN(num, partes, opts) {
+  opts = opts || {};
+  var sleep = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+  async function esperar(fn, ms) { var t0 = Date.now(); while (Date.now() - t0 < ms) { try { var v = fn(); if (v) return v; } catch (e) {} await sleep(250); } return null; }
+  function digitos(t) { return String(t || '').replace(/\D/g, ''); }
+  try {
+    var req = window.require;
+    if (!req) return { ok: false, erro: 'nao_logado' };
+    var me = '';
+    try { me = digitos(String(req('WAWebUserPrefsMeUser').getMaybeMePnUser() || '').split('@')[0]); } catch (e) {}
+    if (!me) return { ok: false, erro: 'nao_logado' };
+    var fim10 = function(t) { return digitos(t).slice(-8); };
+    if ((opts.proibidos || []).some(function(p) { return fim10(p) && fim10(p) === fim10(me); })) return { ok: false, erro: 'numero_proibido', me: me };
+    if (opts.esperado && fim10(opts.esperado) !== fim10(me)) return { ok: false, erro: 'numero_diferente', me: me };
+    var QE = req('WAWebQueryExistsJob'), FC = req('WAWebFindChatAction'), Cmd = req('WAWebCmd').Cmd;
+    var PCA = null; try { PCA = req('WAWebPresenceChatAction'); } catch (e) {}
+    var n = digitos(num); if (n.length <= 11) n = '55' + n;
+    var tent = [n];
+    if (n.length === 13 && n.charAt(4) === '9') tent.push(n.slice(0, 4) + n.slice(5)); // com/sem o 9º dígito
+    if (n.length === 12) tent.push(n.slice(0, 4) + '9' + n.slice(4));
+    var ex = null;
+    for (var i = 0; i < tent.length && !(ex && ex.wid); i++) { try { ex = await QE.queryPhoneExists(tent[i]); } catch (e) { ex = null; } }
+    if (!ex || !ex.wid) return { ok: false, erro: 'sem_whatsapp', me: me };
+    var r = await FC.findOrCreateLatestChat(ex.wid);
+    var chat = r && r.chat ? r.chat : r;
+    if (!chat) return { ok: false, erro: 'falha', msg: 'Não consegui abrir a conversa' };
+    await Cmd.openChatBottom({ chat: chat });
+    var comp = await esperar(function() { return document.querySelector('footer div[contenteditable="true"]'); }, 15000);
+    if (!comp) return { ok: false, erro: 'falha', msg: 'A conversa não abriu (campo de mensagem não apareceu)' };
+    await sleep(600);
+    async function digitando(seg) {
+      var ms = Math.max(0, seg * 1000), t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        try { if (PCA && PCA.markComposing) PCA.markComposing(chat); } catch (e) {}
+        await sleep(Math.min(5000, ms - (Date.now() - t0)));
+      }
+      try { if (PCA && PCA.markPaused) PCA.markPaused(chat); } catch (e) {}
+    }
+    function colar(alvo, dt) { alvo.focus(); alvo.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }
+    function botaoEnviarMidia() {
+      var bs = Array.prototype.slice.call(document.querySelectorAll('[role="button"][aria-label], button[aria-label]'));
+      return bs.filter(function(b) { var a = b.getAttribute('aria-label') || ''; return /^Enviar|^Send/i.test(a) && !b.closest('footer'); })[0] || null;
+    }
+    function dataUrlParaFile(d, nome, mime) {
+      var m = String(d).match(/^data:([^;,]+)?(;base64)?,(.*)$/);
+      if (!m) throw new Error('arquivo inválido');
+      var bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]), u = new Uint8Array(bin.length);
+      for (var k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+      return new File([u], nome || 'arquivo', { type: mime || m[1] || 'application/octet-stream' });
+    }
+    var enviados = 0;
+    for (var j = 0; j < partes.length; j++) {
+      var p = partes[j];
+      var esp = p.esp != null && p.esp !== '' ? Math.max(0, +p.esp || 0) : (j ? 4 : 2);
+      comp = document.querySelector('footer div[contenteditable="true"]') || comp;
+      if (p.t === 'txt') {
+        if (!String(p.v || '').trim()) continue;
+        await digitando(Math.max(1.5, esp));
+        var dt = new DataTransfer(); dt.setData('text/plain', String(p.v));
+        colar(comp, dt);
+        var escrito = await esperar(function() { var c = document.querySelector('footer div[contenteditable="true"]'); return c && c.innerText.trim().length > 0; }, 4000);
+        if (!escrito) return { ok: false, erro: 'falha', msg: 'Não consegui escrever o ' + (j + 1) + 'º balão', enviados: enviados, me: me };
+        await sleep(350);
+        var bt = await esperar(function() { return document.querySelector('footer button[aria-label="Enviar"], footer [role="button"][aria-label="Enviar"], footer button[aria-label="Send"]'); }, 3000);
+        if (bt) bt.click();
+        else { var c2 = document.querySelector('footer div[contenteditable="true"]'); c2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); }
+        var limpo = await esperar(function() { var c = document.querySelector('footer div[contenteditable="true"]'); return c && !c.innerText.trim(); }, 6000);
+        if (!limpo) return { ok: false, erro: 'falha', msg: 'O ' + (j + 1) + 'º balão não saiu (ficou no campo)', enviados: enviados, me: me };
+      } else {
+        await digitando(esp);
+        var file = dataUrlParaFile(p.d, p.nome || (p.t === 'img' ? 'imagem.png' : 'arquivo'), p.mime || '');
+        var dt2 = new DataTransfer(); dt2.items.add(file);
+        colar(comp, dt2);
+        var bm = await esperar(botaoEnviarMidia, 20000);
+        if (!bm) return { ok: false, erro: 'falha', msg: 'A prévia do ' + (p.t === 'img' ? 'foto' : 'arquivo') + ' não abriu', enviados: enviados, me: me };
+        await sleep(700);
+        bm.click();
+        var saiu = await esperar(function() { return !botaoEnviarMidia(); }, 20000);
+        if (!saiu) return { ok: false, erro: 'falha', msg: 'O ' + (p.t === 'img' ? 'foto' : 'arquivo') + ' não foi enviado', enviados: enviados, me: me };
+      }
+      enviados++;
+      await sleep(700 + Math.random() * 900);
+    }
+    return { ok: true, enviados: enviados, me: me };
+  } catch (e) {
+    return { ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) };
+  }
+}
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.action !== 'waEnviar') return;
+  (async function() {
+    try {
+      var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+      if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
+      var res = await chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', func: waEnviarMAIN, args: [msg.num, msg.partes || [], msg.opts || {}] });
+      responder((res && res[0] && res[0].result) || { ok: false, erro: 'falha', msg: 'Sem resposta do WhatsApp Web' });
+    } catch (e) { responder({ ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) }); }
+  })();
+  return true;
+});
+// Respostas no número de envio: para cada {num, ts} devolve a última mensagem RECEBIDA depois de ts (texto) — o app
+// marca sozinho quem respondeu OK (quer atendimento), 2 (saiu da empresa) ou pediu para parar.
+function waRespostasMAIN(lista) {
+  try {
+    var C = window.require('WAWebCollections');
+    function k8(t) { return String(t || '').replace(/\D/g, '').slice(-8); }
+    var mapa = {};
+    (lista || []).forEach(function(x) { var k = k8(x.num); if (k) mapa[k] = x; });
+    var out = {};
+    C.Chat.getModelsArray().forEach(function(c) {
+      if (c.isGroup || !c.id || c.id.server === 'g.us' || c.id.server === 'broadcast' || c.id.server === 'newsletter') return;
+      var ct = c.contact || C.Contact.get(c.id);
+      var pn = ct && ct.phoneNumber;
+      pn = pn ? (pn.user || String(pn._serialized || pn).split('@')[0]) : (c.id.server === 'c.us' ? c.id.user : '');
+      var x = pn && mapa[k8(pn)];
+      if (!x) return;
+      var ms = c.msgs ? c.msgs.getModelsArray() : [];
+      var rec = ms.filter(function(m) { return m.id && !m.id.fromMe && m.t * 1000 > (x.ts || 0) && !m.isNotification && m.type !== 'e2e_notification' && m.type !== 'notification_template'; });
+      if (rec.length) { var u = rec[rec.length - 1]; out[x.num] = { ts: u.t * 1000, txt: String(u.body && u.type === 'chat' ? u.body : (u.caption || '[' + u.type + ']')).slice(0, 300), n: rec.length }; }
+    });
+    var me = ''; try { me = String(window.require('WAWebUserPrefsMeUser').getMaybeMePnUser() || '').split('@')[0]; } catch (e) {}
+    return { ok: true, r: out, me: me };
+  } catch (e) { return { ok: false, msg: String(e && e.message || e).slice(0, 200) }; }
+}
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.action !== 'waRespostas') return;
+  (async function() {
+    try {
+      var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+      if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
+      var res = await chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', func: waRespostasMAIN, args: [msg.lista || []] });
+      responder((res && res[0] && res[0].result) || { ok: false, msg: 'Sem resposta do WhatsApp Web' });
+    } catch (e) { responder({ ok: false, msg: String(e && e.message || e).slice(0, 200) }); }
+  })();
+  return true;
+});

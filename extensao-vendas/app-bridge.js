@@ -111,6 +111,26 @@
       window.postMessage({ source: 'ma-ext', type: 'recarregando', versao: versao }, '*');
       return;
     }
+    if (req.type === 'waEnviar') { // envio em massa automático (v2.8.0)
+      try {
+        chrome.runtime.sendMessage({ action: 'waEnviar', num: req.num, partes: req.partes || [], opts: req.opts || {} }, function(resp) {
+          var erro = chrome.runtime.lastError ? chrome.runtime.lastError.message : null;
+          window.postMessage(Object.assign({ source: 'ma-ext', type: 'waEnviarResp', reqId: req.reqId }, resp || { ok: false, erro: 'falha', msg: erro || 'Sem resposta da extensão' }), '*');
+        });
+      } catch (err) {
+        window.postMessage({ source: 'ma-ext', type: 'waEnviarResp', reqId: req.reqId, ok: false, erro: 'falha', msg: 'Extensão foi atualizada: recarregue o app (🔄 Atualizar).' }, '*');
+      }
+      return;
+    }
+    if (req.type === 'waRespostas') {
+      try {
+        chrome.runtime.sendMessage({ action: 'waRespostas', lista: req.lista || [] }, function(resp) {
+          var erro = chrome.runtime.lastError ? chrome.runtime.lastError.message : null;
+          window.postMessage(Object.assign({ source: 'ma-ext', type: 'waRespostasResp', reqId: req.reqId }, resp || { ok: false, msg: erro || 'Sem resposta da extensão' }), '*');
+        });
+      } catch (err) { window.postMessage({ source: 'ma-ext', type: 'waRespostasResp', reqId: req.reqId, ok: false, msg: 'Extensão foi atualizada: recarregue o app.' }, '*'); }
+      return;
+    }
     if (req.type === 'finBling') {
       try {
         chrome.runtime.sendMessage({ action: 'finBling', op: req.op, dados: req.dados || {} }, function(resp) {
