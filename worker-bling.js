@@ -868,7 +868,9 @@ async function buscarDoc(env, q) {
     const n = Number(so);
     const peds = ((await bling(env, '/pedidos/vendas?numero=' + n).catch(() => null)) || {}).data || [];
     for (const p of peds.filter(p => Number(p.numero) === n).slice(0, 2)) { const it = await itemDoPedido(env, p.id, fp, vend); if (it) itens.push(it); }
-    const nfs = ((await bling(env, '/nfe?numero=' + n + '&tipo=1').catch(() => null)) || {}).data || [];
+    // a NF no Bling tem zeros à esquerda (004159): tenta assim primeiro
+    let nfs = ((await bling(env, '/nfe?numero=' + String(n).padStart(6, '0') + '&tipo=1').catch(() => null)) || {}).data || [];
+    if (!nfs.length) nfs = ((await bling(env, '/nfe?numero=' + n + '&tipo=1').catch(() => null)) || {}).data || [];
     for (const nf of nfs.filter(x => Number(x.numero) === n).slice(0, 2)) itens.push(await itemDaNota(env, nf, fp));
   } else {
     // cliente: pedidos em aberto + contas a receber em aberto dele (últimos 6 meses)
