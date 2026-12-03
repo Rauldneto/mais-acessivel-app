@@ -1550,6 +1550,9 @@ function waQuemSou() {
     return { st: 'ok', me: me };
   } catch (e) { return { st: 'carregando' }; }
 }
+// O Chrome desliga o service worker após ~30 s sem chamar nenhuma API; o envio de vários balões demora mais que isso.
+// Enquanto espera o WhatsApp Web, chama uma API boba a cada 20 s para ele não ser encerrado no meio.
+function waManterAcordado() { var t = setInterval(function() { try { chrome.runtime.getPlatformInfo(function() { void chrome.runtime.lastError; }); } catch (e) {} }, 20000); return function() { clearInterval(t); }; }
 async function waAbaLogada() {
   var abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
   if (!abas.length) return { erro: 'sem_aba' };
@@ -1570,7 +1573,9 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
     try {
       var A = await waAbaLogada();
       if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
-      var res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waEnviarMAIN, args: [msg.num, msg.partes || [], msg.opts || {}] });
+      var acordar = waManterAcordado(), res;
+      try { res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waEnviarMAIN, args: [msg.num, msg.partes || [], msg.opts || {}] }); }
+      finally { acordar(); }
       responder((res && res[0] && res[0].result) || { ok: false, erro: 'falha', msg: 'Sem resposta do WhatsApp Web' });
     } catch (e) { responder({ ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) }); }
   })();
@@ -1606,7 +1611,9 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
     try {
       var A = await waAbaLogada();
       if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
-      var res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waRespostasMAIN, args: [msg.lista || []] });
+      var acordar = waManterAcordado(), res;
+      try { res = await chrome.scripting.executeScript({ target: { tabId: A.tab.id }, world: 'MAIN', func: waRespostasMAIN, args: [msg.lista || []] }); }
+      finally { acordar(); }
       responder((res && res[0] && res[0].result) || { ok: false, msg: 'Sem resposta do WhatsApp Web' });
     } catch (e) { responder({ ok: false, msg: String(e && e.message || e).slice(0, 200) }); }
   })();
