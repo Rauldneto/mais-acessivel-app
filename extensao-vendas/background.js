@@ -1617,7 +1617,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   (async function() {
     try { var A = await waAbaLogada(); if (!A.tab) { responder({ ok: false, erro: A.erro }); return; }
       for (var w = 0; w < 60 && waOcupado; w++) await new Promise(function(r) { setTimeout(r, 1000); });
-      waOcupado = true; try { responder((await waRodar(A.tab, waSilenciosoMAIN, [msg.num, msg.texto, { digitando: msg.digitando || 0 }])) || { ok: false }); } finally { waOcupado = false; }
+      waOcupado = true; try { responder((await waRodar(A.tab, waSilenciosoMAIN, [msg.num, msg.texto, { digitando: msg.digitando || 0, etiqueta: msg.etiqueta || '', naoLida: !!msg.naoLida }])) || { ok: false }); } finally { waOcupado = false; }
     } catch (e) { responder({ ok: false, msg: String(e && e.message || e) }); }
   })();
   return true;
@@ -1673,7 +1673,24 @@ async function waSilenciosoMAIN(num, texto, opts) {
     var seg = Math.max(0, +opts.digitando || 0);
     if (seg && PCA && PCA.markComposing) { try { PCA.markComposing(chat); } catch (e) {} await sleep(seg * 1000); try { PCA.markPaused(chat); } catch (e) {} }
     await ST.sendTextMsgToChat(chat, String(texto));
-    return { ok: true, me: me };
+    var extra = {};
+    // v2.8.7: na loja, a conversa fica com a etiqueta "Novo" e como NÃO LIDA, para o colaborador ver e assumir
+    if (opts.etiqueta) {
+      try {
+        var C = req('WAWebCollections'), re = new RegExp(opts.etiqueta, 'i');
+        var lab = C.Label.getModelsArray().filter(function(l) { return re.test(l.name || ''); })[0];
+        extra.labelFn = typeof C.Label.addOrRemoveLabels;
+        if (!lab) extra.label = 'sem_etiqueta';
+        else if (typeof C.Label.addOrRemoveLabels === 'function') { await C.Label.addOrRemoveLabels([{ id: lab.id, type: 'add' }], [chat]); extra.label = 'ok:' + lab.name; }
+        else extra.label = 'sem_funcao';
+      } catch (e) { extra.label = 'erro: ' + String(e && e.message || e).slice(0, 80); }
+    }
+    if (opts.naoLida) {
+      await sleep(1500);
+      try { var UU = req('WAWebUpdateUnreadChatAction'); await UU.markUnread(chat, true); extra.naoLida = 'ok'; }
+      catch (e) { extra.naoLida = 'erro: ' + String(e && e.message || e).slice(0, 80); }
+    }
+    return Object.assign({ ok: true, me: me }, extra);
   } catch (e) { return { ok: false, erro: 'falha', msg: String(e && e.message || e).slice(0, 200) }; }
 }
 async function waRodar(tab, func, args) {
@@ -1715,8 +1732,8 @@ async function waLojaAtender(tab) {
     var nome = String(r.ct || '').trim();
     var msg = 'Olá' + (nome ? ', ' + nome : '') + '! Aqui é da Mais Acessível 👋 Você pediu atendimento' + (r.emp ? ' para a ' + r.emp : '') + ' — como posso te ajudar?';
     if (fim8(num) === fim8(WA_LOJA)) { await fbW('reativacao/respostas/' + k, 'PATCH', { feito: Date.now(), uf: 'ignorado (é o número da loja)' }); continue; }
-    var e = await waRodar(tab, waSilenciosoMAIN, [num, msg, { digitando: 4 }]);
-    if (e && e.ok) await fbW('reativacao/respostas/' + k, 'PATCH', { feito: Date.now(), uf: 'automático (WhatsApp da loja)', loja: 1 });
+    var e = await waRodar(tab, waSilenciosoMAIN, [num, msg, { digitando: 4, etiqueta: '^novo', naoLida: true }]);
+    if (e && e.ok) await fbW('reativacao/respostas/' + k, 'PATCH', { feito: Date.now(), uf: 'automático (WhatsApp da loja)', loja: 1, lojaEtq: e.label || '', lojaNaoLida: e.naoLida || '' });
     else await fbW('reativacao/respostas/' + k, 'PATCH', { lojaTent: (r.lojaTent || 0) + 1, lojaErro: String((e && (e.msg || e.erro)) || 'falha').slice(0, 120) });
   }
 }
