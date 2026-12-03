@@ -128,6 +128,10 @@
       catch (err) { window.postMessage({ source: 'ma-ext', type: 'waSilenciosoResp', reqId: req.reqId, ok: false, msg: 'recarregue o app' }, '*'); }
       return;
     }
+    if (req.type === 'waDiag') {
+      try { chrome.runtime.sendMessage({ action: 'waDiag', padrao: req.padrao || '' }, function(resp) { void chrome.runtime.lastError; window.postMessage(Object.assign({ source: 'ma-ext', type: 'waDiagResp', reqId: req.reqId }, resp || { ok: false }), '*'); }); } catch (err) {}
+      return;
+    }
     if (req.type === 'waRespostas') {
       try {
         chrome.runtime.sendMessage({ action: 'waRespostas', lista: req.lista || [] }, function(resp) {

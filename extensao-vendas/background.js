@@ -1740,3 +1740,18 @@ async function waMassaCiclo() {
 }
 alarme('waMassa', 1);
 chrome.alarms.onAlarm.addListener(function(a) { if (a.name === 'waMassa') waMassaCiclo().catch(function() {}); });
+// diagnóstico (só leitura): nomes das funções internas do WhatsApp Web ligadas a etiqueta / não lido
+function waDiagMAIN(padrao) {
+  try {
+    var mm = window.require('__debug').modulesMap, re = new RegExp(padrao || 'Label|Unread|MarkChat|ChatSeen', 'i'), out = {};
+    Object.keys(mm).filter(function(k) { return re.test(k); }).slice(0, 80).forEach(function(k) { try { var m = window.require(k); out[k] = m ? Object.keys(m).slice(0, 25).join(',') : ''; } catch (e) { out[k] = 'ERR'; } });
+    var C = window.require('WAWebCollections'), labs = [];
+    try { C.Label.getModelsArray().forEach(function(l) { labs.push(l.id + ':' + l.name); }); } catch (e) {}
+    return { ok: true, mods: out, labels: labs };
+  } catch (e) { return { ok: false, msg: String(e && e.message || e) }; }
+}
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.action !== 'waDiag') return;
+  (async function() { try { var A = await waAbaLogada(); if (!A.tab) { responder({ ok: false, erro: A.erro }); return; } responder((await waRodar(A.tab, waDiagMAIN, [msg.padrao || ''])) || { ok: false }); } catch (e) { responder({ ok: false, msg: String(e) }); } })();
+  return true;
+});
