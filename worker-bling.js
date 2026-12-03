@@ -65,8 +65,8 @@ export default {
       const st = (await env.BLING_KV.get('bolabertos', 'json')) || {};
       if (!(st.dia === hojeLocal() && st.fim)) { ctx.waitUntil(conferirBoletosAbertos(env).catch(e => registrarErro(env, 'Boletos em aberto (09h): ' + String(e.message || e)))); return; }
     }
-    // Contas a Pagar: cruzamento extrato Sicoob × Bling 2x por hora (xx:25 e xx:55), das 7h às 22h — baixa sozinho só a ligação segura
-    if (env.SICOOB_CLIENT_ID_CCO && horaAgora >= 7 && horaAgora <= 22 && ((minAgora >= 25 && minAgora < 30) || minAgora >= 55)) {
+    // Contas a Pagar: cruzamento extrato Sicoob × Bling só às 13h e às 19h (rodadas das :15 às :29) — economiza chamadas ao Bling (Raul, 03/12/2026)
+    if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 15 && minAgora < 30) {
       ctx.waitUntil(pagarAutoCruzar(env).catch(e => registrarErro(env, 'Cruzamento automático (pagar): ' + String(e.message || e)))); return;
     }
     // 08h10: relatório do que venceu no dia útil anterior e não foi pago (aviso para Raul e Renata no app)
@@ -74,7 +74,8 @@ export default {
       const ra = await env.BLING_KV.get('relatraso:' + hojeLocal(), 'json');
       if (!ra) { ctx.waitUntil(relatorioAtraso(env).catch(e => registrarErro(env, 'Relatório de atraso (08h10): ' + String(e.message || e)))); return; }
     }
-    if (env.SICOOB_CLIENT_ID_CCO && ((minAgora >= 10 && minAgora < 15) || (minAgora >= 40 && minAgora < 45))) {
+    // Contas a Receber: cruzamento (PIX na chave, TED, boletos) só às 13h e às 19h (rodadas das :30 às :59). PIX gerado pelo app segue a cada 5 min.
+    if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 30) {
       ctx.waitUntil(receberAuto(env).catch(e => registrarErro(env, 'Cruzamento automático: ' + String(e.message || e)))); return;
     }
     ctx.waitUntil(verificarPagamentos(env).then(() => registrarErro(env, null)).catch(e => registrarErro(env, String(e.message || e)))
@@ -3052,7 +3053,8 @@ async function pagarLancar(env, b) {
 // Decisão do Raul (10/11/2026): não depende de autorização. Nunca lança duas vezes: marca a chave do débito e confere no Bling
 // se já existe conta com o mesmo vencimento e o mesmo valor (lançada à mão).
 const PAG_AUTO_MAX = 6;
-const PAG_AUTO_HORAS = [13, 18];   // horário de Brasília (Raul, 11/11/2026)
+const PAG_AUTO_HORAS = [13, 18];
+const CRUZ_HORAS = [13, 19];   // cruzamentos Sicoob × Bling (receber e pagar): só nessas horas (Raul, 03/12/2026)   // horário de Brasília (Raul, 11/11/2026)
 const PAG_AUTO_DIAS = 35;   // olha o extrato dos últimos 35 dias (pega o que ficou para trás)
 // Regra do Raul (11/11/2026): automático SÓ para tarifa de valor múltiplo de R$ 1,60 (tarifa de boleto) → categoria Tarifa bancária.
 // IOF, juros e taxa de cartão ficam para lançar à mão (em lote).
@@ -4002,7 +4004,7 @@ async function receberAuto(env) {
   const dia = st.ultimo === hoje ? ontem : hoje;
   if (fimDeSemana(dia)) { await env.BLING_KV.put('recauto', JSON.stringify(Object.assign({}, st, { ultimo: dia, ts: Date.now() }))); return { pulou: 'fim de semana' }; }
   const r = await receberDia(env, dia, true);
-  const fortes = (r.sicoob || []).filter(x => !x.par && x.baixar && x.baixar.forte && x.tipo !== 'cartao').slice(0, 3);
+  const fortes = (r.sicoob || []).filter(x => !x.par && x.baixar && x.baixar.forte && x.tipo !== 'cartao').slice(0, 5);
   let feitas = 0;
   if (fortes.length) {
     const res = await receberBaixar(env, { dia, usuario: 'automático', itens: fortes.map(x => ({ contaId: x.baixar.contaId, valor: x.baixar.valor, juros: x.baixar.juros, desconto: x.baixar.desconto || 0, data: x.data,
