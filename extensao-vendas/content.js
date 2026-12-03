@@ -413,7 +413,7 @@ async function checarProposta() {
       ? item('Entrega', 'Endereço de entrega', 'erro', 'Preencha em "Endereço de entrega diferente da cobrança": ' + faltaEnd.join(', '))
       : item('Entrega', 'Endereço de entrega', 'ok', fld('etiqueta_endereco') + ', ' + fld('etiqueta_numero') + ' - ' + fld('etiqueta_municipio') + '/' + fld('etiqueta_uf')));
     // 3) endereço de entrega informado nas Observações (Condições gerais)
-    var ceo = checaEndObs(fld('observacao'), fld('etiqueta_cep'), fld('etiqueta_endereco'));
+    var ceo = checaEndObs(fld('observacao'), fld('etiqueta_cep'), fld('etiqueta_endereco'), fld('observacaoInterna'));
     r.push(item('Entrega', 'Endereço nas Observações', ceo.ok ? 'ok' : 'erro', ceo.msg));
   }
 
@@ -568,7 +568,7 @@ function regrasApi(d) {
     var nomes = { nome: 'nome', cep: 'CEP', endereco: 'endereço', numero: 'número', bairro: 'bairro', municipio: 'município', uf: 'UF' };
     var fe = Object.keys(nomes).filter(function(k) { return vazio(e[k]); }).map(function(k) { return nomes[k]; });
     if (fe.length) erro('Endereço de entrega', 'Falta: ' + fe.join(', '));
-    var ceo = checaEndObs(d.observacoes, e.cep, e.endereco);
+    var ceo = checaEndObs(d.observacoes, e.cep, e.endereco, d.observacaoInterna);
     if (!ceo.ok) erro('Endereço nas Observações', ceo.msg);
   }
   return r;
@@ -779,16 +779,21 @@ chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
 
 }
 
-// Endereço de entrega nas Observações: confere pelo CEP; se as Observações tiverem um CEP diferente do endereço de entrega, avisa os dois
-function checaEndObs(obsRaw, cepEnd, ruaEnd) {
+// Endereço de entrega nas Observações (campo "Observações" das Condições gerais — NÃO "Observações Internas").
+// Confere pelo CEP (aceita 75000-000, 75.000-000, 75.000.000, 75000000) ou pelo nome da rua.
+function cepsDoTexto(s) { return (String(s || '').match(/\b\d{2}\.?\d{3}[-.\s]?\d{3}\b/g) || []).map(function(c) { return c.replace(/\D/g, ''); }).filter(function(c) { return c.length === 8; }); }
+function checaEndObs(obsRaw, cepEnd, ruaEnd, obsInt) {
   var obs = String(obsRaw || ''), cep = String(cepEnd || '').replace(/\D/g, '');
-  var ceps = (obs.match(/\b\d{2}\.?\d{3}-?\d{3}\b/g) || []).map(function(c) { return c.replace(/\D/g, ''); }).filter(function(c) { return c.length === 8; });
+  var ceps = cepsDoTexto(obs);
   var fmt = function(c) { return c.slice(0, 5) + '-' + c.slice(5); };
-  if (cep.length === 8 && ceps.indexOf(cep) !== -1) return { ok: true, msg: 'Informado (CEP ' + fmt(cep) + ')' };
-  if (cep.length === 8 && ceps.length) return { ok: false, msg: 'O CEP escrito nas Observações (' + ceps.map(fmt).join(', ') + ') é diferente do CEP do "Endereço de entrega" (' + fmt(cep) + '). Corrija o que estiver errado.' };
   var rua = norm(ruaEnd);
-  if (rua.length >= 6 && norm(obs).indexOf(rua) !== -1) return { ok: true, msg: 'Informado' };
-  return { ok: false, msg: 'Informe o endereço de entrega (com CEP' + (cep.length === 8 ? ' ' + fmt(cep) : '') + ') nas Observações das Condições gerais' };
+  if (cep.length === 8 && ceps.indexOf(cep) !== -1) return { ok: true, msg: 'Informado em Observações (CEP ' + fmt(cep) + ')' };
+  if (cep.length === 8 && ceps.length) return { ok: false, msg: 'O CEP escrito em Observações (' + ceps.map(fmt).join(', ') + ') é diferente do CEP do "Endereço de entrega" (' + fmt(cep) + '). Corrija o que estiver errado.' };
+  if (rua.length >= 6 && norm(obs).indexOf(rua) !== -1) return { ok: true, msg: 'Informado em Observações' };
+  var noInt = obsInt && ((cep.length === 8 && cepsDoTexto(obsInt).indexOf(cep) !== -1) || (rua.length >= 6 && norm(obsInt).indexOf(rua) !== -1));
+  if (noInt) return { ok: false, msg: 'O endereço de entrega está em "Observações Internas". Ele precisa estar no campo "Observações" (Condições gerais), que é o que vai para o cliente e para a nota.' };
+  if (/mesmo\s+(do|da|de)\s+(cnpj|cadastro|cliente)/i.test(norm(obs))) return { ok: false, msg: 'Em Observações diz que a entrega é no mesmo endereço do cadastro, mas "Endereço de entrega diferente da cobrança" está marcado. Se for o mesmo endereço, desmarque; se for outro, escreva o endereço de entrega em Observações.' };
+  return { ok: false, msg: 'Entrega em endereço diferente: escreva o endereço de entrega (com CEP' + (cep.length === 8 ? ' ' + fmt(cep) : '') + ') no campo "Observações" das Condições gerais — não em "Observações Internas".' };
 }
 
 // Pedidos de venda do período, com a cotação que gerou cada um (idOrigem = id da proposta comercial)
