@@ -8700,7 +8700,7 @@ function fpCss(){
   '.fp-tw{overflow:auto;max-height:calc(100vh - 150px);border:1px solid #e7e5e4;border-radius:12px;background:#fff;scrollbar-width:auto}'+
   '.fp-tw::-webkit-scrollbar{height:12px;width:10px}.fp-tw::-webkit-scrollbar-thumb{background:#d6d3d1;border-radius:6px}.fp-tw::-webkit-scrollbar-track{background:#f5f5f4}'+
   '.fp-nav{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:11px;color:#a8a29e}'+
-  '.fp-t{border-collapse:collapse;width:100%;min-width:1080px;font-size:12px}'+
+  '.fp-t{border-collapse:collapse;width:100%;min-width:2300px;font-size:12px}'+
   '.fp-t th.act,.fp-t td.act{position:sticky;right:0;background:#fff;z-index:1;box-shadow:-6px 0 8px -6px rgba(0,0,0,.18);text-align:center}'+
   '.fp-t th.act{background:#f5f5f4;z-index:2}'+
   '.fp-t tr:hover td.act{background:#fffbf3}'+
@@ -8751,7 +8751,7 @@ function fpCalc(p){
   var freteUnit=freteNF&&prodNF?custo*freteNF/prodNF:0;
   var comIpi=custo*(1+ajuste/100);
   var bruto=comIpi+custo*st/100+freteUnit;
-  var ufCred=src==='nf'&&nf.uf&&nf.icmsAliq>0?P.credUF[nf.uf]:null;
+  var ufCred=(ed.credIcms!=null&&ed.credIcms!=='')?+ed.credIcms:(src==='nf'&&nf.uf&&nf.icmsAliq>0?P.credUF[nf.uf]:null);
   var credIcms=ufCred!=null?custo*(+ufCred)/100:0;
   var credPC=(comIpi+freteUnit)*P.credPisCofins/100;
   var liq=bruto-credIcms-credPC;
@@ -8873,8 +8873,7 @@ function fpDraw(){
       '<div class="fp-bar" id="fpChips"></div>'+
       '<div class="fp-nav"><button type="button" class="fp-btn" id="fpEsq" style="padding:2px 9px" aria-label="Rolar para a esquerda">◀</button><button type="button" class="fp-btn" id="fpDir" style="padding:2px 9px" aria-label="Rolar para a direita">▶</button><span>Role para os lados com ◀ ▶, com Shift + roda do mouse ou pela barra embaixo da tabela</span></div>'+
       '<div class="fp-tw" id="fpTw"><table class="fp-t"><thead><tr>'+
-      '<th>Produto</th><th style="text-align:left">Última compra</th><th>Custo</th><th>IPI · ST (%)</th><th>Frete (rateio)</th>'+
-      '<th>Custo total</th><th>% Lucro</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
+      '<th>Produto</th><th style="text-align:left">Última compra</th><th>Custo R$</th><th>IPI %</th><th>IPI R$</th><th>ST %</th><th>ST R$</th><th>Frete NF R$</th><th>Total prod. NF R$</th><th>Frete %</th><th>Frete R$/un</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
       '</tr></thead><tbody id="fpTb"></tbody></table></div><div id="fpMais" style="margin-top:10px;text-align:center"></div>';
     fpLigaAbas();
     var tw=fpEl('fpTw');fpEl('fpEsq').onclick=function(){tw.scrollBy({left:-400,behavior:'smooth'});};fpEl('fpDir').onclick=function(){tw.scrollBy({left:400,behavior:'smooth'});};
@@ -8951,7 +8950,7 @@ function fpPill(m,alvo){var cl=m<0?'fp-bad':(m<alvo?'fp-warn':'fp-ok');return '<
 function fpDrawTable(){
   var tb=fpEl('fpTb');if(!tb)return;
   var L=fpFiltrados(),vis=L.slice(0,FP.lim);
-  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="12" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
+  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="23" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
   var mais=fpEl('fpMais');
   mais.innerHTML=L.length>FP.lim?'<button type="button" class="fp-btn" id="fpMaisB">Mostrar mais ('+(L.length-FP.lim)+' restantes)</button>':'<span class="fp-mu">'+L.length+' produto(s)</span>';
   var mb=fpEl('fpMaisB');if(mb)mb.onclick=function(){FP.lim+=300;fpDrawTable();};
@@ -8962,7 +8961,7 @@ function fpDrawTable(){
 }
 function fpLinha(p){
   var c=p._c,nf=p.nf,ed=p.ed||{},k=fpEsc(p._k);
-  function inp(campo,val,dec,cls){var v=val==null||!isFinite(val)?'':(+val).toFixed(dec);return '<input type="text" inputmode="decimal" data-k="'+k+'" data-c="'+campo+'" value="'+v+'" class="'+(ed[campo]!=null&&ed[campo]!==''?'ed ':'')+(cls||'')+'" title="'+({ajuste:'IPI / ajuste da NF %',st:'ST %',custo:'Custo unitário',freteNF:'Frete total da NF (R$)',lucro:'% de lucro sobre o preço de venda (vazio = lucro alvo)'}[campo]||campo)+'" aria-label="'+campo+' '+fpEsc(p.cod)+'">';}
+  function inp(campo,val,dec,cls){var v=val==null||!isFinite(val)?'':(+val).toFixed(dec);return '<input type="text" inputmode="decimal" data-k="'+k+'" data-c="'+campo+'" value="'+v+'" class="'+(ed[campo]!=null&&ed[campo]!==''?'ed ':'')+(cls||'')+'" title="'+({ajuste:'IPI / ajuste da NF %',st:'ST %',custo:'Custo unitário',freteNF:'Frete total da NF (R$)',lucro:'% de lucro sobre o preço de venda (vazio = lucro alvo)',credIcms:'Crédito de ICMS % (vazio = pega do estado da NF)',prodNF:'Total dos produtos da NF (R$)'}[campo]||campo)+'" aria-label="'+campo+' '+fpEsc(p.cod)+'">';}
   var compra=nf?
     '<div><b>NF '+fpEsc(nf.nf)+'</b> · '+fpDt(nf.data)+' <span class="fp-tag '+(nf.fob?'fp-warn':'fp-ok')+'">'+(nf.fob?'FOB':'CIF')+'</span></div>'+
     '<div class="fp-mu" style="max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+fpEsc(nf.forn+' — '+nf.desc)+'">'+fpEsc(nf.forn)+' · '+fpN(nf.qtd,0)+' '+fpEsc(nf.un)+'</div>'+
@@ -8984,10 +8983,21 @@ function fpLinha(p){
       '<button type="button" class="fp-btn" style="padding:1px 7px;font-size:11px;margin-top:3px" data-cx="1" data-k="'+k+'">'+(FP.abertos&&FP.abertos[p._k]?'▲ fechar cálculo':'🔍 ver cálculo')+'</button></td>'+
     '<td class="l">'+compra+'</td>'+
     '<td>'+inp('custo',c.custo,2)+varTxt+'<div class="fp-mu" title="Custo da planilha">plan. '+fpR((p.pl||{}).custo)+'</div></td>'+
-    '<td><div class="fp-lb"><span>IPI</span>'+inp('ajuste',c.ajuste,2)+'</div><div class="fp-mu" title="Valor do IPI por unidade">= '+fpR(c.custo*c.ajuste/100)+'/un</div><div class="fp-lb"><span>ST</span>'+inp('st',c.st,2)+'</div><div class="fp-mu" title="Valor da ST por unidade">= '+fpR(c.custo*c.st/100)+'/un</div></td>'+
-    '<td>'+freteCell+'</td>'+
-    '<td><b>'+fpR(c.bruto)+'</b><div class="fp-mu" title="Crédito de ICMS que volta">− ICMS '+fpR(c.credIcms)+'</div><div class="fp-mu" title="Crédito de PIS/COFINS que volta">− PIS/COF '+fpR(c.credPC)+'</div><div class="fp-mu" title="Custo líquido: custo total menos créditos"><b>líq. '+fpR(c.liq)+'</b></div></td>'+
-    '<td>'+inp('lucro',c.lucro,1)+'<div class="fp-mu" title="Lucro em reais por unidade (% sobre o preço)">= '+fpR(c.precoNovo*c.lucro/100)+'/un</div></td>'+
+    '<td>'+inp('ajuste',c.ajuste,2)+'</td>'+
+    '<td>'+fpR(c.custo*c.ajuste/100)+'</td>'+
+    '<td>'+inp('st',c.st,2)+'</td>'+
+    '<td>'+fpR(c.custo*c.st/100)+'</td>'+
+    '<td>'+inp('freteNF',c.freteNF,2,'w'+(c.freteFalta?' falta':''))+(c.freteFalta?'<div class="fp-mu" style="color:#dc2626"><b>FOB: informe</b></div>':'')+'</td>'+
+    '<td>'+inp('prodNF',c.prodNF,2,'w')+'</td>'+
+    '<td>'+(c.freteUnit?fpN(fPct,2)+'%':'—')+'</td>'+
+    '<td>'+(c.freteFalta?'<span style="color:#dc2626">falta</span>':fpR(c.freteUnit))+'</td>'+
+    '<td><b>'+fpR(c.bruto)+'</b></td>'+
+    '<td>'+inp('credIcms',c.ufCred,2)+(nf&&nf.uf?'<div class="fp-mu" title="Estado da NF de compra">NF: '+fpEsc(nf.uf)+'</div>':'<div class="fp-mu" title="Informe a alíquota de ICMS que volta como crédito">informe %</div>')+'</td>'+
+    '<td>'+fpR(c.credIcms)+'</td>'+
+    '<td>'+fpR(c.credPC)+'<div class="fp-mu">'+fpN(fpParams().credPisCofins,2)+'%</div></td>'+
+    '<td><b>'+fpR(c.liq)+'</b></td>'+
+    '<td>'+inp('lucro',c.lucro,1)+'</td>'+
+    '<td>'+fpR(c.precoNovo*c.lucro/100)+'</td>'+
     '<td>'+fpR(c.precoAtual)+apr+'</td>'+
     '<td><b>'+fpR(c.precoNovo)+'</b>'+difTxt+'</td>'+
     '<td>'+fpPill(c.margemNovo,c.alvo)+'<div class="fp-mu" title="Margem do preço da tabela">hoje '+fpP(c.margemAtual)+'</div></td>'+
@@ -9004,7 +9014,7 @@ function fpCalcLinha(p){
   var fPct=c.freteNF&&c.prodNF?c.freteNF/c.prodNF*100:0;
   var ipiV=c.custo*c.ajuste/100,stV=c.custo*c.st/100;
   var imp=c.precoNovo*c.desp/100,sobra=c.precoNovo-imp-c.liq;
-  return '<tr class="fp-cx"><td colspan="12"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
+  return '<tr class="fp-cx"><td colspan="23"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
     T('1) Quanto custa para o produto chegar aqui')+
     L('Custo unitário do produto',fpR(c.custo),'fonte: '+fonte)+
     L('+ IPI / ajuste da nota ('+fpN(c.ajuste,2)+'%)',fpR(ipiV),'IPI, desconto ou ST que vieram no total da NF')+
@@ -9012,7 +9022,7 @@ function fpCalcLinha(p){
     L('+ Frete por unidade',c.freteFalta?'<span style="color:#dc2626">falta</span>':fpR(c.freteUnit),c.freteUnit?'frete '+fpR(c.freteNF)+' ÷ produtos da NF '+fpR(c.prodNF)+' = '+fpN(fPct,2)+'% → '+fpN(fPct,2)+'% × '+fpR(c.custo):(c.freteFalta?'NF FOB: informe o frete e o total dos produtos':'nota sem frete'))+
     L('= Custo total (o que sai do caixa)',fpR(c.bruto),'','tot')+
     T('2) Créditos de imposto que voltam (Lucro Real)')+
-    L('− Crédito de ICMS'+(c.ufCred!=null?' ('+nf.uf+' '+fpN(c.ufCred,2)+'%)':''),fpR(c.credIcms),c.ufCred!=null?fpN(c.ufCred,2)+'% × custo':'sem crédito (estado não preenchido em Parâmetros ou NF sem ICMS)')+
+    L('− Crédito de ICMS'+(c.ufCred!=null?' ('+(nf&&nf.uf&&!(p.ed&&p.ed.credIcms!=null)?nf.uf+' ':'')+fpN(c.ufCred,2)+'%)':''),fpR(c.credIcms),c.ufCred!=null?fpN(c.ufCred,2)+'% × custo':'sem crédito (estado não preenchido em Parâmetros ou NF sem ICMS)')+
     L('− Crédito de PIS/COFINS ('+fpN(P.credPisCofins,2)+'%)',fpR(c.credPC),fpN(P.credPisCofins,2)+'% × (custo + IPI + frete)')+
     L('= Custo líquido (custo de verdade)',fpR(c.liq),'','tot')+
     T('3) Preço de venda (custo líquido ÷ divisor)')+
