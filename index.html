@@ -8768,7 +8768,7 @@ function fpCss(){
   '.fp-t tbody tr.fp-cx:hover td{background:#f8f9fa}'+
   '.fp-cxi{position:sticky;left:0;max-width:1240px;margin:8px 16px 14px;padding:0;font-size:13px;line-height:1.55;color:#202124;background:transparent;border:none}'+
   '.fp-grid3{display:flex;gap:14px;flex-wrap:wrap}.fp-sec{flex:1 1 280px;padding:16px 20px 18px;background:#fff;border:1px solid #c9ced3;border-top:4px solid #1d4ed8;border-radius:16px;text-align:left}.fp-sec:nth-child(2){border-top-color:#7e22ce}.fp-sec:nth-child(3){border-top-color:#0e7490}'+
-  '.fp-sec [style*="text-align:right"]{text-align:left!important}.fp-sec h4{margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e6ea;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#1d4ed8}.fp-sec:nth-child(2) h4{color:#7e22ce}.fp-sec:nth-child(3) h4{color:#0e7490}'+
+  '.fp-sec [style*="text-align:right"]{text-align:left!important}.fp-sug{margin-top:12px;padding:10px 12px;border-radius:12px;background:#fff7e6;border:1px solid #f0c36d;font-size:12.5px;line-height:1.5;text-align:left}.fp-sug.ok{background:#e6f4ea;border-color:#a8d5b5;color:#137333}.fp-sug .t{font-weight:700;color:#b45309;margin-bottom:4px}.fp-sug .pv{margin-top:4px;font-size:14px}.fp-sec h4{margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid #e3e6ea;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#1d4ed8}.fp-sec:nth-child(2) h4{color:#7e22ce}.fp-sec:nth-child(3) h4{color:#0e7490}'+
   '.fp-cxi table{border-collapse:collapse;width:100%}.fp-cxi td{border:none!important;padding:4px 8px!important;background:transparent!important;font-size:13px!important;position:static!important;text-align:left}'+
   '.fp-cxi td.n{text-align:right;font-weight:500;white-space:nowrap}.fp-cxi td.e{color:#5f6368;font-size:12px!important}.fp-cxi tr.tot td{border-top:1px solid #dadce0!important;font-weight:700}'+
   '.fp-toast{position:sticky;bottom:12px;margin-top:10px;background:#202124;color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;display:inline-block}'+
@@ -9028,6 +9028,26 @@ function fpHist3(p){
   else res='<div class="fp-mu">só 1 compra</div>';
   return linhas+res;
 }
+function fpSug3(p){
+  var h=(Array.isArray(p.hist)?p.hist:[]).filter(function(x){return x&&+x.valor>0;}).slice(0,3);
+  if(h.length<2)return null;
+  var media=h.reduce(function(a,x){return a+ +x.valor;},0)/h.length,c=p._c;
+  if(!(media>0)||!(c.custo>0))return null;
+  var dif=(c.custo/media-1)*100;
+  var q=Object.assign({},p,{ed:Object.assign({},p.ed||{},{custo:media})});
+  var cm=fpCalc(q);
+  return {n:h.length,media:media,dif:dif,sig:Math.abs(dif)>=3,preco:cm.precoNovo,precoAtual:c.precoNovo,vsTab:c.precoAtual?(cm.precoNovo/c.precoAtual-1)*100:0};
+}
+function fpSug3Html(p){
+  var g=fpSug3(p);if(!g)return '';
+  var cor=g.dif>0?'#dc2626':'#16a34a',seta=g.dif>0?'▲':'▼';
+  if(!g.sig)return '<div class="fp-sug ok">Custo atual dentro de 3% da média das últimas '+g.n+' compras ('+fpR(g.media)+'). Sem ajuste sugerido.</div>';
+  return '<div class="fp-sug"><div class="t">💡 Sugestão pela média das últimas '+g.n+' compras</div>'+
+    '<div>Média: <b>'+fpR(g.media)+'</b> · custo atual: <b>'+fpR(p._c.custo)+'</b> <b style="color:'+cor+'">'+seta+' '+fpN(Math.abs(g.dif),1)+'%</b></div>'+
+    '<div class="pv">Preço sugerido: <b>'+fpR(g.preco)+'</b></div>'+
+    '<div class="fp-mu">Preço com o custo atual: '+fpR(g.precoAtual)+(p._c.precoAtual?' · tabela hoje: '+fpR(p._c.precoAtual):'')+'</div>'+
+    '<div class="fp-mu">'+(g.dif>0?'O custo subiu acima da média: confira se o aumento vai se manter antes de repassar.':'O custo caiu abaixo da média: confira se a queda vai se manter antes de baixar o preço.')+'</div></div>';
+}
 function fpFreteVar(p){
   var c=p._c,pl=p.pl||{},ev=Array.isArray(p.freteHist)?p.freteHist[0]:null;
   var pctAtual=c.freteNF&&c.prodNF?c.freteNF/c.prodNF*100:0;
@@ -9045,6 +9065,7 @@ function fpFreteVar(p){
 function fpTend(p){
   var h=(Array.isArray(p.hist)?p.hist:[]).filter(function(x){return x&&+x.valor>0;}).slice(0,3),out='';
   if(h.length>=2){var d=(+h[0].valor/+h[h.length-1].valor-1)*100;if(d>0.05)out+=' <b style="color:#dc2626" title="Custo subiu nas últimas compras">▲</b>';else if(d<-0.05)out+=' <b style="color:#16a34a" title="Custo baixou nas últimas compras">▼</b>';}
+  var g3=fpSug3(p);if(g3&&g3.sig)out+=' <b title="Custo fora da média das últimas compras: há preço sugerido">💡</b>';
   var ev=Array.isArray(p.freteHist)?p.freteHist[0]:null;
   if(ev&&Math.abs((+ev.pctPara||0)-(+ev.pctDe||0))>0.005)out+=' <b style="color:'+((+ev.pctPara>+ev.pctDe)?'#dc2626':'#16a34a')+'" title="Frete alterado">🚚</b>';
   return out;
@@ -9103,7 +9124,7 @@ function fpLinha(p){
   '</tr>'+(FP.abertosH&&FP.abertosH[p._k]?
     '<tr class="fp-cx"><td colspan="23"><div class="fp-cxi"><div class="fp-grid3">'+
       '<div class="fp-sec"><h4>Última compra</h4>'+compra+'<div style="margin-top:8px"><span class="fp-mu">Custo usado</span> <b>'+fpR(c.custo)+'</b>'+varTxt+'<div class="fp-mu">Planilha: '+fpR((p.pl||{}).custo)+'</div></div></div>'+
-      '<div class="fp-sec"><h4>Últimas 3 compras</h4>'+fpHist3(p)+'</div>'+
+      '<div class="fp-sec"><h4>Últimas 3 compras</h4>'+fpHist3(p)+fpSug3Html(p)+'</div>'+
       '<div class="fp-sec"><h4>Variação do frete</h4>'+fpFreteVar(p)+'</div>'+
     '</div></div></td></tr>':'')+(FP.abertos&&FP.abertos[p._k]?fpCalcLinha(p):'');
 }
