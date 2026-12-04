@@ -5919,10 +5919,14 @@ function dspCarregar(silencioso){
     var _mud=!!(_ant&&DSP.desp[_sel]&&JSON.stringify([DSP.desp[_sel].atualizadoEm||0,DSP.desp[_sel].status,DSP.desp[_sel].nFotos||0])!==_ant);
     if(_mud&&silencioso){if(!DSP.form||!DSP.form._editado){DSP.form=null;DSP.revisao=null;}else{DSP.msg='Esta despesa foi alterada em outro aparelho. Salve ou recarregue a página para ver a versão nova.';DSP.msgTipo='warn';}}DSP.cfg=r[1]?Object.assign({},DSP_CFG_PADRAO,r[1]):null;
     if(DSP.cfg&&!DSP.cfg.contaPorForma)DSP.cfg.contaPorForma={};
-    DSP.listas=dspListasOk(r[2]);DSP.carregado=true;
+    DSP.listas=dspListasOk(r[2]);DSP.carregado=true;DSP.falhasFb=0;if(DSP.msgFb){DSP.msgFb=false;DSP.msg='';silencioso=false;}
     if(!silencioso||(!dspEditando()&&(!DSP.sel||_mud)))dspDraw();else dspDrawLista();
     if(silencioso&&DSP_CONF.feita&&!DSP_CONF.rodando&&STATE.modulo==='mod14')dspConferirTudo(true); // chegou despesa nova (ex.: do celular): confere só ela
-  }).catch(function(e){DSP.carregado=true;DSP.msg='Não consegui ler o Firebase: '+e.message;DSP.msgTipo='err';dspDraw();});
+  }).catch(function(e){ // rede do celular oscila (troca de 4G/Wi-Fi, app voltando do fundo): tenta de novo antes de avisar
+    DSP.falhasFb=(DSP.falhasFb||0)+1;
+    if(DSP.falhasFb<4){setTimeout(function(){dspCarregar(silencioso);},DSP.falhasFb*3000);if(DSP.carregado)return;}
+    DSP.carregado=true;DSP.msg='Sem conexão com o banco de dados agora ('+e.message+'). Vou tentando de novo sozinho; confira o sinal do celular.';DSP.msgTipo='err';DSP.msgFb=true;dspDraw();
+    if(DSP.falhasFb>=4)setTimeout(function(){dspCarregar(true);},15000);});
 }
 function dspEditando(){var a=document.activeElement;return !!(a&&DSP.root&&DSP.root.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
 function dspSalvarCfg(){return dspFb('config',{method:'PUT',body:dspCfg()});}
@@ -6630,7 +6634,7 @@ function renderFinanceiro(){
   window.postMessage({source:'ma-app',type:'ping'},'*');
   if(!DSP.carregado)dspCarregar().then(function(){if(!DSP_CONF.feita)setTimeout(dspConferirTudo,600);});else{setTimeout(dspDraw,0);if(!DSP_CONF.feita)setTimeout(dspConferirTudo,600);}
   dspFilaEnviar();
-  if(!DSP.poll)DSP.poll=setInterval(function(){if(STATE.modulo==='mod14'&&!document.hidden&&DSP.root&&document.body.contains(DSP.root))dspCarregar(true);},30000);
+  if(!DSP.visOk){DSP.visOk=1;document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.modulo==='mod14'&&DSP.root&&document.body.contains(DSP.root))setTimeout(function(){dspCarregar(true);},800);});}if(!DSP.poll)DSP.poll=setInterval(function(){if(STATE.modulo==='mod14'&&!document.hidden&&DSP.root&&document.body.contains(DSP.root))dspCarregar(true);},30000);
   return wrap;
 }
 function dspTabs(){
@@ -6979,7 +6983,7 @@ function renderFinanceiroMobile(){
   if(DSP.compartilhado)setTimeout(dspPegarCompartilhado,50);
   if(!DSP.carregado)dspCarregar();else setTimeout(dspDraw,0);
   dspFilaEnviar();
-  if(!DSP.poll)DSP.poll=setInterval(function(){if(STATE.modulo==='mod14'&&!document.hidden&&DSP.root&&document.body.contains(DSP.root))dspCarregar(true);},30000);
+  if(!DSP.visOk){DSP.visOk=1;document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.modulo==='mod14'&&DSP.root&&document.body.contains(DSP.root))setTimeout(function(){dspCarregar(true);},800);});}if(!DSP.poll)DSP.poll=setInterval(function(){if(STATE.modulo==='mod14'&&!document.hidden&&DSP.root&&document.body.contains(DSP.root))dspCarregar(true);},30000);
   return wrap;
 }
 function dspModoApp(on){
@@ -7281,9 +7285,13 @@ function frtCarregar(silencioso){
     var _mud=!!(_ant&&FRT.desp[_sel]&&JSON.stringify([FRT.desp[_sel].atualizadoEm||0,FRT.desp[_sel].status,FRT.desp[_sel].nFotos||0])!==_ant);
     if(_mud&&silencioso){if(!FRT.form||!FRT.form._editado){FRT.form=null;FRT.revisao=null;}else{FRT.msg='Este frete foi alterado em outro aparelho. Salve ou recarregue a página para ver a versão nova.';FRT.msgTipo='warn';}}FRT.cfg=r[1]?Object.assign({},FRT_CFG_PADRAO,r[1]):null;
     if(FRT.cfg&&!FRT.cfg.contaPorForma)FRT.cfg.contaPorForma={};
-    FRT.listas=dspListasOk(r[2]);FRT.carregado=true;
+    FRT.listas=dspListasOk(r[2]);FRT.carregado=true;FRT.falhasFb=0;if(FRT.msgFb){FRT.msgFb=false;FRT.msg='';silencioso=false;}
     if(!silencioso||(!frtEditando()&&(!FRT.sel||_mud)))frtDraw();else frtDrawLista();
-  }).catch(function(e){FRT.carregado=true;FRT.msg='Não consegui ler o Firebase: '+e.message;FRT.msgTipo='err';frtDraw();});
+  }).catch(function(e){ // rede do celular oscila (troca de 4G/Wi-Fi, app voltando do fundo): tenta de novo antes de avisar
+    FRT.falhasFb=(FRT.falhasFb||0)+1;
+    if(FRT.falhasFb<4){setTimeout(function(){frtCarregar(silencioso);},FRT.falhasFb*3000);if(FRT.carregado)return;}
+    FRT.carregado=true;FRT.msg='Sem conexão com o banco de dados agora ('+e.message+'). Vou tentando de novo sozinho; confira o sinal do celular.';FRT.msgTipo='err';FRT.msgFb=true;frtDraw();
+    if(FRT.falhasFb>=4)setTimeout(function(){frtCarregar(true);},15000);});
 }
 function frtEditando(){var a=document.activeElement;return !!(a&&FRT.root&&FRT.root.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
 function frtSalvarCfg(){return frtFb('config',{method:'PUT',body:frtCfg()});}
@@ -8169,7 +8177,7 @@ function renderFretes(){
   window.postMessage({source:'ma-app',type:'ping'},'*');
   if(!FRT.carregado)frtCarregar().then(function(){if(!FRT_CONF.feita)setTimeout(frtConferirTudo,600);});else{setTimeout(frtDraw,0);if(!FRT_CONF.feita)setTimeout(frtConferirTudo,600);}
   frtFilaEnviar();
-  if(!FRT.poll)FRT.poll=setInterval(function(){if(STATE.modulo==='mod16'&&!document.hidden&&FRT.root&&document.body.contains(FRT.root))frtCarregar(true);},30000);
+  if(!FRT.visOk){FRT.visOk=1;document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.modulo==='mod16'&&FRT.root&&document.body.contains(FRT.root))setTimeout(function(){frtCarregar(true);},800);});}if(!FRT.poll)FRT.poll=setInterval(function(){if(STATE.modulo==='mod16'&&!document.hidden&&FRT.root&&document.body.contains(FRT.root))frtCarregar(true);},30000);
   return wrap;
 }
 function frtTabs(){
@@ -8522,7 +8530,7 @@ function renderFretesMobile(){
   if(FRT.compartilhado)setTimeout(frtPegarCompartilhado,50);
   if(!FRT.carregado)frtCarregar();else setTimeout(frtDraw,0);
   frtFilaEnviar();
-  if(!FRT.poll)FRT.poll=setInterval(function(){if(STATE.modulo==='mod16'&&!document.hidden&&FRT.root&&document.body.contains(FRT.root))frtCarregar(true);},30000);
+  if(!FRT.visOk){FRT.visOk=1;document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.modulo==='mod16'&&FRT.root&&document.body.contains(FRT.root))setTimeout(function(){frtCarregar(true);},800);});}if(!FRT.poll)FRT.poll=setInterval(function(){if(STATE.modulo==='mod16'&&!document.hidden&&FRT.root&&document.body.contains(FRT.root))frtCarregar(true);},30000);
   return wrap;
 }
 function frtModoApp(on){
