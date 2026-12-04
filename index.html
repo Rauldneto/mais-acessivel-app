@@ -8790,7 +8790,7 @@ function fpN(v,d){return (isFinite(v)?v:0).toLocaleString('pt-BR',{minimumFracti
 function fpP(v){return (isFinite(v)?v:0).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';}
 function fpDt(s){if(!s)return '';var p=String(s).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0].slice(2):s;}
 function fpNum(v){if(v===''||v==null)return null;var t=String(v).replace(/R\$|%|\s|\u00a0/g,'');if(t==='')return null;var n=t.indexOf(',')>=0?parseFloat(t.replace(/\./g,'').replace(',','.')):parseFloat(t);return isFinite(n)?n:null;}
-function fpParams(){var p=(FP.dados&&FP.dados.params)||{};return {icms:+p.icms||0,pisCofins:+p.pisCofins||0,despFV:+p.despFV||0,credUF:(p.credUF&&typeof p.credUF==='object')?p.credUF:{},credPisCofins:+p.credPisCofins||0,lucroAlvo:+p.lucroAlvo||0};}
+function fpParams(){var p=(FP.dados&&FP.dados.params)||{};return {icms:+p.icms||0,pisCofins:+p.pisCofins||0,despFV:+p.despFV||0,credUF:(p.credUF&&typeof p.credUF==='object')?p.credUF:{},credPisCofins:0/* só crédito de ICMS: PIS/COFINS na compra não gera crédito aqui */,lucroAlvo:+p.lucroAlvo||0};}
 function fpFornKey(n){return String(n||'').toUpperCase().replace(/\s+/g,' ').trim().replace(/[.$#\[\]\/]/g,'_');}
 function fpUFForn(nome){
   var key=fpFornKey(nome);if(!key)return null;
@@ -9074,9 +9074,8 @@ function fpDrawParams(){
   el.innerHTML=inp('icms','ICMS saída %',P.icms,'Alíquota efetiva sobre a venda')+
     inp('pisCofins','PIS/COFINS saída %',P.pisCofins,'Lucro Real: 1,65% + 7,6%')+
     inp('despFV','Desp. fixas + variáveis %',P.despFV,'Despesas sobre o faturamento')+
-    inp('credPisCofins','Crédito PIS/COFINS compra %',P.credPisCofins,'Sobre custo + IPI + frete. 0 se não aproveita')+
     inp('lucroAlvo','Lucro alvo sobre a venda %',P.lucroAlvo,'Preço sugerido e filtro de margem');
-  ['icms','pisCofins','despFV','credPisCofins','lucroAlvo'].forEach(function(k){
+  ['icms','pisCofins','despFV','lucroAlvo'].forEach(function(k){
     fpEl('fpP_'+k).onchange=function(e){var v=fpNum(e.target.value);if(v==null){e.target.value=P[k];return;}FP.dados.params=FP.dados.params||{};FP.dados.params[k]=v;fpSalvar('params',FP.dados.params);fpToast('Parâmetro salvo');};
   });
 }
@@ -9143,7 +9142,7 @@ function fpFiltrados(){
 }
 function fpPill(m,alvo){var cl=m<0?'fp-bad':(m<alvo?'fp-warn':'fp-ok');return '<span class="fp-pill '+cl+'" title="Margem real sobre a venda">'+fpP(m)+'</span>';}
 var FP_GRP=[[1,1],[2,2],[3,3],[4,5],[6,8],[9,9],[10,13],[14,15],[16,18],[19,19]];
-function fpColsOc(){if(FP._oc)return FP._oc;var a=[];try{a=JSON.parse(localStorage.getItem('fpColsOc3')||'[]');}catch(e){}FP._oc=Array.isArray(a)?a:[];return FP._oc;}
+function fpColsOc(){if(FP._oc)return FP._oc;var a=[12];try{var sv=localStorage.getItem('fpColsOc3');if(sv!=null)a=JSON.parse(sv);}catch(e){}FP._oc=Array.isArray(a)?a:[];return FP._oc;}
 function fpColsSalvar(){try{localStorage.setItem('fpColsOc3',JSON.stringify(FP._oc||[]));}catch(e){}}
 function fpColsMostrar(n){var a=fpColsOc(),x=a.indexOf(n);if(x>=0){a.splice(x,1);fpColsSalvar();fpColsAplicar();}}
 function fpColsOcultar(n){var a=fpColsOc();if(n>1&&a.indexOf(n)<0){a.push(n);fpColsSalvar();fpColsAplicar();}}
@@ -9330,7 +9329,6 @@ function fpCalcLinha(p){
     L('= Custo total (o que sai do caixa)',fpR(c.bruto),'','tot')+
     T('2) Créditos de imposto que voltam (Lucro Real)')+
     L('− Crédito de ICMS'+(c.ufCred!=null?' ('+(nf&&nf.uf&&!(p.ed&&p.ed.credIcms!=null)?nf.uf+' ':'')+fpN(c.ufCred,2)+'%)':''),fpR(c.credIcms),c.ufCred!=null?fpN(c.ufCred,2)+'% × custo':'sem crédito (estado não preenchido em Parâmetros ou NF sem ICMS)')+
-    L('− Crédito de PIS/COFINS ('+fpN(P.credPisCofins,2)+'%)',fpR(c.credPC),fpN(P.credPisCofins,2)+'% × (custo + IPI + frete)')+
     L('= Custo líquido (custo de verdade)',fpR(c.liq),'','tot')+
     T('3) Preço de venda (custo líquido ÷ divisor)')+
     L('Preço atualizado = custo líquido ÷ (1 − '+fpN(c.desp,2)+'% − '+fpN(c.lucro,1)+'%)',fpR(c.precoNovo),fpR(c.liq)+' ÷ '+fpN(1-(c.desp+c.lucro)/100,4)+' (impostos + despesas + lucro, tudo sobre o preço)')+
