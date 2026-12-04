@@ -21017,7 +21017,10 @@ function blgPagCartoes(lista){
           blgTemPix(x)?'<button class="blg-btn" data-a="pagGerar" data-k="'+blgEsc(k)+'">'+BLG_IC.pix+' Gerar PIX</button>':
           '<span style="color:var(--tx2);align-self:center">A forma de pagamento é <b>'+blgEsc((x.formas||[]).join(', ')||x.formaNome||'—')+'</b>: PIX só para pedido/NF com forma PIX. Para outra cobrança, selecione e use <b>Nova cobrança</b> ao lado.</span>')+
         '<button class="blg-btn sec" data-a="pagAbrirBling" data-k="'+blgEsc(k)+'">Abrir no Bling</button>'+
-      '</div></div>';
+      '</div>'+(on&&BLG.pix[k]&&(BLG.pix[k].gerando||BLG.pix[k].copia||BLG.pix[k].erro||BLG.pix[k].cancelado)?
+        '<div class="blg-pixcard" style="margin-top:14px;border-top:1px dashed var(--bd);padding-top:12px;max-width:460px" onclick="event.stopPropagation()">'+
+          (BLG.pix[k].gerando?'<div class="nota"><span class="blg-spin"></span> Gerando o PIX…</div>':blgPainelPix(x).replace(/<span class="voltar"[^>]*>[^<]*<\/span>/,''))+'</div>':'')+
+      '</div>';
   });
   return h;
 }
@@ -21827,7 +21830,7 @@ function blgDraw(){
     CCR.aba=BLG.view==='sim'?'sim':'pend';
     h+='<div id="ccrBox" class="fin-wrap" style="max-width:none;margin:0;padding:0"></div></section><aside class="blg-act">'+blgAcoes()+'</aside></div>';
     w.innerHTML=h;blgLigar(w);ccrMontar(w.querySelector('#ccrBox'));return;}
-  if(blgPagBusca()&&(BLG.pagAba||'busca')==='busca'){h+=blgPagCartoes(lista)+'</section><aside class="blg-act">'+(sel?blgPainelPix(sel):blgAcoes())+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
+  if(blgPagBusca()&&(BLG.pagAba||'busca')==='busca'){h+=blgPagCartoes(lista)+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   h+='<div class="blg-tools"><span class="blg-ck"></span>'+BLG_IC.rec+'<span class="sp"></span>'+BLG_IC.lista+BLG_IC.tog+'</div>';
   if(BLG.dados){
     if(!lista.length)h+='<div class="blg-vazio">'+(BLG.dados.length?'Nada encontrado com esses filtros.':'Nenhum pedido ou nota em aberto. 🎉')+'</div>';
@@ -22610,7 +22613,7 @@ function blgAcao(a){
       if(r&&r.ok&&r.reaproveitado)BLG.pix[k].rotulo=(rot?rot+' · ':'')+'Já havia um PIX valendo para esta parcela: é o mesmo (não foi criado outro).';
       if(r&&r.ok&&!r.reaproveitado)x.pixAtivos=(x.pixAtivos||[]).concat([{txid:r.txid,curto:r.curto||'',valor:val,criado:Date.now(),copia:r.copiaECola,validoAte:r.expira,parcela:pc.chave}]);
       blgDraw();
-      try{var pq=BLG.root.querySelector('.blg-pix');if(pq)pq.scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}
+      try{var pq=BLG.root.querySelector('.blg-pixcard')||BLG.root.querySelector('.blg-pix');if(pq)pq.scrollIntoView({block:'center',behavior:'smooth'});}catch(e){}
       if(r&&r.ok&&r.txid)blgAcompanhar(k,r.txid);
     }).catch(function(e){BLG.pix[k]={erro:'Sem conexão: '+(e&&e.message||e)};blgDraw();});
     return;
