@@ -17508,14 +17508,16 @@ function gvHover(ev){var tip=document.getElementById('gvTip');if(!tip)return;var
   if(x+w>window.innerWidth-8)x=ev.clientX-w-14;if(y+hh>window.innerHeight-8)y=ev.clientY-hh-14;tip.style.left=x+'px';tip.style.top=y+'px';
   var svg=t.ownerSVGElement,c=svg&&svg.querySelector('#gvCross'),cx=t.getAttribute('data-cx');if(c&&cx){c.setAttribute('x1',cx);c.setAttribute('x2',cx);c.style.display='';}}
 // ---------------- 📱 Hoje: resumo diário do gestor (googleads/diario.json, escrito pela rotina diária) ----------------
-var GH={dados:null,carr:false,erro:'',idx:0,vivo:null};
+var GH={dados:null,carr:false,erro:'',idx:0,vivo:null,dec:{},ped:{},exec:{}};
 function ghCarregar(){
   if(GH.carr)return;GH.carr=true;
   gaFb('config').then(function(c){if(!c||!c.sheetId)return;
     return Promise.all([grSheet(c.sheetId,'resumo'),grSheet(c.sheetId,'alertas'),grSheet(c.sheetId,'meta')]).then(function(v){
       var r={};v[0].forEach(function(x){r[x.chave]=x.valor;});var m={};v[2].forEach(function(x){m[x.chave]=x.valor;});
-      GH.vivo={r:r,alertas:v[1],atualizado:m.atualizado||r.gerado};if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();});
+      GH.vivo={r:r,alertas:v[1],atualizado:m.atualizado||r.gerado};if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();
+      grSheet(c.sheetId,'execucoes').then(function(ex){GH.exec={};ex.forEach(function(e){GH.exec[e.id]=e;});if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();}).catch(function(){});});
   }).catch(function(){});
+  Promise.all([gaFb('decisoes').catch(function(){return {};}),gaFb('pedidos').catch(function(){return {};})]).then(function(v){GH.dec=v[0]||{};GH.ped=v[1]||{};if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();});
   fetch('googleads/diario.json?t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('arquivo '+r.status);return r.json();})
     .then(function(d){GH.dados=d||{dias:[]};GH.erro='';}).catch(function(e){GH.dados=GH.dados||{dias:[]};GH.erro='Não consegui ler o resumo diário ('+e.message+').';})
     .then(function(){GH.carr=false;if(STATE.modulo==='mod29'&&GA.sub==='hoje')gaDraw();});
@@ -17555,10 +17557,11 @@ function gaHoje(){
   var al=d.alertas||[];
   h+='<div class="ga-card"><h3>🚨 Alertas '+(al.length?'<span class="ga-pill ga-red">'+al.length+'</span>':'')+'</h3>'+(al.length?al.map(function(a){var c={'crítica':'ga-red','alta':'ga-warn'}[a.nivel]||'ga-off';return '<div class="ga-item"><span class="ga-pill '+c+'" style="flex-shrink:0">'+gaEsc(a.nivel||'')+'</span><div>'+gaEsc(a.texto||'')+'</div></div>';}).join(''):'<div class="ga-muted">Nenhum alerta. Campanhas rodando normalmente.</div>')+'</div>';
   var pr=d.propostas||[];
-  if(pr.length)h+='<div class="ga-card"><h3>🛠️ Mudanças propostas</h3><div class="ga-muted">Para aprovar, responda na conversa da rotina de hoje (ex.: "pode aplicar 1 e 3"). Nada é alterado sem o seu ok.</div>'+
-    pr.map(function(p){var st={pendente:['ga-warn','aguardando você'],aplicada:['ga-ok','aplicada'],recusada:['ga-off','recusada']}[p.status||'pendente']||['ga-off',p.status];
-      return '<div class="ga-item"><div class="gh-num">'+gaEsc(p.id)+'</div><div style="flex:1"><div class="ga-t">'+gaEsc(p.titulo||'')+' <span class="ga-pill '+st[0]+'">'+st[1]+'</span> <span class="ga-muted" style="font-size:11px">'+gaEsc(p.prioridade||'')+'</span></div>'+
-        (p.porque?'<div class="ga-muted">'+gaEsc(p.porque)+'</div>':'')+(p.efeito?'<div style="font-size:12px;margin-top:2px">Efeito esperado: '+gaEsc(p.efeito)+'</div>':'')+'</div></div>';}).join('')+'</div>';
+  if(pr.length)h+='<div class="ga-card"><h3>🛠️ Mudanças propostas</h3><div class="ga-muted">Toque em <b>Aprovar</b> ou <b>Recusar</b>. As que o robô sabe fazer entram no Google Ads em até 1 hora; as de site/Tag Manager ficam marcadas para eu fazer pelo Chrome. Nada muda sem o seu ok.</div>'+
+    pr.map(function(p){var st=ghStatusProp(d,p);
+      var bt=st.aberta?'<div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ga-btn" data-a="ghAprovar" data-v="'+gaEsc(p.id)+'">✔ Aprovar</button><button type="button" class="ga-btn sec" data-a="ghRecusar" data-v="'+gaEsc(p.id)+'">✕ Recusar</button></div>':'';
+      return '<div class="ga-item"><div class="gh-num">'+gaEsc(p.id)+'</div><div style="flex:1"><div class="ga-t">'+gaEsc(p.titulo||'')+' <span class="ga-pill '+st.c+'">'+gaEsc(st.t)+'</span> <span class="ga-muted" style="font-size:11px">'+gaEsc(p.prioridade||'')+'</span></div>'+
+        (p.porque?'<div class="ga-muted">'+gaEsc(p.porque)+'</div>':'')+(p.efeito?'<div style="font-size:12px;margin-top:2px">Efeito esperado: '+gaEsc(p.efeito)+'</div>':'')+(p.reverter?'<div class="ga-muted" style="font-size:11px">Como desfazer: '+gaEsc(p.reverter)+'</div>':'')+bt+'</div></div>';}).join('')+'</div>';
   var ac=d.acompanhamento||[];
   if(ac.length)h+='<div class="ga-card"><h3>📈 Efeito das mudanças feitas</h3>'+ac.map(function(a){var c={melhorou:'ga-ok',piorou:'ga-red'}[a.veredito]||'ga-off';
     return '<div class="ga-item"><span class="ga-pill '+c+'" style="flex-shrink:0">'+gaEsc(a.veredito||'aguardando')+'</span><div><div class="ga-t">'+gaEsc(a.mudanca||'')+'</div><div class="ga-muted">'+gaEsc(a.detalhe||'')+'</div></div></div>';}).join('')+'</div>';
@@ -17566,6 +17569,35 @@ function gaHoje(){
   if(o)h+='<div class="ga-card"><h3>🌱 Tráfego orgânico</h3>'+(o.post?'<div>Post de hoje: <b>'+gaEsc(o.post)+'</b> '+(o.publicado?'<span class="ga-pill ga-ok">publicado</span>':'<span class="ga-pill ga-warn">aguardando seu ok</span>')+'</div>':'')+
     (o.perfil?'<div class="ga-kpis" style="margin-top:8px">'+Object.keys(o.perfil).filter(function(x){return x!=='periodo';}).map(function(x){return tile(gaEsc(x),gaEsc(String(o.perfil[x])),'');}).join('')+'</div><div class="ga-muted">Perfil da Empresa no Google · '+gaEsc(o.perfil.periodo||'')+'</div>':'')+'</div>';
   return h;
+}
+function ghAcoes(p){return (p.acoes||[]).concat(p.acao?[p.acao]:[]).filter(function(a){return a&&a.tipo;});}
+function ghPid(d,p){return String(d.data)+'-'+String(p.id);}
+function ghStatusProp(d,p){
+  var k=ghPid(d,p),dc=GH.dec[k],ac=ghAcoes(p);
+  if(p.status==='aplicada')return {c:'ga-ok',t:'aplicada'};
+  if(p.status==='recusada'||(dc&&dc.decisao==='recusada'))return {c:'ga-off',t:'recusada'};
+  if(ac.length&&(dc&&dc.decisao==='aprovada')){
+    var ids=ac.map(function(a,n){return k+'-'+(n+1);}),ex=ids.map(function(x){return GH.exec[x];});
+    if(ex.every(function(e){return e&&e.resultado==='ok';}))return {c:'ga-ok',t:'✅ aplicada no Google Ads'};
+    var er=ex.filter(function(e){return e&&e.resultado!=='ok';})[0];if(er)return {c:'ga-red',t:'⚠️ erro: '+String(er.detalhe||'').slice(0,60)};
+    return {c:'ga-warn',t:'⏳ aprovada · entra em até 1 hora'};}
+  if(dc&&dc.decisao==='aprovada')return {c:'ga-warn',t:'aprovada · faço pelo Chrome quando o computador estiver ligado'};
+  if(p.obs&&/aprovou/i.test(p.obs))return {c:'ga-warn',t:'aprovada · aguardando o Chrome'};
+  return {c:'ga-warn',t:'aguardando você',aberta:true};
+}
+function ghDecidir(btn,id,dec){
+  var dias=(GH.dados.dias||[]).slice().sort(function(a,b){return a.data<b.data?1:-1;}),d=dias[GH.idx]||dias[0];if(!d)return;
+  var p=(d.propostas||[]).filter(function(x){return String(x.id)===String(id);})[0];if(!p)return;
+  var ac=ghAcoes(p),k=ghPid(d,p),quem=rvMeGa(),agora=new Date().toISOString();
+  var msg=dec==='aprovada'?('Aprovar a proposta '+p.id+'?\n\n'+p.titulo+'\n\n'+(ac.length?'O robô aplica no Google Ads em até 1 hora.':'Fica marcada para eu fazer pelo Chrome.')+(p.reverter?'\nPara desfazer: '+p.reverter:'')):('Recusar a proposta '+p.id+'?\n\n'+p.titulo);
+  if(!confirm(msg))return;
+  btn.disabled=true;
+  var reg={decisao:dec,em:agora,por:quem,titulo:p.titulo||'',data:d.data,id:String(p.id)};
+  var tarefas=[gaFb('decisoes/'+k,'PUT',reg)];
+  if(dec==='aprovada')ac.forEach(function(a,n){var pid=k+'-'+(n+1);
+    tarefas.push(gaFb('pedidos/'+pid,'PUT',{id:pid,titulo:(p.titulo||'')+(ac.length>1?' ('+(n+1)+'/'+ac.length+')':''),status:'aprovada',aprovado_por:quem+', no app',em:agora,acao:a,antes:{periodo:'7 dias até '+(d.ref||''),kpis:d.kpis||null,media7:d.media7||null}}));});
+  Promise.all(tarefas).then(function(){GH.dec[k]=reg;alert(dec==='aprovada'?(ac.length?'Pronto! Entra no Google Ads em até 1 hora. O status aparece aqui.':'Pronto! Marcada como aprovada.'):'Ok, recusada.');gaDraw();})
+    .catch(function(e){alert('Não consegui gravar: '+e.message);btn.disabled=false;});
 }
 function gaRegioes(){
   if(!GR.geo){grCarregar();return '<div class="ga-card ga-muted" style="text-align:center">Carregando dados por região…</div>';}
@@ -17674,6 +17706,8 @@ function gaClick(ev){
   else if(a==='gvCamp'){GV.camp=v||'';gaDraw();}
   else if(a==='gvMet'){GV.met=v;gaDraw();}
   else if(a==='ghDia'){GH.idx=Math.max(0,+v);gaDraw();window.scrollTo(0,0);}
+  else if(a==='ghAprovar'){ghDecidir(b,v,'aprovada');}
+  else if(a==='ghRecusar'){ghDecidir(b,v,'recusada');}
   else if(a==='grNivel'){GR.nivel=v;gaDraw();}
   else if(a==='grMarcarTodas'){(GR._acoes||[]).forEach(function(x){var id=grPedidoId(x);if(!grStatusPedido(id))GR.marc[id]=1;});gaDraw();}
   else if(a==='grAplicar'){grAplicar(b);}
