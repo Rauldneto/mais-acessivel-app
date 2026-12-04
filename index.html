@@ -8700,7 +8700,7 @@ function fpCss(){
   '.fp-tw{overflow:auto;max-height:calc(100vh - 150px);border:1px solid #e7e5e4;border-radius:12px;background:#fff;scrollbar-width:auto}'+
   '.fp-tw::-webkit-scrollbar{height:12px;width:10px}.fp-tw::-webkit-scrollbar-thumb{background:#d6d3d1;border-radius:6px}.fp-tw::-webkit-scrollbar-track{background:#f5f5f4}'+
   '.fp-nav{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:11px;color:#a8a29e}'+
-  '.fp-t{border-collapse:collapse;width:100%;min-width:2500px;font-size:12px}'+
+  '.fp-t{border-collapse:collapse;width:100%;min-width:2950px;font-size:12px}'+
   '.fp-t th.act,.fp-t td.act{position:sticky;right:0;background:#fff;z-index:1;box-shadow:-6px 0 8px -6px rgba(0,0,0,.18);text-align:center}'+
   '.fp-t th.act{background:#f5f5f4;z-index:2}'+
   '.fp-t tr:hover td.act{background:#fffbf3}'+
@@ -8875,7 +8875,7 @@ function fpDraw(){
       '<div class="fp-bar" id="fpChips"></div>'+
       '<div class="fp-nav"><button type="button" class="fp-btn" id="fpEsq" style="padding:2px 9px" aria-label="Rolar para a esquerda">◀</button><button type="button" class="fp-btn" id="fpDir" style="padding:2px 9px" aria-label="Rolar para a direita">▶</button><span>Role para os lados com ◀ ▶, com Shift + roda do mouse ou pela barra embaixo da tabela</span></div>'+
       '<div class="fp-tw" id="fpTw"><table class="fp-t"><thead><tr>'+
-      '<th>Produto</th><th style="text-align:left">Última compra</th><th style="text-align:left">Fornecedor</th><th>UF</th><th>Custo R$</th><th>IPI %</th><th>IPI R$</th><th>ST %</th><th>ST R$</th><th>Frete NF R$</th><th>Total prod. NF R$</th><th>Frete %</th><th>Frete R$/un</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
+      '<th>Produto</th><th style="text-align:left">Última compra</th><th style="text-align:left">Fornecedor</th><th>UF</th><th>Custo R$</th><th>Últimas 3 compras</th><th>IPI %</th><th>IPI R$</th><th>ST %</th><th>ST R$</th><th>Frete NF R$</th><th>Total prod. NF R$</th><th>Frete %</th><th>Frete R$/un</th><th>Variação do frete</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
       '</tr></thead><tbody id="fpTb"></tbody></table></div><div id="fpMais" style="margin-top:10px;text-align:center"></div>';
     fpLigaAbas();
     var tw=fpEl('fpTw');fpEl('fpEsq').onclick=function(){tw.scrollBy({left:-400,behavior:'smooth'});};fpEl('fpDir').onclick=function(){tw.scrollBy({left:400,behavior:'smooth'});};
@@ -8952,7 +8952,7 @@ function fpPill(m,alvo){var cl=m<0?'fp-bad':(m<alvo?'fp-warn':'fp-ok');return '<
 function fpDrawTable(){
   var tb=fpEl('fpTb');if(!tb)return;
   var L=fpFiltrados(),vis=L.slice(0,FP.lim);
-  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="25" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
+  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="27" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
   var mais=fpEl('fpMais');
   mais.innerHTML=L.length>FP.lim?'<button type="button" class="fp-btn" id="fpMaisB">Mostrar mais ('+(L.length-FP.lim)+' restantes)</button>':'<span class="fp-mu">'+L.length+' produto(s)</span>';
   var mb=fpEl('fpMaisB');if(mb)mb.onclick=function(){FP.lim+=300;fpDrawTable();};
@@ -8960,6 +8960,31 @@ function fpDrawTable(){
   tb.querySelectorAll('button[data-apl]').forEach(function(b){b.onclick=function(){fpAplicar(b.dataset.k,b.dataset.apl);};});
   tb.querySelectorAll('button[data-cx]').forEach(function(b){b.onclick=function(){var k=b.dataset.k;FP.abertos=FP.abertos||{};FP.abertos[k]=!FP.abertos[k];fpDrawTable();};});
   tb.querySelectorAll('button[data-src]').forEach(function(b){b.onclick=function(){fpTrocarFonte(b.dataset.k);};});
+}
+function fpHist3(p){
+  var h=(Array.isArray(p.hist)?p.hist:[]).filter(function(x){return x&&isFinite(+x.valor);}).slice(0,3);
+  if(!h.length)return '<span class="fp-mu">sem compras</span>';
+  function seta(a,b){if(!b||!(+b.valor>0))return '';var d=(+a.valor/+b.valor-1)*100;if(Math.abs(d)<0.05)return ' <span style="color:#a8a29e">=</span>';return ' <b style="color:'+(d>0?'#dc2626':'#16a34a')+'">'+(d>0?'▲':'▼')+fpN(Math.abs(d),1)+'%</b>';}
+  var linhas=h.map(function(x,i){return '<div style="white-space:nowrap;text-align:right" title="'+fpEsc((x.forn||'')+' · NF '+(x.nf||''))+'"><span class="fp-mu">'+fpDt(x.data)+'</span> '+fpR(x.valor)+seta(x,h[i+1])+'</div>';}).join('');
+  var res='';
+  if(h.length>=2){var a=h[0],o=h[h.length-1],d=+o.valor>0?(+a.valor/+o.valor-1)*100:0;
+    res='<div style="margin-top:2px;font-weight:700;font-size:11px;color:'+(Math.abs(d)<0.05?'#a8a29e':(d>0?'#dc2626':'#16a34a'))+'">'+(Math.abs(d)<0.05?'= estável nas últimas '+h.length:(d>0?'▲ subiu ':'▼ baixou ')+fpN(Math.abs(d),1)+'% em '+h.length+' compras')+'</div>';}
+  else res='<div class="fp-mu">só 1 compra</div>';
+  return linhas+res;
+}
+function fpFreteVar(p){
+  var c=p._c,pl=p.pl||{},ev=Array.isArray(p.freteHist)?p.freteHist[0]:null;
+  var pctAtual=c.freteNF&&c.prodNF?c.freteNF/c.prodNF*100:0;
+  var de,txtDe,un0;
+  if(ev){de=+ev.pctDe||0;un0=+ev.unDe||0;txtDe='antes ('+fpDt(new Date(ev.ts).toISOString())+')';}
+  else{de=pl.frete&&pl.totNF?pl.frete/pl.totNF*100:0;un0=(pl.frete&&pl.totNF&&pl.custo)?pl.custo*pl.frete/pl.totNF:0;txtDe='planilha';}
+  if(c.freteFalta)return '<span style="color:#dc2626">falta informar</span>';
+  var dp=pctAtual-de,du=c.freteUnit-un0;
+  if(Math.abs(dp)<0.005&&Math.abs(du)<0.005)return '<span class="fp-mu">sem alteração</span>'+(ev?'':'<div class="fp-mu">igual à planilha</div>');
+  var cor=dp>0.005?'#dc2626':(dp<-0.005?'#16a34a':'#a8a29e'),seta=dp>0.005?'▲':(dp<-0.005?'▼':'=');
+  return '<div style="white-space:nowrap;font-weight:700;color:'+cor+'">'+seta+' '+(dp>0?'+':'')+fpN(dp,2)+' p.p.</div>'+
+    '<div class="fp-mu">'+txtDe+': '+fpN(de,2)+'% · '+fpR(un0)+'/un</div>'+
+    '<div class="fp-mu">agora: '+fpN(pctAtual,2)+'% · '+fpR(c.freteUnit)+'/un</div>';
 }
 function fpLinha(p){
   var c=p._c,nf=p.nf,ed=p.ed||{},k=fpEsc(p._k);
@@ -8989,6 +9014,7 @@ function fpLinha(p){
     '<td class="l">'+tin('forn',ed.forn!=null?ed.forn:(nf?nf.forn:''),130,'fornecedor')+'</td>'+
     '<td>'+tin('uf',ed.uf!=null?ed.uf:(nf&&nf.uf?nf.uf:''),34,'UF')+'</td>'+
     '<td>'+inp('custo',c.custo,2)+varTxt+'<div class="fp-mu" title="Custo da planilha">plan. '+fpR((p.pl||{}).custo)+'</div></td>'+
+    '<td style="min-width:150px">'+fpHist3(p)+'</td>'+
     '<td>'+inp('ajuste',c.ajuste,2)+'</td>'+
     '<td>'+fpR(c.custo*c.ajuste/100)+'</td>'+
     '<td>'+inp('st',c.st,2)+'</td>'+
@@ -8997,6 +9023,7 @@ function fpLinha(p){
     '<td>'+inp('prodNF',c.prodNF,2,'w')+'</td>'+
     '<td>'+(c.freteUnit?fpN(fPct,2)+'%':'—')+'</td>'+
     '<td>'+(c.freteFalta?'<span style="color:#dc2626">falta</span>':fpR(c.freteUnit))+'</td>'+
+    '<td style="min-width:150px">'+fpFreteVar(p)+'</td>'+
     '<td><b>'+fpR(c.bruto)+'</b></td>'+
     '<td>'+inp('credIcms',c.ufCred,2)+(nf&&nf.uf?'<div class="fp-mu" title="Estado da NF de compra">NF: '+fpEsc(nf.uf)+'</div>':'<div class="fp-mu" title="Informe a alíquota de ICMS que volta como crédito">informe %</div>')+'</td>'+
     '<td>'+fpR(c.credIcms)+'</td>'+
@@ -9020,7 +9047,7 @@ function fpCalcLinha(p){
   var fPct=c.freteNF&&c.prodNF?c.freteNF/c.prodNF*100:0;
   var ipiV=c.custo*c.ajuste/100,stV=c.custo*c.st/100;
   var imp=c.precoNovo*c.desp/100,sobra=c.precoNovo-imp-c.liq;
-  return '<tr class="fp-cx"><td colspan="25"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
+  return '<tr class="fp-cx"><td colspan="27"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
     T('1) Quanto custa para o produto chegar aqui')+
     L('Custo unitário do produto',fpR(c.custo),'fonte: '+fonte)+
     L('+ IPI / ajuste da nota ('+fpN(c.ajuste,2)+'%)',fpR(ipiV),'IPI, desconto ou ST que vieram no total da NF')+
@@ -9048,8 +9075,14 @@ function fpEditar(e){
   var txt=(campo==='forn'||campo==='uf'||campo==='codAnt');
   var v=i.value.trim()===''?null:(txt?(campo==='uf'?i.value.trim().toUpperCase().slice(0,2):i.value.trim()):fpNum(i.value));
   if(!txt&&i.value.trim()!==''&&v==null){i.value='';return;}
+  var antesC=(campo==='freteNF'||campo==='prodNF')?fpCalc(p):null;
   p.ed=p.ed||{};
   if(v==null)delete p.ed[campo];else p.ed[campo]=v;
+  if(antesC){var depC=fpCalc(p);
+    var pA=antesC.freteNF&&antesC.prodNF?antesC.freteNF/antesC.prodNF*100:0,pD=depC.freteNF&&depC.prodNF?depC.freteNF/depC.prodNF*100:0;
+    if(Math.abs(pD-pA)>0.0005||Math.abs(depC.freteUnit-antesC.freteUnit)>0.0005){
+      p.freteHist=[{ts:Date.now(),pctDe:pA,pctPara:pD,unDe:antesC.freteUnit,unPara:depC.freteUnit,freteDe:antesC.freteNF||0,fretePara:depC.freteNF||0}].concat(Array.isArray(p.freteHist)?p.freteHist:[]).slice(0,10);
+      fpSalvar('produtos/'+k+'/freteHist',p.freteHist,'PUT');}}
   var tem=Object.keys(p.ed).length>0;
   fpSalvar('produtos/'+k+'/ed',tem?p.ed:null,tem?'PUT':'DELETE');
   fpDrawKpis();fpDrawTable();
