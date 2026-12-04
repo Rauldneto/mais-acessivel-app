@@ -8689,6 +8689,9 @@ function fpCss(){
   '.fp-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}'+
   '.fp-params label{display:block;font-size:11px;font-weight:600;color:#78716c;margin-bottom:3px}'+
   '.fp-params input[type=number]{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px 8px;border:1px solid #d6d3d1;border-radius:6px}'+
+  '.fp-zero{display:flex;flex-wrap:wrap;align-items:center;gap:14px;background:#fff;border:1px solid #dadce0;border-left:5px solid #f9ab00;border-radius:12px;padding:12px 16px;margin-bottom:12px}'+
+  '.fp-zt{display:flex;align-items:center;gap:12px;font-size:13px;color:#202124}.fp-zn{font-size:30px;font-weight:700;color:#b45309;line-height:1}'+
+  '.fp-zc{display:flex;flex-wrap:wrap;gap:6px;flex:1}'+
   '.fp-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}'+
   '.fp-kpi{background:#fff;border-radius:18px;padding:12px 16px;cursor:pointer;border:1px solid #dadce0;transition:box-shadow .12s}.fp-kpi:hover{box-shadow:0 1px 3px rgba(60,64,67,.2)}'+
   '.fp-kpi.on{border-color:#1a73e8;background:#e8f0fe}'+
@@ -8834,6 +8837,7 @@ function fpLista(){
 }
 function fpPassa(p,f){
   var c=p._c;
+  if(String(f).indexOf('z:')===0)return fpZeroCampo(p,f.slice(2));
   if(f==='comnf')return c.src==='nf';
   if(f==='semnf')return !p.nf;
   if(f==='naoatu')return c.src!=='nf';
@@ -8922,15 +8926,14 @@ function fpDraw(){
   }
   if(FP._rend!=='tabela'||!fpEl('fpTb')){FP._rend='tabela';
     body.innerHTML=abas+
-      '<div id="fpResumo" style="font-size:12px;color:#78716c;margin:-4px 0 10px"></div>'+
-      '<div class="fp-kpis" id="fpKpis"></div>'+
+      '<div id="fpZeros"></div>'+
       '<div class="fp-bar"><input type="search" id="fpQ" placeholder="Buscar por código, nome ou fornecedor" aria-label="Buscar produto">'+
       '<select id="fpOrd" class="fp-btn" aria-label="Ordenar"><option value="cod">Ordem da planilha</option><option value="nome">Nome</option><option value="var">Maior variação de custo</option><option value="mg">Menor margem</option><option value="data">Compra mais recente</option></select>'+
       '<span style="flex:1"></span><button type="button" class="fp-btn fp-pri" id="fpAplTodos">✔ Aplicar preço atualizado nos filtrados</button></div>'+
-      '<div class="fp-bar" id="fpChips"></div>'+
+
       '<div class="fp-nav"><button type="button" class="fp-btn" id="fpEsq" style="padding:2px 9px" aria-label="Rolar para a esquerda">◀</button><button type="button" class="fp-btn" id="fpDir" style="padding:2px 9px" aria-label="Rolar para a direita">▶</button><button type="button" class="fp-btn" id="fpColsB" style="padding:2px 12px;margin-left:6px">⚙ Colunas</button><span>Role para os lados com ◀ ▶, com Shift + roda do mouse ou pela barra embaixo da tabela</span></div><div id="fpColsP" class="fp-colp" hidden></div>'+
-      '<div class="fp-tw" id="fpTw"><table class="fp-t"><thead><tr class="grp"><th class="grp" colspan="1"><i style="background:#5f6368"></i>Produto</th><th class="grp" colspan="1"></th><th class="grp" colspan="1"><i style="background:#1a73e8"></i>Compra</th><th class="grp" colspan="2"><i style="background:#f9ab00"></i>IPI e ST</th><th class="grp" colspan="3"><i style="background:#12b5cb"></i>Frete</th><th class="grp" colspan="1"><i style="background:#188038"></i>Custo</th><th class="grp" colspan="4"><i style="background:#a142f4"></i>Créditos de imposto</th><th class="grp" colspan="2"><i style="background:#e37400"></i>Lucro</th><th class="grp" colspan="4"><i style="background:#d93025"></i>Preço de venda</th><th class="grp" colspan="1"></th></tr><tr class="cols">'+
-      '<th>Produto</th><th>Fornecedor</th><th>Custo R$</th><th>IPI %</th><th>ST %</th><th>Frete NF R$</th><th>Total prod. NF R$</th><th>Frete R$/un</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
+      '<div class="fp-tw" id="fpTw"><table class="fp-t"><thead><tr class="grp"><th class="grp" colspan="1"><i style="background:#5f6368"></i>Produto</th><th class="grp" colspan="1"></th><th class="grp" colspan="1"><i style="background:#1a73e8"></i>Compra</th><th class="grp" colspan="2"><i style="background:#f9ab00"></i>IPI e ST</th><th class="grp" colspan="3"><i style="background:#12b5cb"></i>Frete</th><th class="grp" colspan="1"><i style="background:#188038"></i>Custo</th><th class="grp" colspan="4"><i style="background:#a142f4"></i>Créditos de imposto</th><th class="grp" colspan="2"><i style="background:#e37400"></i>Lucro</th><th class="grp" colspan="3"><i style="background:#d93025"></i>Preço de venda</th><th class="grp" colspan="1"></th></tr><tr class="cols">'+
+      '<th>Produto</th><th>Fornecedor</th><th>Custo R$</th><th>IPI %</th><th>ST %</th><th>Frete NF R$</th><th>Total NF</th><th>Frete R$/un</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
       '</tr></thead><tbody id="fpTb"></tbody></table></div><div id="fpMais" style="margin-top:10px;text-align:center"></div>';
     fpLigaAbas();
     var tw=fpEl('fpTw');fpEl('fpEsq').onclick=function(){tw.scrollBy({left:-400,behavior:'smooth'});};fpEl('fpDir').onclick=function(){tw.scrollBy({left:400,behavior:'smooth'});};fpEl('fpColsB').onclick=fpColsPainel;
@@ -8938,7 +8941,7 @@ function fpDraw(){
     var o=fpEl('fpOrd');o.value=FP.ord;o.onchange=function(){FP.ord=o.value;fpDrawTable();};
     fpEl('fpAplTodos').onclick=fpAplicarFiltrados;
   }
-  fpDrawResumo();fpDrawKpis();fpDrawChips();fpDrawTable();
+  fpDrawKpis();fpDrawTable();
 }
 function fpLigaAbas(){FP.root.querySelectorAll('[data-aba]').forEach(function(b){b.onclick=function(){FP.aba=b.dataset.aba;FP._rend='';fpDraw();};});}
 function fpDrawResumo(){
@@ -8973,8 +8976,25 @@ function fpDrawUF(){
     FP.dados.params=FP.dados.params||{};var c=FP.dados.params.credUF||{};if(v==null)delete c[u];else c[u]=v;FP.dados.params.credUF=c;
     fpSalvar('params/credUF',c,'PUT');fpToast('Crédito de ICMS de '+u+(v==null?' removido':' = '+fpP(v)));};});
 }
+// Painel de informações da tabela. Por enquanto: quantos campos estão com valor zerado, por coluna (clique filtra os produtos).
+var FP_ZERO=[['custo','Custo',function(c){return c.custo;}],['ipi','IPI %',function(c){return c.ajuste;}],['st','ST %',function(c){return c.st;}],
+  ['freteNF','Frete NF',function(c){return c.freteNF;}],['prodNF','Total NF',function(c){return c.prodNF;}],['bruto','Custo total',function(c){return c.bruto;}],
+  ['credIcms','Créd. ICMS %',function(c){return c.ufCred;}],['liq','Custo líquido',function(c){return c.liq;}],['lucro','% Lucro',function(c){return c.lucro;}],
+  ['preco','Preço atualizado',function(c){return c.precoNovo;}],['sug','Sugerido',function(c){return c.precoSug;}]];
+function fpZeroCampo(p,id){var z=FP_ZERO.filter(function(x){return x[0]===id;})[0];if(!z)return false;var v=+z[2](p._c);return !(isFinite(v)&&Math.abs(v)>=0.005);}
 function fpDrawKpis(){
-  var el=fpEl('fpKpis');if(!el)return;
+  var el=fpEl('fpZeros');
+  if(el){
+    var L=fpLista(),tot=0,prods=0,por=FP_ZERO.map(function(z){var n=L.filter(function(p){return fpZeroCampo(p,z[0]);}).length;tot+=n;return [z[0],z[1],n];});
+    prods=L.filter(function(p){return FP_ZERO.some(function(z){return fpZeroCampo(p,z[0]);});}).length;
+    var fz=String(FP.filtro).indexOf('z:')===0?FP.filtro.slice(2):'';
+    el.innerHTML='<div class="fp-zero"><div class="fp-zt"><span class="fp-zn">'+tot.toLocaleString('pt-BR')+'</span><span><b>campo'+(tot===1?'':'s')+' com valor zerado</b><br><span class="fp-mu">em '+prods+' de '+L.length+' produto'+(L.length===1?'':'s')+'. Clique numa coluna para ver os produtos.</span></span></div>'+
+      '<div class="fp-zc">'+por.filter(function(x){return x[2]>0;}).map(function(x){return '<button type="button" class="fp-chip'+(fz===x[0]?' on':'')+'" data-z="'+x[0]+'">'+fpEsc(x[1])+' <b>'+x[2]+'</b></button>';}).join('')+
+      (fz?'<button type="button" class="fp-chip" data-z="">✕ Mostrar todos</button>':'')+(tot?'':'<span class="fp-mu">Nenhum campo zerado.</span>')+'</div></div>';
+    el.querySelectorAll('[data-z]').forEach(function(b){b.onclick=function(){var z=b.dataset.z;FP.filtro=z&&FP.filtro!=='z:'+z?'z:'+z:'todos';FP.lim=150;fpDrawKpis();fpDrawTable();};});
+    return;
+  }
+  var el2=fpEl('fpKpis');if(!el2)return;el=el2;
   var L=fpLista(),n={todos:L.length};
   FP_FILTROS.forEach(function(f){if(f.id!=='todos')n[f.id]=L.filter(function(p){return fpPassa(p,f.id);}).length;});
   var cards=[['comnf','✅ Atualizados pela NF'],['naoatu','⏳ Não atualizados'],['mudou','📈 Custo mudou'],['frete','🚚 Frete a informar'],['conferir','⚠️ Para conferir'],['baixa','🔻 Margem abaixo do alvo']];
@@ -9004,9 +9024,9 @@ function fpFiltrados(){
   return L;
 }
 function fpPill(m,alvo){var cl=m<0?'fp-bad':(m<alvo?'fp-warn':'fp-ok');return '<span class="fp-pill '+cl+'" title="Margem real sobre a venda">'+fpP(m)+'</span>';}
-var FP_GRP=[[1,1],[2,2],[3,3],[4,5],[6,8],[9,9],[10,13],[14,15],[16,19],[20,20]];
-function fpColsOc(){if(FP._oc)return FP._oc;var a=[];try{a=JSON.parse(localStorage.getItem('fpColsOc2')||'[]');}catch(e){}FP._oc=Array.isArray(a)?a:[];return FP._oc;}
-function fpColsSalvar(){try{localStorage.setItem('fpColsOc2',JSON.stringify(FP._oc||[]));}catch(e){}}
+var FP_GRP=[[1,1],[2,2],[3,3],[4,5],[6,8],[9,9],[10,13],[14,15],[16,18],[19,19]];
+function fpColsOc(){if(FP._oc)return FP._oc;var a=[];try{a=JSON.parse(localStorage.getItem('fpColsOc3')||'[]');}catch(e){}FP._oc=Array.isArray(a)?a:[];return FP._oc;}
+function fpColsSalvar(){try{localStorage.setItem('fpColsOc3',JSON.stringify(FP._oc||[]));}catch(e){}}
 function fpColsMostrar(n){var a=fpColsOc(),x=a.indexOf(n);if(x>=0){a.splice(x,1);fpColsSalvar();fpColsAplicar();}}
 function fpColsOcultar(n){var a=fpColsOc();if(n>1&&a.indexOf(n)<0){a.push(n);fpColsSalvar();fpColsAplicar();}}
 function fpColsMenu(th,n){
@@ -9057,7 +9077,7 @@ function fpColsPainel(){
 function fpDrawTable(){
   var tb=fpEl('fpTb');if(!tb)return;
   var L=fpFiltrados(),vis=L.slice(0,FP.lim);
-  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="20" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
+  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="19" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
   var mais=fpEl('fpMais');
   mais.innerHTML=L.length>FP.lim?'<button type="button" class="fp-btn" id="fpMaisB">Mostrar mais ('+(L.length-FP.lim)+' restantes)</button>':'<span class="fp-mu">'+L.length+' produto(s)</span>';
   var mb=fpEl('fpMaisB');if(mb)mb.onclick=function(){FP.lim+=300;fpDrawTable();};
@@ -9163,14 +9183,13 @@ function fpLinha(p){
     '<td class="res-big">'+fpR(c.liq)+'</td>'+
     '<td>'+inp('lucro',c.lucro,1)+'</td>'+
     '<td>'+fpR(c.precoNovo*c.lucro/100)+'</td>'+
-    '<td>'+fpR(c.precoAtual)+apr+'</td>'+
-    '<td><div class="res-big">'+fpR(c.precoNovo)+'</div>'+difTxt+'</td>'+
-    '<td>'+fpPill(c.margemNovo,c.alvo)+'<div class="fp-mu" title="Margem do preço da tabela">hoje '+fpP(c.margemAtual)+'</div></td>'+
+    '<td><div class="res-big">'+fpR(c.precoNovo)+'</div>'+apr+'</td>'+
+    '<td>'+fpPill(c.margemNovo,c.alvo)+'</td>'+
     '<td>'+fpR(c.precoSug)+'<div class="fp-mu">mín. '+fpR(c.precoMin)+'</div></td>'+
     '<td class="act" style="white-space:nowrap"><button type="button" class="fp-btn fp-pri" style="padding:5px 12px" data-apl="novo" data-k="'+k+'" title="Gravar o preço atualizado como preço de tabela">✔ Aplicar</button> '+
     '<button type="button" class="fp-btn" style="padding:5px 10px" data-apl="sug" data-k="'+k+'" title="Gravar o preço sugerido (lucro alvo)">Sug.</button></td>'+
   '</tr>'+(FP.abertosH&&FP.abertosH[p._k]?
-    '<tr class="fp-cx"><td colspan="20"><div class="fp-cxi"><div class="fp-grid3">'+
+    '<tr class="fp-cx"><td colspan="19"><div class="fp-cxi"><div class="fp-grid3">'+
       '<div class="fp-sec"><h4>Última compra</h4>'+compra+'<div style="margin-top:8px"><span class="fp-mu">Custo usado</span> <b>'+fpR(c.custo)+'</b>'+varTxt+'<div class="fp-mu">Planilha: '+fpR((p.pl||{}).custo)+'</div></div></div>'+
       '<div class="fp-sec"><h4>Últimas 3 compras</h4>'+fpHist3(p)+fpSug3Html(p)+'</div>'+
       '<div class="fp-sec"><h4>Variação do frete</h4>'+fpFreteVar(p)+'</div>'+
@@ -9184,7 +9203,7 @@ function fpCalcLinha(p){
   var fPct=c.freteNF&&c.prodNF?c.freteNF/c.prodNF*100:0;
   var ipiV=c.custo*c.ajuste/100,stV=c.custo*c.st/100;
   var imp=c.precoNovo*c.desp/100,sobra=c.precoNovo-imp-c.liq;
-  return '<tr class="fp-cx"><td colspan="20"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
+  return '<tr class="fp-cx"><td colspan="19"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
     T('1) Quanto custa para o produto chegar aqui')+
     L('Custo unitário do produto',fpR(c.custo),'fonte: '+fonte)+
     L('+ IPI / ajuste da nota ('+fpN(c.ajuste,2)+'%)',fpR(ipiV),'IPI, desconto ou ST que vieram no total da NF')+
