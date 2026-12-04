@@ -22607,7 +22607,8 @@ function blgAcao(a){
     blgApi('/pix',{method:'POST',body:{tipo:x.tipo,id:x.id,numero:x.numero,valor:val,venc:pc.venc||x.venc||'',cliente:x.cliente||'',doc:x.doc||'',total:x.total||0,aReceber:x.aReceber||0,contas:x.contas||[],
       parcela:{chave:pc.chave,venc:pc.venc,valor:pc.valor,contaId:pc.contaId||0},nParcelas:Lp.length,usuario:STATE.usuarioLogado||''}}).then(function(r){
       BLG.pix[k]=r&&r.ok?{valor:val,copia:r.copiaECola,validade:r.validade,txid:r.txid,curto:r.curto||'',parcela:pc.chave,rotulo:rot}:{erro:(r&&r.erro)||'Não gerou o PIX.'};
-      if(r&&r.ok)x.pixAtivos=(x.pixAtivos||[]).concat([{txid:r.txid,curto:r.curto||'',valor:val,criado:Date.now(),copia:r.copiaECola,validoAte:r.expira,parcela:pc.chave}]);
+      if(r&&r.ok&&r.reaproveitado)BLG.pix[k].rotulo=(rot?rot+' · ':'')+'Já havia um PIX valendo para esta parcela: é o mesmo (não foi criado outro).';
+      if(r&&r.ok&&!r.reaproveitado)x.pixAtivos=(x.pixAtivos||[]).concat([{txid:r.txid,curto:r.curto||'',valor:val,criado:Date.now(),copia:r.copiaECola,validoAte:r.expira,parcela:pc.chave}]);
       blgDraw();
       try{var pq=BLG.root.querySelector('.blg-pix');if(pq)pq.scrollIntoView({block:'start',behavior:'smooth'});}catch(e){}
       if(r&&r.ok&&r.txid)blgAcompanhar(k,r.txid);

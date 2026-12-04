@@ -1176,6 +1176,15 @@ async function gerarPix(env, b) {
   const nome = String(b.cliente || '').slice(0, 200);
   const parcela = b.parcela && typeof b.parcela === 'object' ? { chave: String(b.parcela.chave || '').slice(0, 60), venc: soData(b.parcela.venc), valor: r2(b.parcela.valor), contaId: b.parcela.contaId || 0 } : null;
   // PIX de uma parcela: vale até o vencimento DELA + 1 dia útil
+  // já existe PIX valendo para a mesma parcela e o mesmo valor? devolve o mesmo (cliques repetidos não geram PIX duplicado)
+  if (!b.novo) {
+    const ja = ((await env.BLING_KV.get('pixdoc:' + b.tipo + ':' + b.id, 'json')) || []).filter(x => !x.cancelado && Date.now() < Number(x.expira || 0) && Math.abs(Number(x.valor) - valor) < 0.01 && (x.parcela || '') === ((parcela && parcela.chave) || '')).pop();
+    const rj = ja && await env.BLING_KV.get('pix:' + ja.txid, 'json');
+    if (rj && rj.status !== 'PAGO' && rj.status !== 'CANCELADA' && rj.copia) {
+      const d = new Date(Number(rj.expira) - 3 * 3600e3).toISOString().slice(0, 10);
+      return { ok: true, reaproveitado: true, txid: rj.txid, curto: rj.curto || '', copiaECola: rj.copia, validade: d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) + ' 23:59', expira: rj.expira };
+    }
+  }
   const vencs = (parcela && parcela.venc ? [parcela.venc] : [b.venc].concat(Array.isArray(b.contas) ? b.contas.map(c => c && c.venc) : [])).filter(v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))).sort();
   const val = validadePix(vencs[0]);
   const corpo = {
