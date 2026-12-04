@@ -818,6 +818,21 @@ async function enriquecerItens(env, itens, tem) {
     if (ex && ex.length) it.extras = ex;
     const pg = temPagos.has('pagosdoc:' + it.tipo + ':' + it.id) ? ((await env.BLING_KV.get('pagosdoc:' + it.tipo + ':' + it.id, 'json')) || []) : [];
     if (pg.length) { it.pago = Math.round(pg.reduce((s, x) => s + Number(x.valor || 0), 0) * 100) / 100; it.pagos = pg; }
+    if (it.parcelasOk && it.fonte === 'pedido' && it.parcelas.length) {
+      let solto = 0;
+      for (const x of pg) {
+        let ch = x.parcela || '';
+        if (!ch && x.txid) { const reg = await env.BLING_KV.get('pix:' + x.txid, 'json'); ch = (reg && reg.parcela && reg.parcela.chave) || ''; }
+        const alvo = it.parcelas.find(c => !c.pago && ch && c.chave === ch && Math.abs(c.valor - Number(x.valor || 0)) < 0.01)
+          || it.parcelas.find(c => !c.pago && Math.abs(c.valor - Number(x.valor || 0)) < 0.01);
+        if (alvo) alvo.pago = true; else solto = r2(solto + Number(x.valor || 0));
+      }
+      if (solto > 0) it.pagoSemParcela = solto;   // pago pelo app, mas não bate com nenhuma parcela do pedido como ele está hoje
+    }
+    if (it.parcelasOk) {
+      it.aReceber = r2(it.parcelas.filter(c => !c.pago).reduce((s2, c) => s2 + c.valor, 0));
+      if (it.parcelas.length && it.parcelas.every(c => c.pago)) it.situacao = 'Pago';
+    }
     // TEF/ECONF (evento 110750): quantos PIX recebidos deste pedido/nota já foram informados à Sefaz
     const pix = pg.filter(x => x.e2e);
     if (pix.length && !ctxTef.alertas) ctxTef.alertas = (await env.BLING_KV.get('tef:alertas', 'json')) || [];
@@ -840,9 +855,11 @@ async function enriquecerItens(env, itens, tem) {
 function itemDoContas(tipo, id, contas, fp, base) {
   const it = Object.assign({ tipo, id, numero: '', data: '', prevista: '', cliente: '', doc: '', total: 0, aReceber: 0, formas: [], formaNome: '', vendedor: '', situacao: 'Em aberto', contas: [], link: '', contatoId: 0 }, base || {});
   let pago = 0;
+  it.parcelas = []; it.parcelasOk = true; it.fonte = 'contas';
   for (const c of contas) {
     const f = fp[c.formaPagamento && c.formaPagamento.id] || { codigo: Number(c.formaPagamento && c.formaPagamento.codigoFiscal), nome: '' };
     const t = tipoForma(f);
+    it.parcelas.push({ chave: 'c' + c.id, contaId: c.id, valor: r2(c.valor), venc: c.vencimento || '', t, forma: f.nome || '', boleto: c.linkBoleto || '', pago: Number(c.situacao) === 2, parcial: Number(c.situacao) === 3 });
     if (Number(c.situacao) === 2) { pago = r2(pago + Number(c.valor || 0)); continue; }
     if (!t) continue;
     it.aReceber = r2(it.aReceber + Number(c.valor || 0));
@@ -851,6 +868,8 @@ function itemDoContas(tipo, id, contas, fp, base) {
     it.contas.push({ id: c.id, valor: Number(c.valor || 0), venc: c.vencimento, pixBling: c.linkQRCodePix || '', t, forma: f.nome || '', boleto: c.linkBoleto || '' });
   }
   it.contas.sort((a, b) => String(a.venc).localeCompare(String(b.venc)));
+  it.parcelas.sort((a, b) => String(a.venc).localeCompare(String(b.venc)));
+  it.pagoBling = pago;
   it.venc = it.contas.map(c => c.venc).filter(Boolean).sort()[0] || '';
   if (!it.contas.length && pago > 0) it.situacao = 'Pago';
   return it;
@@ -867,23 +886,29 @@ async function itemDoPedido(env, pedidoId, fp, vend) {
   if (!d) return null;
   const base = { numero: String(d.numero || ''), data: d.data, prevista: d.dataPrevista || '', cliente: (d.contato && d.contato.nome) || '', doc: (d.contato && d.contato.numeroDocumento) || '',
     total: Number(d.total || 0), vendedor: vend[d.vendedor && d.vendedor.id] || '', loja: (d.loja && d.loja.id) || 0, nf: !!(d.notaFiscal && d.notaFiscal.id), contatoId: (d.contato && d.contato.id) || 0 };
-  const contas = await contasDaOrigem(env, base.contatoId, d.id, d.data).catch(() => []);
-  if (contas.length) return itemDoContas('pedido', d.id, contas, fp, base);   // pedido já com o "C" (contas lançadas)
+  let contas;
+  try { contas = await contasDaOrigem(env, base.contatoId, d.id, d.data); } catch (e) { throw new Error('O Bling não respondeu ao ler as contas do pedido ' + base.numero + '. Tente de novo em instantes.'); }
+  if (contas.length) return Object.assign(itemDoContas('pedido', d.id, contas, fp, base), { lidoEm: Date.now() });   // pedido já com o "C" (contas lançadas)
   const parc = (d.parcelas || []).map(x => ({ valor: Number(x.valor || 0), venc: x.dataVencimento, forma: fp[x.formaPagamento && x.formaPagamento.id] }));
   const pg = parc.filter(x => tipoForma(x.forma));
   return Object.assign({ tipo: 'pedido', id: d.id, situacao: Number(d.situacao && d.situacao.id) === SIT_PEDIDO_ABERTO ? 'Em aberto' : 'Em aberto',
     aReceber: r2(pg.reduce((s2, x) => s2 + x.valor, 0)), formas: [...new Set(pg.map(x => tipoForma(x.forma)))], formaNome: pg.map(x => x.forma && x.forma.nome).filter(Boolean)[0] || '',
     venc: pg.map(x => x.venc).filter(Boolean).sort()[0] || '',
-    parcelas: pg.map(x => ({ valor: r2(x.valor), venc: x.venc || '', t: tipoForma(x.forma), forma: (x.forma && x.forma.nome) || '' })).sort((a, b) => String(a.venc).localeCompare(String(b.venc))) }, base);
+    parcelasOk: true, fonte: 'pedido', lidoEm: Date.now(),
+    parcelas: parc.map(x => ({ chave: 'v' + (x.venc || '') + '|' + r2(x.valor).toFixed(2), valor: r2(x.valor), venc: x.venc || '', t: tipoForma(x.forma), forma: (x.forma && x.forma.nome) || '', pago: false })).sort((a, b) => String(a.venc).localeCompare(String(b.venc))) }, base);
 }
 async function itemDaNota(env, nf, fp) {
   const ct = nf.contato || {};
   const base = { numero: String(nf.numero || ''), data: soData(nf.dataEmissao), cliente: ct.nome || '', doc: ct.numeroDocumento || '', total: Number(nf.valorNota || nf.valor || 0), contatoId: ct.id || 0 };
-  const contas = await contasDaOrigem(env, ct.id, nf.id, nf.dataEmissao).catch(() => []);
-  return itemDoContas('nota', nf.id, contas, fp, base);
+  let contas;
+  try { contas = await contasDaOrigem(env, ct.id, nf.id, nf.dataEmissao); } catch (e) { throw new Error('O Bling não respondeu ao ler as contas da NF ' + base.numero + '. Tente de novo em instantes.'); }
+  return Object.assign(itemDoContas('nota', nf.id, contas, fp, base), { lidoEm: Date.now() });
 }
 // GET /doc/busca?q=  — número do pedido/NF, ou nome/CNPJ do cliente
 async function buscarDoc(env, q) {
+  try { return await buscarDoc0(env, q); } catch (e) { return { ok: false, erro: String((e && e.message) || e) }; }
+}
+async function buscarDoc0(env, q) {
   q = String(q || '').trim();
   if (q.length < 2) return { ok: false, erro: 'Digite o número do pedido/NF ou o nome/CNPJ do cliente.' };
   const fp = await formas(env), vend = await vendedores(env);
@@ -1412,7 +1437,7 @@ async function registrarPagamento(env, reg, p, origem) {
   // dados do pedido/nota guardados para a lista continuar mostrando o documento depois de baixado no Bling
   await env.BLING_KV.put('docmeta:' + reg.tipo + ':' + reg.id, JSON.stringify({ numero: reg.numero || '', cliente: reg.cliente || '', doc: reg.doc || '', total: Number(reg.total || 0), aReceber: Number(reg.aReceber || reg.total || 0), data: reg.data || '' }), { expirationTtl: 365 * 86400 });
   const pd = (await env.BLING_KV.get(kd, 'json')) || [];
-  pd.push({ txid: reg.txid || '', e2e: p.endToEndId, valor, horario: p.horario, pagador: (p.pagador && p.pagador.nome) || '', pagadorDoc: docPagador(p), origem });
+  pd.push({ txid: reg.txid || '', e2e: p.endToEndId, valor, horario: p.horario, pagador: (p.pagador && p.pagador.nome) || '', pagadorDoc: docPagador(p), origem, parcela: (reg.parcela && reg.parcela.chave) || '' });
   await env.BLING_KV.put(kd, JSON.stringify(pd), { expirationTtl: 365 * 86400 });
   await planejarAcoes(env, reg, valor, p, pd, origem);
 }
