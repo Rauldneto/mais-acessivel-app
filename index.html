@@ -8700,7 +8700,7 @@ function fpCss(){
   '.fp-tw{overflow:auto;max-height:calc(100vh - 150px);border:1px solid #e7e5e4;border-radius:12px;background:#fff;scrollbar-width:auto}'+
   '.fp-tw::-webkit-scrollbar{height:12px;width:10px}.fp-tw::-webkit-scrollbar-thumb{background:#d6d3d1;border-radius:6px}.fp-tw::-webkit-scrollbar-track{background:#f5f5f4}'+
   '.fp-nav{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:11px;color:#a8a29e}'+
-  '.fp-t{border-collapse:collapse;width:100%;min-width:2950px;font-size:12px}'+
+  '.fp-t{border-collapse:collapse;width:100%;min-width:2350px;font-size:12px}'+
   '.fp-t th.act,.fp-t td.act{position:sticky;right:0;background:#fff;z-index:1;box-shadow:-6px 0 8px -6px rgba(0,0,0,.18);text-align:center}'+
   '.fp-t th.act{background:#f5f5f4;z-index:2}'+
   '.fp-t tr:hover td.act{background:#fffbf3}'+
@@ -8737,6 +8737,13 @@ function fpP(v){return (isFinite(v)?v:0).toLocaleString('pt-BR',{maximumFraction
 function fpDt(s){if(!s)return '';var p=String(s).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0].slice(2):s;}
 function fpNum(v){if(v===''||v==null)return null;var n=parseFloat(String(v).replace(/\./g,'').replace(',','.'));if(String(v).indexOf(',')<0)n=parseFloat(v);return isFinite(n)?n:null;}
 function fpParams(){var p=(FP.dados&&FP.dados.params)||{};return {icms:+p.icms||0,pisCofins:+p.pisCofins||0,despFV:+p.despFV||0,credUF:(p.credUF&&typeof p.credUF==='object')?p.credUF:{},credPisCofins:+p.credPisCofins||0,lucroAlvo:+p.lucroAlvo||0};}
+function fpFornKey(n){return String(n||'').toUpperCase().replace(/\s+/g,' ').trim().replace(/[.$#\[\]\/]/g,'_');}
+function fpUFForn(nome){
+  var key=fpFornKey(nome);if(!key)return null;
+  var reg=(FP.dados&&FP.dados.fornecedores)||{};if(reg[key]&&reg[key].uf)return String(reg[key].uf).toUpperCase();
+  if(FP._ufSrc!==FP.dados){FP._ufSrc=FP.dados;FP._ufMap={};Object.values((FP.dados&&FP.dados.produtos)||{}).forEach(function(q){if(q&&q.nf&&q.nf.forn&&q.nf.uf){var kk=fpFornKey(q.nf.forn);if(!FP._ufMap[kk])FP._ufMap[kk]=String(q.nf.uf).toUpperCase();}});}
+  return FP._ufMap[key]||null;
+}
 function fpVal(a,b){return a!=null&&a!==''?+a:b;}
 function fpCalc(p){
   var P=fpParams(),ed=p.ed||{},nf=p.nf||null,pl=p.pl||{};
@@ -8752,7 +8759,9 @@ function fpCalc(p){
   var comIpi=custo*(1+ajuste/100);
   var bruto=comIpi+custo*st/100+freteUnit;
   var ufNF=src==='nf'&&nf.uf&&nf.icmsAliq>0?nf.uf:null;
-  var uf=ed.uf?String(ed.uf).toUpperCase():ufNF;
+  var fornEf=(ed.forn!=null&&ed.forn!=='')?ed.forn:(nf?nf.forn:'');
+  var ufForn=fornEf?fpUFForn(fornEf):null;
+  var uf=ed.uf?String(ed.uf).toUpperCase():((ed.forn!=null&&ed.forn!=='')?ufForn:(ufNF||ufForn));
   var ufCred=(ed.credIcms!=null&&ed.credIcms!=='')?+ed.credIcms:(uf&&P.credUF[uf]!=null?P.credUF[uf]:null);
   var credIcms=ufCred!=null?custo*(+ufCred)/100:0;
   var credPC=(comIpi+freteUnit)*P.credPisCofins/100;
@@ -8767,7 +8776,7 @@ function fpCalc(p){
   var precoSug=div>0?liq/div:0,precoMin=divMin>0?liq/divMin:0;
   var precoAtual=p.aprovado&&p.aprovado.preco?+p.aprovado.preco:(pl.preco||0);
   function mg(pr){return pr>0?(pr*divMin-liq)/pr*100:0;}
-  return {src:src,uf:uf,usarNF:usarNF,custo:custo,ajuste:ajuste,st:st,freteNF:freteNF,prodNF:prodNF,freteFalta:freteFalta,freteUnit:freteUnit,
+  return {src:src,uf:uf,ufForn:ufForn,fornEf:fornEf,usarNF:usarNF,custo:custo,ajuste:ajuste,st:st,freteNF:freteNF,prodNF:prodNF,freteFalta:freteFalta,freteUnit:freteUnit,
     bruto:bruto,liq:liq,lucro:lucro,comIpi:comIpi,credIcms:credIcms,credPC:credPC,ufCred:ufCred,desp:desp,precoNovo:precoNovo,precoSug:precoSug,precoMin:precoMin,precoAtual:precoAtual,alvo:alvo,
     margemAtual:mg(precoAtual),margemNovo:mg(precoNovo),varCusto:pl.custo?(custo/pl.custo-1)*100:0,varPreco:precoAtual?(precoNovo/precoAtual-1)*100:0};
 }
@@ -8875,7 +8884,7 @@ function fpDraw(){
       '<div class="fp-bar" id="fpChips"></div>'+
       '<div class="fp-nav"><button type="button" class="fp-btn" id="fpEsq" style="padding:2px 9px" aria-label="Rolar para a esquerda">◀</button><button type="button" class="fp-btn" id="fpDir" style="padding:2px 9px" aria-label="Rolar para a direita">▶</button><span>Role para os lados com ◀ ▶, com Shift + roda do mouse ou pela barra embaixo da tabela</span></div>'+
       '<div class="fp-tw" id="fpTw"><table class="fp-t"><thead><tr>'+
-      '<th>Produto</th><th style="text-align:left">Última compra</th><th style="text-align:left">Fornecedor</th><th>UF</th><th>Custo R$</th><th>Últimas 3 compras</th><th>IPI %</th><th>IPI R$</th><th>ST %</th><th>ST R$</th><th>Frete NF R$</th><th>Total prod. NF R$</th><th>Frete %</th><th>Frete R$/un</th><th>Variação do frete</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
+      '<th>Produto</th><th style="text-align:left">Fornecedor / UF</th><th>Custo R$</th><th>IPI %</th><th>IPI R$</th><th>ST %</th><th>ST R$</th><th>Frete NF R$</th><th>Total prod. NF R$</th><th>Frete %</th><th>Frete R$/un</th><th>Custo total R$</th><th>Créd. ICMS %</th><th>Créd. ICMS R$</th><th>Créd. PIS/COFINS R$</th><th>Custo líquido R$</th><th>% Lucro (s/ preço)</th><th>Lucro R$/un</th><th>Preço tabela</th><th>Preço atualizado</th><th>Margem real</th><th>Sugerido (alvo)</th><th class="act">Aplicar</th>'+
       '</tr></thead><tbody id="fpTb"></tbody></table></div><div id="fpMais" style="margin-top:10px;text-align:center"></div>';
     fpLigaAbas();
     var tw=fpEl('fpTw');fpEl('fpEsq').onclick=function(){tw.scrollBy({left:-400,behavior:'smooth'});};fpEl('fpDir').onclick=function(){tw.scrollBy({left:400,behavior:'smooth'});};
@@ -8952,12 +8961,13 @@ function fpPill(m,alvo){var cl=m<0?'fp-bad':(m<alvo?'fp-warn':'fp-ok');return '<
 function fpDrawTable(){
   var tb=fpEl('fpTb');if(!tb)return;
   var L=fpFiltrados(),vis=L.slice(0,FP.lim);
-  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="27" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
+  tb.innerHTML=vis.length?vis.map(fpLinha).join(''):'<tr><td colspan="23" class="l" style="padding:20px;color:#78716c">Nenhum produto neste filtro.</td></tr>';
   var mais=fpEl('fpMais');
   mais.innerHTML=L.length>FP.lim?'<button type="button" class="fp-btn" id="fpMaisB">Mostrar mais ('+(L.length-FP.lim)+' restantes)</button>':'<span class="fp-mu">'+L.length+' produto(s)</span>';
   var mb=fpEl('fpMaisB');if(mb)mb.onclick=function(){FP.lim+=300;fpDrawTable();};
   tb.querySelectorAll('input[data-k]').forEach(function(i){i.onchange=fpEditar;});
   tb.querySelectorAll('button[data-apl]').forEach(function(b){b.onclick=function(){fpAplicar(b.dataset.k,b.dataset.apl);};});
+  tb.querySelectorAll('button[data-hx]').forEach(function(b){b.onclick=function(){var k=b.dataset.k;FP.abertosH=FP.abertosH||{};FP.abertosH[k]=!FP.abertosH[k];fpDrawTable();};});
   tb.querySelectorAll('button[data-cx]').forEach(function(b){b.onclick=function(){var k=b.dataset.k;FP.abertos=FP.abertos||{};FP.abertos[k]=!FP.abertos[k];fpDrawTable();};});
   tb.querySelectorAll('button[data-src]').forEach(function(b){b.onclick=function(){fpTrocarFonte(b.dataset.k);};});
 }
@@ -8986,6 +8996,13 @@ function fpFreteVar(p){
     '<div class="fp-mu">'+txtDe+': '+fpN(de,2)+'% · '+fpR(un0)+'/un</div>'+
     '<div class="fp-mu">agora: '+fpN(pctAtual,2)+'% · '+fpR(c.freteUnit)+'/un</div>';
 }
+function fpTend(p){
+  var h=(Array.isArray(p.hist)?p.hist:[]).filter(function(x){return x&&+x.valor>0;}).slice(0,3),out='';
+  if(h.length>=2){var d=(+h[0].valor/+h[h.length-1].valor-1)*100;if(d>0.05)out+=' <b style="color:#dc2626" title="Custo subiu nas últimas compras">▲</b>';else if(d<-0.05)out+=' <b style="color:#16a34a" title="Custo baixou nas últimas compras">▼</b>';}
+  var ev=Array.isArray(p.freteHist)?p.freteHist[0]:null;
+  if(ev&&Math.abs((+ev.pctPara||0)-(+ev.pctDe||0))>0.005)out+=' <b style="color:'+((+ev.pctPara>+ev.pctDe)?'#dc2626':'#16a34a')+'" title="Frete alterado">🚚</b>';
+  return out;
+}
 function fpLinha(p){
   var c=p._c,nf=p.nf,ed=p.ed||{},k=fpEsc(p._k);
   function inp(campo,val,dec,cls){var v=val==null||!isFinite(val)?'':(+val).toFixed(dec);return '<input type="text" inputmode="decimal" data-k="'+k+'" data-c="'+campo+'" value="'+v+'" class="'+(ed[campo]!=null&&ed[campo]!==''?'ed ':'')+(cls||'')+'" title="'+({ajuste:'IPI / ajuste da NF %',st:'ST %',custo:'Custo unitário',freteNF:'Frete total da NF (R$)',lucro:'% de lucro sobre o preço de venda (vazio = lucro alvo)',credIcms:'Crédito de ICMS % (vazio = pega do estado/UF)',forn:'Fornecedor (vazio = o da NF)',uf:'Estado de origem (vazio = o da NF)',codAnt:'Código anterior deste produto',prodNF:'Total dos produtos da NF (R$)'}[campo]||campo)+'" aria-label="'+campo+' '+fpEsc(p.cod)+'">';}
@@ -9009,12 +9026,11 @@ function fpLinha(p){
   return '<tr>'+
     '<td><div class="fp-nm" title="'+fpEsc(p.nome)+'">'+fpEsc(p.nome)+'</div><div class="fp-mu">'+fpEsc(p.cod||'sem código')+' '+status+'</div>'+
       '<div class="fp-lb" style="justify-content:flex-start"><span>cód. anterior</span>'+tin('codAnt',ed.codAnt,90,'—')+'</div>'+
-      '<button type="button" class="fp-btn" style="padding:1px 7px;font-size:11px;margin-top:3px" data-cx="1" data-k="'+k+'">'+(FP.abertos&&FP.abertos[p._k]?'▲ fechar cálculo':'🔍 ver cálculo')+'</button></td>'+
-    '<td class="l">'+compra+'</td>'+
-    '<td class="l">'+tin('forn',ed.forn!=null?ed.forn:(nf?nf.forn:''),130,'fornecedor')+'</td>'+
-    '<td>'+tin('uf',ed.uf!=null?ed.uf:(nf&&nf.uf?nf.uf:''),34,'UF')+'</td>'+
+      '<div style="margin-top:3px;white-space:nowrap"><button type="button" class="fp-btn" style="padding:1px 7px;font-size:11px" data-hx="1" data-k="'+k+'" title="Última compra, últimas 3 compras e variação do frete">'+(FP.abertosH&&FP.abertosH[p._k]?'▾':'▸')+' compras'+fpTend(p)+'</button> '+
+      '<button type="button" class="fp-btn" style="padding:1px 7px;font-size:11px" data-cx="1" data-k="'+k+'">'+(FP.abertos&&FP.abertos[p._k]?'▲ fechar cálculo':'🔍 ver cálculo')+'</button></div></td>'+
+    '<td class="l">'+tin('forn',ed.forn!=null?ed.forn:(nf?nf.forn:''),150,'fornecedor')+
+      '<div class="fp-lb" style="justify-content:flex-start;margin-top:3px"><span>UF</span><input type="text" data-k="'+k+'" data-c="ufForn" data-f="'+fpEsc(c.fornEf)+'" value="'+fpEsc(c.ufForn||'')+'" placeholder="UF?" maxlength="2" class="tx'+(c.fornEf&&!c.ufForn?' falta':'')+'" style="width:38px;text-align:center;text-transform:uppercase" title="Estado do fornecedor. Vale para todos os produtos desse fornecedor." aria-label="UF do fornecedor"></div></td>'+
     '<td>'+inp('custo',c.custo,2)+varTxt+'<div class="fp-mu" title="Custo da planilha">plan. '+fpR((p.pl||{}).custo)+'</div></td>'+
-    '<td style="min-width:150px">'+fpHist3(p)+'</td>'+
     '<td>'+inp('ajuste',c.ajuste,2)+'</td>'+
     '<td>'+fpR(c.custo*c.ajuste/100)+'</td>'+
     '<td>'+inp('st',c.st,2)+'</td>'+
@@ -9023,9 +9039,8 @@ function fpLinha(p){
     '<td>'+inp('prodNF',c.prodNF,2,'w')+'</td>'+
     '<td>'+(c.freteUnit?fpN(fPct,2)+'%':'—')+'</td>'+
     '<td>'+(c.freteFalta?'<span style="color:#dc2626">falta</span>':fpR(c.freteUnit))+'</td>'+
-    '<td style="min-width:150px">'+fpFreteVar(p)+'</td>'+
     '<td><b>'+fpR(c.bruto)+'</b></td>'+
-    '<td>'+inp('credIcms',c.ufCred,2)+(nf&&nf.uf?'<div class="fp-mu" title="Estado da NF de compra">NF: '+fpEsc(nf.uf)+'</div>':'<div class="fp-mu" title="Informe a alíquota de ICMS que volta como crédito">informe %</div>')+'</td>'+
+    '<td>'+inp('credIcms',c.ufCred,2)+(c.uf?'<div class="fp-mu" title="Estado do fornecedor">UF: '+fpEsc(c.uf)+'</div>':'<div class="fp-mu" title="Informe a alíquota de ICMS que volta como crédito">informe %</div>')+'</td>'+
     '<td>'+fpR(c.credIcms)+'</td>'+
     '<td>'+fpR(c.credPC)+'<div class="fp-mu">'+fpN(fpParams().credPisCofins,2)+'%</div></td>'+
     '<td><b>'+fpR(c.liq)+'</b></td>'+
@@ -9037,7 +9052,12 @@ function fpLinha(p){
     '<td>'+fpR(c.precoSug)+'<div class="fp-mu">mín. '+fpR(c.precoMin)+'</div></td>'+
     '<td class="act" style="white-space:nowrap"><button type="button" class="fp-btn fp-pri" style="padding:4px 8px" data-apl="novo" data-k="'+k+'" title="Gravar o preço atualizado como preço de tabela">✔ Aplicar</button> '+
     '<button type="button" class="fp-btn" style="padding:4px 8px" data-apl="sug" data-k="'+k+'" title="Gravar o preço sugerido (lucro alvo)">Sug.</button></td>'+
-  '</tr>'+(FP.abertos&&FP.abertos[p._k]?fpCalcLinha(p):'');
+  '</tr>'+(FP.abertosH&&FP.abertosH[p._k]?
+    '<tr class="fp-cx"><td colspan="23"><div class="fp-cxi" style="max-width:1200px"><div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start">'+
+      '<div><b style="font-size:12px;color:#b45309">Última compra</b><div style="margin-top:4px;text-align:left">'+compra+'</div><div style="margin-top:3px;text-align:left"><span class="fp-mu">custo</span> '+fpR(c.custo)+varTxt+' <span class="fp-mu">· planilha '+fpR((p.pl||{}).custo)+'</span></div></div>'+
+      '<div><b style="font-size:12px;color:#b45309">Últimas 3 compras</b><div style="margin-top:4px">'+fpHist3(p)+'</div></div>'+
+      '<div><b style="font-size:12px;color:#b45309">Variação do frete</b><div style="margin-top:4px;text-align:left">'+fpFreteVar(p)+'</div></div>'+
+    '</div></div></td></tr>':'')+(FP.abertos&&FP.abertos[p._k]?fpCalcLinha(p):'');
 }
 function fpCalcLinha(p){
   var c=p._c,nf=p.nf,P=fpParams();
@@ -9047,7 +9067,7 @@ function fpCalcLinha(p){
   var fPct=c.freteNF&&c.prodNF?c.freteNF/c.prodNF*100:0;
   var ipiV=c.custo*c.ajuste/100,stV=c.custo*c.st/100;
   var imp=c.precoNovo*c.desp/100,sobra=c.precoNovo-imp-c.liq;
-  return '<tr class="fp-cx"><td colspan="27"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
+  return '<tr class="fp-cx"><td colspan="23"><div class="fp-cxi"><b style="font-size:13px">🔍 Passo a passo do preço — '+fpEsc(p.cod)+'</b><table>'+
     T('1) Quanto custa para o produto chegar aqui')+
     L('Custo unitário do produto',fpR(c.custo),'fonte: '+fonte)+
     L('+ IPI / ajuste da nota ('+fpN(c.ajuste,2)+'%)',fpR(ipiV),'IPI, desconto ou ST que vieram no total da NF')+
@@ -9072,6 +9092,12 @@ function fpCalcLinha(p){
 }
 function fpEditar(e){
   var i=e.target,k=i.dataset.k,campo=i.dataset.c,p=FP.dados.produtos[k];if(!p)return;
+  if(campo==='ufForn'){
+    var fn=i.dataset.f||'',key=fpFornKey(fn),ufv=i.value.trim().toUpperCase().slice(0,2);if(!key)return;
+    FP.dados.fornecedores=FP.dados.fornecedores||{};
+    if(ufv){FP.dados.fornecedores[key]={nome:fn,uf:ufv};fpSalvar('fornecedores/'+key,{nome:fn,uf:ufv},'PUT');}
+    else{delete FP.dados.fornecedores[key];fpSalvar('fornecedores/'+key,null,'DELETE');}
+    FP._ufSrc=null;fpDrawKpis();fpDrawTable();return;}
   var txt=(campo==='forn'||campo==='uf'||campo==='codAnt');
   var v=i.value.trim()===''?null:(txt?(campo==='uf'?i.value.trim().toUpperCase().slice(0,2):i.value.trim()):fpNum(i.value));
   if(!txt&&i.value.trim()!==''&&v==null){i.value='';return;}
