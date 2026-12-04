@@ -8930,7 +8930,11 @@ function fpSyncPlano(bl){
     if(String(p.nome||'')!==b.nome){d.campos.nome=[p.nome,b.nome];cont.nome++;}
     if(b.cod&&String(p.cod||'')!==b.cod){d.campos.cod=[p.cod||'',b.cod];cont.cod++;}
     if(b.preco>0&&Math.abs((+pl.preco||0)-b.preco)>=0.005){d.campos.preco=[+pl.preco||0,b.preco];cont.preco++;}
-    if(b.custo>0&&Math.abs((+pl.custo||0)-b.custo)>=0.005){d.campos.custo=[+pl.custo||0,b.custo];cont.custo++;}
+    // Custo da tabela = preço de COMPRA do Bling (valor da NF). O preço de custo do Bling já tem frete por fora e impostos e fica só como referência (custoBling),
+    // senão a tabela somaria IPI/ST/frete de novo.
+    var compra=+b.compra||0;
+    if(compra>0&&Math.abs((+pl.custo||0)-compra)>=0.005){d.campos.custo=[+pl.custo||0,compra];cont.custo++;}
+    var cb=+b.custoBling||0;if(cb>0&&Math.abs((+pl.custoBling||0)-cb)>=0.005){d.campos.custoBling=[+pl.custoBling||0,cb];cont.custoBling=(cont.custoBling||0)+1;}
     if(Object.keys(d.campos).length||p.blingId!==b.id)muda.push(d);else iguais++;
     if(!Object.keys(d.campos).length)iguais+=0;
   });
@@ -8947,19 +8951,19 @@ function fpDrawSync(){
   var C=S.cont,lin=function(d){var b=d.b,c=d.campos,p=FP.dados.produtos[d.k];
     var cel=function(x,fmt){return c[x]?'<span class="fp-so">'+fpEsc(fmt(c[x][0]))+'</span> → <b>'+fpEsc(fmt(c[x][1]))+'</b>':'<span class="fp-mu">igual</span>';};
     return '<tr><td>'+fpEsc(b.cod||'s/cód')+'</td><td class="l" style="max-width:320px;white-space:normal">'+(c.nome?'<span class="fp-so">'+fpEsc(c.nome[0])+'</span><br><b>'+fpEsc(c.nome[1])+'</b>':fpEsc(p.nome))+'</td>'+
-      '<td>'+(c.cod?cel('cod',String):'<span class="fp-mu">igual</span>')+'</td><td>'+cel('custo',fpR)+'</td><td>'+cel('preco',fpR)+'</td></tr>';};
+      '<td>'+(c.cod?cel('cod',String):'<span class="fp-mu">igual</span>')+'</td><td>'+cel('custo',fpR)+'</td><td>'+cel('custoBling',fpR)+'</td><td>'+cel('preco',fpR)+'</td></tr>';};
   var tab=S.muda.slice(0,300).map(lin).join('');
   el.innerHTML='<div class="fp-card fp-sync">'+
     '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:15px">🔄 Sincronizar com o cadastro do Bling</b><span class="fp-mu">'+S.bl+' produtos ativos no Bling'+(S.em?' · lista de '+new Date(S.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'+
     '<span style="flex:1"></span><button type="button" class="fp-btn" data-sy="recarregar">Buscar de novo</button><button type="button" class="fp-btn" data-sy="fechar">Cancelar</button></div>'+
     '<div class="fp-sy-k">'+
       '<div><b>'+S.muda.length+'</b><span>produtos com mudança</span></div>'+
-      '<div><b>'+C.nome+'</b><span>nomes</span></div><div><b>'+C.cod+'</b><span>códigos</span></div><div><b>'+C.custo+'</b><span>preços de custo</span></div><div><b>'+C.preco+'</b><span>preços de venda</span></div>'+
+      '<div><b>'+C.nome+'</b><span>nomes</span></div><div><b>'+C.cod+'</b><span>códigos</span></div><div><b>'+C.custo+'</b><span>custos de compra</span></div><div><b>'+(C.custoBling||0)+'</b><span>custos Bling c/ frete</span></div><div><b>'+C.preco+'</b><span>preços de venda</span></div>'+
       '<div><b>'+S.novos.length+'</b><span>novos (só no Bling)</span></div><div><b>'+S.fora.length+'</b><span>na tabela e não achados no Bling</span></div></div>'+
-    '<p class="fp-mu" style="margin:8px 0">Vem do Bling: nome, código, preço de custo e preço de venda. Não muda: frete, IPI, ST, % de lucro, dados da NF e o que foi editado na tela. Os não achados no Bling ficam na tabela como estão.</p>'+
-    (S.muda.length?'<div class="fp-sy-t"><table><thead><tr><th>Código</th><th class="l">Produto</th><th>Código novo</th><th>Custo</th><th>Preço de venda</th></tr></thead><tbody>'+tab+'</tbody></table>'+(S.muda.length>300?'<div class="fp-mu" style="padding:6px">… e mais '+(S.muda.length-300)+'</div>':'')+'</div>':'<div class="fp-mu">Nenhum produto da tabela mudou no Bling.</div>')+
+    '<p class="fp-mu" style="margin:8px 0">Vem do Bling: nome, código, preço de compra (valor da NF, vai para a coluna Custo), preço de custo com frete e impostos (só referência, para não somar duas vezes) e preço de venda. Não muda: frete, IPI, ST, % de lucro, dados da NF e o que foi editado na tela. Os não achados no Bling ficam na tabela como estão.</p>'+
+    (S.muda.length?'<div class="fp-sy-t"><table><thead><tr><th>Código</th><th class="l">Produto</th><th>Código novo</th><th title="Preço de compra do fornecedor padrão no Bling (valor da NF)">Custo (compra NF)</th><th title="Preço de custo do Bling: com frete por fora e impostos das informações de preço da nota de entrada. Só referência.">Custo Bling c/ frete</th><th>Preço de venda</th></tr></thead><tbody>'+tab+'</tbody></table>'+(S.muda.length>300?'<div class="fp-mu" style="padding:6px">… e mais '+(S.muda.length-300)+'</div>':'')+'</div>':'<div class="fp-mu">Nenhum produto da tabela mudou no Bling.</div>')+
     (S.novos.length?'<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px"><b>'+S.novos.length+'</b> produto(s) cadastrados no Bling que não estão na tabela</summary><div class="fp-sy-t" style="max-height:200px"><table><tbody>'+
-      S.novos.slice(0,400).map(function(b){return '<tr><td>'+fpEsc(b.cod||'s/cód')+'</td><td class="l">'+fpEsc(b.nome)+'</td><td>'+fpR(b.custo)+'</td><td>'+fpR(b.preco)+'</td></tr>';}).join('')+'</tbody></table></div></details>'+
+      S.novos.slice(0,400).map(function(b){return '<tr><td>'+fpEsc(b.cod||'s/cód')+'</td><td class="l">'+fpEsc(b.nome)+'</td><td>'+fpR(+b.compra||0)+'</td><td>'+fpR(+b.custoBling||0)+'</td><td>'+fpR(b.preco)+'</td></tr>';}).join('')+'</tbody></table></div></details>'+
       '<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" data-sy="novos"'+(S.incluirNovos?' checked':'')+'> Incluir os novos na tabela</label>':'')+
     (S.fora.length?'<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px"><b>'+S.fora.length+'</b> produto(s) da tabela não achados no Bling (inativos, excluídos ou com outro código)</summary><div class="fp-mu" style="padding:6px;max-height:160px;overflow:auto">'+
       S.fora.slice(0,300).map(function(k){var p=FP.dados.produtos[k];return fpEsc((p.cod||'s/cód')+' · '+p.nome);}).join('<br>')+'</div></details>':'')+
@@ -8981,14 +8985,15 @@ function fpSyncAplicar(){
     if(c.nome){p.nome=b.nome;up[d.k+'/nome']=b.nome;}
     if(c.cod){var ant=p.cod;p.cod=b.cod;up[d.k+'/cod']=b.cod;if(ant){p.ed=p.ed||{};if(!p.ed.codAnt){p.ed.codAnt=ant;up[d.k+'/ed/codAnt']=ant;}}}
     p.pl=p.pl||{};
-    if(c.custo){p.pl.custo=b.custo;up[d.k+'/pl/custo']=b.custo;}
+    if(c.custo){p.pl.custo=+b.compra;up[d.k+'/pl/custo']=+b.compra;}
+    if(c.custoBling){p.pl.custoBling=+b.custoBling;up[d.k+'/pl/custoBling']=+b.custoBling;}
     if(c.preco){p.pl.precoAnt=+p.pl.preco||0;p.pl.preco=b.preco;up[d.k+'/pl/preco']=b.preco;up[d.k+'/pl/precoAnt']=p.pl.precoAnt;}
     if(Object.keys(c).length){up[d.k+'/sync']={em:hoje,por:por};}
   });
   var nNovos=0;
   if(S.incluirNovos)S.novos.forEach(function(b,i){
     var k='b'+b.id;if(pr[k])return;
-    var o={cod:b.cod,nome:b.nome,blingId:b.id,ordem:S.maxOrd+i+1,novo:true,pl:{custo:b.custo,preco:b.preco,ipi:0,st:0,frete:0,totNF:0,precoAnt:0},sync:{em:hoje,por:por}};
+    var o={cod:b.cod,nome:b.nome,blingId:b.id,ordem:S.maxOrd+i+1,novo:true,pl:{custo:(+b.compra>0?+b.compra:0),custoBling:+b.custoBling||0,preco:b.preco,ipi:0,st:0,frete:0,totNF:0,precoAnt:0},sync:{em:hoje,por:por}};
     pr[k]=o;up[k]=o;nNovos++;
   });
   up['../meta/blingSync']={em:hoje,por:por,bling:S.bl,atualizados:S.muda.length,novos:nNovos};

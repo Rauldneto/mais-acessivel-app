@@ -29,7 +29,8 @@
 //   GET  /proposta/lista?id=N    → % da lista de preço usada na proposta (preço na proposta ÷ preço do cadastro)
 //   POST /compra/criar           → cria pedido de compra no Bling (Cotação avulsa › Outros: um por fornecedor)
 //                             para a aba Compras › Cotação compra. Precisa do escopo "Pedidos de compra" no app do Bling.
-//   GET  /produtos-lista[?forcar=1] → todos os produtos ATIVOS do Bling (id, código, nome, preço de venda, preço de custo, unidade),
+//   GET  /produtos-lista[?forcar=1] → todos os produtos ATIVOS do Bling (id, código, nome, preço de venda, preço de COMPRA do fornecedor
+//                             padrão = valor da NF, e preço de CUSTO = com frete por fora e impostos das informações de preço),
 //                             para sincronizar a aba Formação de preço. Cache de 10 min.
 //   GET  /produtos-fornecedores?ids=1,2,3 → códigos que cada fornecedor usa para esses produtos (cadastro do Bling),
 //                             usados como pista para ligar a cotação do fornecedor aos itens do pedido. Cache de 1 dia.
@@ -497,6 +498,16 @@ export default {
           id: x.id, cod: String(x.codigo || '').trim(), nome: String(x.nome || '').trim(),
           preco: Number(x.preco || 0), custo: Number(x.precoCusto || 0), un: x.unidade || '', pai: x.idProdutoPai || 0, formato: x.formato || '',
         }));
+        // preço de compra (valor da NF) e preço de custo (com frete por fora/impostos das "informações de preço" da nota de entrada)
+        // do fornecedor padrão de cada produto
+        const forn = await paginas(env, '/produtos/fornecedores', 60).catch(() => []);
+        const pf = {};
+        for (const f of forn) {
+          const pid = f && f.produto && f.produto.id; if (!pid) continue;
+          const atual = pf[pid];
+          if (!atual || (f.padrao && !atual.padrao)) pf[pid] = { padrao: !!f.padrao, compra: Number(f.precoCompra || 0), custo: Number(f.precoCusto || 0), fornId: (f.fornecedor && f.fornecedor.id) || 0 };
+        }
+        produtos.forEach(p => { const f = pf[p.id]; p.compra = f ? f.compra : 0; p.custoBling = f && f.custo ? f.custo : p.custo; p.fornId = f ? f.fornId : 0; });
         const out = { em: new Date().toISOString(), total: produtos.length, produtos };
         await env.BLING_KV.put('prod:lista', JSON.stringify(out), { expirationTtl: 600 });
         return resp({ ok: true, ...out });
