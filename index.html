@@ -17368,6 +17368,8 @@ function gvCarregar(){
     if(!c||!c.sheetId)throw new Error('a planilha do robô ainda não foi ligada (aba Regiões › ligar planilha)');
     return Promise.all([grSheet(c.sheetId,'dia'),grSheet(c.sheetId,'acoes').catch(function(){return [];})]);
   }).then(function(v){
+    // Se a aba 'dia' não existe, o Google devolve a 1ª aba (geo), que não tem as colunas canal/impr/conv: os números sairiam errados (conversões = 0).
+    if(v[0].length&&!('conv' in v[0][0]&&'canal' in v[0][0]))throw new Error('a aba "dia" ainda não existe na planilha do robô (o Google devolveu outra aba). O robô colado no Google Ads precisa da versão nova (googleads/robo-regioes.js), que grava o histórico por dia. Até lá, use a tela Hoje, que está correta');
     var d=v[0].filter(function(r){return /^\d{4}-\d{2}-\d{2}$/.test(r.data||'');}).map(function(r){return {data:r.data,camp:r.campanha,canal:r.canal,gasto:grNum(r.gasto),impr:grNum(r.impr),cliques:grNum(r.cliques),conv:grNum(r.conv)};});
     if(!d.length)throw new Error('a aba "dia" está vazia: o robô precisa da versão nova (googleads/robo-regioes.js) colada no Google Ads');
     GV.dia=d;GV.acoes=v[1]||[];
