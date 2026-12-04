@@ -9094,15 +9094,16 @@ function fpDrawUF(){
     fpSalvar('params/credUF',c,'PUT');fpToast('Crédito de ICMS de '+u+(v==null?' removido':' = '+fpP(v)));};});
 }
 // Painel de informações da tabela. Por enquanto: quantos campos estão com valor zerado, por coluna (clique filtra os produtos).
-var FP_ZERO=[['preco','Preço de venda',function(c){return c.precoNovo;}]];
+var FP_ZERO=[['custo','Compra zerada',function(c){return c.custo;}],['preco','Venda final calculada zerada',function(c){return c.precoNovo;}],['bling','Venda no Bling zerada',function(c){return c.precoAtual;}]];
 function fpZeroCampo(p,id){var z=FP_ZERO.filter(function(x){return x[0]===id;})[0];if(!z)return false;var v=+z[2](p._c);return !(isFinite(v)&&Math.abs(v)>=0.005);}
 function fpAvisoZerados(L){
-  var z=L.filter(function(p){return fpZeroCampo(p,'preco');});if(!z.length)return;
+  var z=L.filter(function(p){return FP_ZERO.some(function(f){return fpZeroCampo(p,f[0]);});});if(!z.length)return;
   var cods=z.map(function(p){return p.cod||p.nome;}).sort(),sig=z.length+'|'+cods.slice(0,20).join(',');
-  var ult='';try{ult=localStorage.getItem('fpZeroAviso')||'';}catch(e){}
+  var ult='';try{ult=localStorage.getItem('fpZeroAviso2')||'';}catch(e){}
   if(ult===sig)return;
-  try{localStorage.setItem('fpZeroAviso',sig);}catch(e){}
-  var tx=z.length+' produto'+(z.length===1?'':'s')+' com preço de venda zerado: '+cods.slice(0,3).join(', ')+(z.length>3?'…':'')+'. O Bling não aceita preço 0.';
+  try{localStorage.setItem('fpZeroAviso2',sig);}catch(e){}
+  var nc=z.filter(function(p){return fpZeroCampo(p,'custo');}).length,nv=z.filter(function(p){return fpZeroCampo(p,'preco')||fpZeroCampo(p,'bling');}).length;
+  var tx=z.length+' produto'+(z.length===1?'':'s')+' com valor zerado ('+nc+' sem compra, '+nv+' sem venda). O Bling não aceita preço 0.';
   fpToast('⚠️ '+tx);
   try{if(window.Notification&&Notification.permission==='granted')new Notification('⚠️ Formação de preço',{body:tx,tag:'fp-zero',icon:'logo.jpg'});}catch(e){}
 }
@@ -9112,9 +9113,9 @@ function fpDrawKpis(){
     var L=fpLista(),tot=0,prods=0,por=FP_ZERO.map(function(z){var n=L.filter(function(p){return fpZeroCampo(p,z[0]);}).length;tot+=n;return [z[0],z[1],n];});
     prods=L.filter(function(p){return FP_ZERO.some(function(z){return fpZeroCampo(p,z[0]);});}).length;
     var fz=String(FP.filtro).indexOf('z:')===0?FP.filtro.slice(2):'';
-    el.innerHTML='<div class="fp-zero"><div class="fp-zt"><span class="fp-zn">'+tot.toLocaleString('pt-BR')+'</span><span><b>produto'+(tot===1?'':'s')+' com preço de venda zerado</b><br><span class="fp-mu">em '+prods+' de '+L.length+' produto'+(L.length===1?'':'s')+'. Não pode subir assim para o Bling. Clique para ver quais.</span></span></div>'+
+    el.innerHTML='<div class="fp-zero"><div class="fp-zt"><span class="fp-zn">'+prods.toLocaleString('pt-BR')+'</span><span><b>produto'+(prods===1?'':'s')+' com compra ou venda zerada</b><br><span class="fp-mu">de '+L.length+' produtos. O Bling não aceita valor 0. Clique para ver quais.</span></span></div>'+
       '<div class="fp-zc">'+por.filter(function(x){return x[2]>0;}).map(function(x){return '<button type="button" class="fp-chip'+(fz===x[0]?' on':'')+'" data-z="'+x[0]+'">'+fpEsc(x[1])+' <b>'+x[2]+'</b></button>';}).join('')+
-      (fz?'<button type="button" class="fp-chip" data-z="">✕ Mostrar todos</button>':'')+(tot?'':'<span class="fp-mu">Nenhum produto com preço zerado.</span>')+'</div></div>';
+      (fz?'<button type="button" class="fp-chip" data-z="">✕ Mostrar todos</button>':'')+(prods?'':'<span class="fp-mu">Nenhum produto com compra ou venda zerada.</span>')+'</div></div>';
     fpAvisoZerados(L);
     el.querySelectorAll('[data-z]').forEach(function(b){b.onclick=function(){var z=b.dataset.z;FP.filtro=z&&FP.filtro!=='z:'+z?'z:'+z:'todos';FP.lim=150;fpDrawKpis();fpDrawTable();};});
     return;
