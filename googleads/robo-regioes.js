@@ -141,6 +141,17 @@ function gravaResumo(ss, tz) {
   var res = [['chave', 'valor'], ['gerado', Utilities.formatDate(hoje, tz, "yyyy-MM-dd'T'HH:mm")], ['ref', d(1)],
     ['gasto', r2(o.gasto)], ['conv', r2(o.conv)], ['cliques', o.cliques], ['impr', o.impr], ['cpc', cpc == null ? '' : r2(cpc)], ['cpa', cpa == null ? '' : r2(cpa)],
     ['m7_gasto', r2(m.gasto)], ['m7_conv', r2(m.conv)], ['m7_cliques', r2(m.cliques)], ['m7_impr', r2(m.impr)], ['m7_cpc', cpcM == null ? '' : r2(cpcM)], ['m7_cpa', cpaM == null ? '' : r2(cpaM)]];
+  // Hoje até agora x mesmas horas na média dos 7 dias (para o vigia acompanhar durante o dia) e últimos 3 dias x 7 anteriores (tendência)
+  try {
+    var H = Number(Utilities.formatDate(hoje, tz, 'H')), hj = soma(linhasCampanhas("segments.date = '" + d(0) + "' AND segments.hour < " + H)),
+        h7 = soma(linhasCampanhas("segments.date BETWEEN '" + d(7) + "' AND '" + d(1) + "' AND segments.hour < " + H));
+    res.push(['hoje_ate_hora', H], ['hoje_gasto', r2(hj.gasto)], ['hoje_conv', r2(hj.conv)], ['hoje_cliques', hj.cliques], ['hoje_impr', hj.impr],
+      ['hoje_cpc', hj.cliques ? r2(hj.gasto / hj.cliques) : ''], ['h7_gasto', r2(h7.gasto / 7)], ['h7_conv', r2(h7.conv / 7)], ['h7_cliques', r2(h7.cliques / 7)],
+      ['h7_impr', r2(h7.impr / 7)], ['h7_cpc', h7.cliques ? r2(h7.gasto / h7.cliques) : '']);
+    var u3 = soma(linhasCampanhas("segments.date BETWEEN '" + d(3) + "' AND '" + d(1) + "'")), a7 = soma(linhasCampanhas("segments.date BETWEEN '" + d(10) + "' AND '" + d(4) + "'"));
+    res.push(['u3_gasto', r2(u3.gasto / 3)], ['u3_conv', r2(u3.conv / 3)], ['u3_cliques', r2(u3.cliques / 3)], ['u3_cpc', u3.cliques ? r2(u3.gasto / u3.cliques) : ''], ['u3_cpa', u3.conv ? r2(u3.gasto / u3.conv) : ''],
+      ['a7_gasto', r2(a7.gasto / 7)], ['a7_conv', r2(a7.conv / 7)], ['a7_cliques', r2(a7.cliques / 7)], ['a7_cpc', a7.cliques ? r2(a7.gasto / a7.cliques) : ''], ['a7_cpa', a7.conv ? r2(a7.gasto / a7.conv) : '']);
+  } catch (e) { Logger.log('Hoje/tendência falhou: ' + e); }
   Object.keys(ontem).forEach(function (k) { var c = ontem[k]; res.push(['campanha:' + c.nome, c.status + ' | gasto ' + r2(c.gasto) + ' | conv ' + r2(c.conv) + ' | cliques ' + c.cliques]); });
   // orçamento e status das ativas
   var orc = {}, it = AdsApp.search("SELECT campaign.name, campaign_budget.amount_micros FROM campaign WHERE campaign.status = 'ENABLED'");
