@@ -21012,7 +21012,7 @@ function blgPagCartoes(lista){
       '</div>'+
       '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">'+
         (st==='pago'?'<span style="color:#34ad61;font-weight:700">✓ Já está pago</span>':
-          x.parcelasOk?(abertasPix.length?abertasPix.map(function(c){var i=parcs.indexOf(c);return '<button class="blg-btn" data-a="pagGerarParc" data-k="'+blgEsc(k+'##'+c.chave)+'"'+(BLG.pagAtualizando?' disabled':'')+'>'+BLG_IC.pix+' Gerar PIX'+(parcs.length>1?' da '+(i+1)+'ª · R$ '+blgMoeda(c.valor)+(c.venc?' (venc. '+blgData(c.venc)+')':''):'')+'</button>';}).join(''):
+          x.parcelasOk?(abertasPix.length?abertasPix.map(function(c){var i=parcs.indexOf(c);if(c.pix)return '<button class="blg-btn sec" data-a="verPixParc" data-k="'+blgEsc(c.pix.txid)+'" onclick="BLG.sel=\''+blgEsc(k)+'\'">'+BLG_IC.pix+' Ver PIX já gerado'+(parcs.length>1?' da '+(i+1)+'ª · R$ '+blgMoeda(c.valor):'')+' (vale até '+blgDataHora(c.pix.validoAte)+')</button>';return '<button class="blg-btn" data-a="pagGerarParc" data-k="'+blgEsc(k+'##'+c.chave)+'"'+(BLG.pagAtualizando?' disabled':'')+'>'+BLG_IC.pix+' Gerar PIX'+(parcs.length>1?' da '+(i+1)+'ª · R$ '+blgMoeda(c.valor)+(c.venc?' (venc. '+blgData(c.venc)+')':''):'')+'</button>';}).join(''):
             '<span style="color:var(--tx2);align-self:center">Nenhuma parcela em aberto com forma <b>PIX</b> neste '+(x.tipo==='nota'?'documento':'pedido')+'.</span>'):
           blgTemPix(x)?'<button class="blg-btn" data-a="pagGerar" data-k="'+blgEsc(k)+'">'+BLG_IC.pix+' Gerar PIX</button>':
           '<span style="color:var(--tx2);align-self:center">A forma de pagamento é <b>'+blgEsc((x.formas||[]).join(', ')||x.formaNome||'—')+'</b>: PIX só para pedido/NF com forma PIX. Para outra cobrança, selecione e use <b>Nova cobrança</b> ao lado.</span>')+
@@ -22569,6 +22569,7 @@ function blgAcao(a){
   if(a==='crzBaixarSug'){var Ds=CRZ.det[CRZ.dia];if(!Ds)return;var pz=String(BLG._k).split('|'),q2=(Ds.sicoob||[]).filter(function(q){return q.chave===pz[0];})[0];if(!q2)return;var sg=(q2.sugestoes||[]).filter(function(z){return String(z.contaId)===pz[1];})[0];if(!sg)return;
     var at=Math.round((Date.parse(q2.data)-Date.parse(sg.venc||q2.data))/864e5);crzBaixar([{tipo:q2.tipo,docOk:!!sg.doc,pagador:q2.nome||'',docCliente:sg.docCliente||'',cliente:sg.cliente||'',numero:sg.numero||'',contaId:sg.contaId,valor:Math.min(sg.valor,q2.valor),juros:Math.max(0,Math.round((q2.valor-sg.valor)*100)/100),data:q2.data,atraso:at,venc:sg.venc,desc:crzTipoTxt(q2.tipo)+(q2.nome?' de '+q2.nome:'')}]);return;}
   if(a==='fecharPix'&&x){var kf=BLG.sel;BLG.pixFechado[kf]=1;delete BLG.pix[kf];blgDraw();return;}
+  if(a==='verPixParc'){var xv=(BLG.dados||[]).filter(function(y){return (y.pixAtivos||[]).some(function(q){return q.txid===BLG._k;});})[0];if(xv&&(!x||blgChave(x)!==blgChave(xv))){BLG.sel=blgChave(xv);x=xv;}}
   if(a==='verPixParc'&&x){var v=(x.pixAtivos||[]).filter(function(q){return q.txid===BLG._k;})[0];if(!v)return;var kv=BLG.sel;
     var pr=blgParcelas(x).filter(function(c){return c.chave===v.parcela;})[0];
     BLG.pix[kv]={valor:v.valor,copia:v.copia,txid:v.txid,curto:v.curto||'',validade:blgDataHora(v.validoAte),restaurado:true,criado:v.criado,usuario:v.usuario,parcela:v.parcela||'',
