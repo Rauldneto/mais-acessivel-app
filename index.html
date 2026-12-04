@@ -8689,6 +8689,11 @@ function fpCss(){
   '.fp-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}'+
   '.fp-params label{display:block;font-size:11px;font-weight:600;color:#78716c;margin-bottom:3px}'+
   '.fp-params input[type=number]{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px 8px;border:1px solid #d6d3d1;border-radius:6px}'+
+  '.fp-sync{border-color:#1a73e8}.fp-sy-k{display:flex;flex-wrap:wrap;gap:8px}.fp-sy-k>div{background:#f1f5f9;border-radius:10px;padding:8px 12px;min-width:92px}'+
+  '.fp-sy-k b{display:block;font-size:20px;color:#0f172a}.fp-sy-k span{font-size:11.5px;color:#64748b}'+
+  '.fp-sy-t{max-height:380px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}.fp-sy-t table{width:100%;border-collapse:collapse;font-size:12.5px}.fp-sy-t th,.fp-sy-t td{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif!important}'+
+  '.fp-sy-t th,.fp-sy-t td{padding:5px 8px;border-bottom:1px solid #f1f5f9;text-align:right;vertical-align:top}.fp-sy-t th{position:sticky;top:0;background:#f8fafc;font-size:11px;text-transform:uppercase;color:#64748b}'+
+  '.fp-sy-t .l{text-align:left}.fp-so{color:#94a3b8;text-decoration:line-through}'+
   '.fp-zero{display:flex;flex-wrap:wrap;align-items:center;gap:14px;background:#fff;border:1px solid #dadce0;border-left:5px solid #f9ab00;border-radius:12px;padding:12px 16px;margin-bottom:12px}'+
   '.fp-zt{display:flex;align-items:center;gap:12px;font-size:13px;color:#202124}.fp-zn{font-size:30px;font-weight:700;color:#b45309;line-height:1}'+
   '.fp-zc{display:flex;flex-wrap:wrap;gap:6px;flex:1}'+
@@ -8869,13 +8874,16 @@ function renderFormacaoPreco(){
   wrap.innerHTML=
     '<div class="fp-head"><div><h2>💲 Formação de preço</h2><div class="fp-sub" id="fpMeta">Carregando…</div></div><span style="flex:1"></span>'+
     '<span class="fp-mu" id="fpStatus"></span>'+
-    '<button type="button" class="fp-btn" id="fpReload">🔄 Recarregar</button>'+
+    '<button type="button" class="fp-btn fp-pri" id="fpSyncB" title="Traz nome, código, preço de custo e preço de venda do cadastro de produtos do Bling">🔄 Sincronizar com o Bling</button>'+
+    '<button type="button" class="fp-btn" id="fpReload">↻ Recarregar</button>'+
     '<button type="button" class="fp-btn" id="fpXls">⬇️ Exportar Excel</button>'+
     '<button type="button" class="fp-btn" id="fpImp">📥 Importar base</button><input type="file" id="fpFile" accept=".json" style="display:none"></div>'+
-    '<div id="fpErr"></div>'+
+    '<div id="fpErr"></div><div id="fpSync"></div>'+
     '<div id="fpBody"></div><div id="fpToast"></div>';
   FP.root=wrap;
   wrap.querySelector('#fpReload').onclick=fpCarregar;
+  wrap.querySelector('#fpSyncB').onclick=function(){if(!FP.dados||!FP.dados.produtos){fpToast('Carregue a base primeiro');return;}fpSyncBuscar(false);};
+  setTimeout(fpDrawSync,0);
   wrap.querySelector('#fpXls').onclick=fpExportar;
   var fi=wrap.querySelector('#fpFile');
   wrap.querySelector('#fpImp').onclick=function(){fi.click();};
@@ -8889,6 +8897,111 @@ function renderFormacaoPreco(){
   setTimeout(fpDraw,0);
   return wrap;
 }
+// ---- Sincronizar com o cadastro de produtos do Bling ----
+// Traz do Bling: nome, código, preço de venda (preço da tabela) e preço de custo. Não mexe em frete, IPI, ST, lucro, NF nem edições.
+// Casa pelo id do Bling (depois da 1ª vez), senão pelo código, senão pelo nome. Produto do Bling que não está na tabela entra como novo.
+function fpNormNome(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();}
+function fpSyncBuscar(forcar){
+  if(FP.sync&&FP.sync.carr)return;
+  FP.sync={carr:true};fpDrawSync();
+  var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
+  cfg.then(function(){if(!blgUrl())throw new Error('O endereço do Worker do Bling não está configurado (aba Financeiro › BLING).');return blgApi('/produtos-lista'+(forcar?'?forcar=1':''));})
+  .then(function(r){
+    if(!r||!r.ok){var e=(r&&r.erro)||'Falhou';if(/Rota inexistente/.test(e))e='O Worker do Bling ainda não tem a lista de produtos. Atualize o código do Worker na Cloudflare (arquivo worker-bling.js).';
+      else if(/refresh token|invalid_grant|recusou o acesso/i.test(e))e='A conexão com o Bling expirou. Reconecte em Financeiro › BLING.';throw new Error(e);}
+    FP.sync=fpSyncPlano(r.produtos||[]);FP.sync.em=r.em;fpDrawSync();
+  }).catch(function(e){FP.sync={erro:String(e&&e.message||e)};fpDrawSync();});
+}
+function fpSyncPlano(bl){
+  var pr=(FP.dados&&FP.dados.produtos)||{},ks=Object.keys(pr);
+  var porId={},porCod={},porNome={};
+  ks.forEach(function(k){var p=pr[k];if(!p)return;if(p.blingId)porId[p.blingId]=k;if(p.cod)porCod[String(p.cod).trim().toUpperCase()]=k;var n=fpNormNome(p.nome);if(n&&!porNome[n])porNome[n]=k;});
+  // códigos repetidos no Bling: não casa por código (ambíguo)
+  var codN={};bl.forEach(function(b){if(b.cod){var c=b.cod.toUpperCase();codN[c]=(codN[c]||0)+1;}});
+  var usados={},muda=[],novos=[],iguais=0,cont={nome:0,cod:0,preco:0,custo:0};
+  var maxOrd=ks.reduce(function(m,k){return Math.max(m,+(pr[k]&&pr[k].ordem)||0);},0);
+  bl.forEach(function(b){
+    var c=b.cod?b.cod.toUpperCase():'',k=porId[b.id];
+    if(k==null&&c&&codN[c]===1)k=porCod[c];
+    if(k==null){var n=fpNormNome(b.nome);if(n&&porNome[n]!=null&&!pr[porNome[n]].blingId)k=porNome[n];}
+    if(k!=null&&usados[k])k=null;
+    if(k==null){if(b.formato==='V')return;novos.push(b);return;}
+    usados[k]=1;var p=pr[k],pl=p.pl||{},d={k:k,b:b,campos:{}};
+    if(String(p.nome||'')!==b.nome){d.campos.nome=[p.nome,b.nome];cont.nome++;}
+    if(b.cod&&String(p.cod||'')!==b.cod){d.campos.cod=[p.cod||'',b.cod];cont.cod++;}
+    if(b.preco>0&&Math.abs((+pl.preco||0)-b.preco)>=0.005){d.campos.preco=[+pl.preco||0,b.preco];cont.preco++;}
+    if(b.custo>0&&Math.abs((+pl.custo||0)-b.custo)>=0.005){d.campos.custo=[+pl.custo||0,b.custo];cont.custo++;}
+    if(Object.keys(d.campos).length||p.blingId!==b.id)muda.push(d);else iguais++;
+    if(!Object.keys(d.campos).length)iguais+=0;
+  });
+  var fora=ks.filter(function(k){return pr[k]&&pr[k].nome&&!usados[k];});
+  return {bl:bl.length,muda:muda.filter(function(d){return Object.keys(d.campos).length;}),soId:muda.filter(function(d){return !Object.keys(d.campos).length;}),
+    novos:novos,fora:fora,iguais:iguais,cont:cont,maxOrd:maxOrd,incluirNovos:true};
+}
+function fpDrawSync(){
+  var el=fpEl('fpSync');if(!el)return;var S=FP.sync;
+  if(!S){el.innerHTML='';return;}
+  if(S.carr){el.innerHTML='<div class="fp-card">⏳ Buscando os produtos cadastrados no Bling… (pode levar até 1 minuto)</div>';return;}
+  if(S.erro){el.innerHTML='<div class="fp-card" role="alert" style="border-color:#fecaca;background:#fef2f2;color:#991b1b">⚠️ '+fpEsc(S.erro)+' <button type="button" class="fp-btn" data-sy="fechar" style="margin-left:8px">Fechar</button></div>';fpLigaSync(el);return;}
+  if(S.feito){el.innerHTML='<div class="fp-card" style="border-color:#b7e1c1;background:#f0faf3">✅ '+fpEsc(S.feito)+' <button type="button" class="fp-btn" data-sy="fechar" style="margin-left:8px">Fechar</button></div>';fpLigaSync(el);return;}
+  var C=S.cont,lin=function(d){var b=d.b,c=d.campos,p=FP.dados.produtos[d.k];
+    var cel=function(x,fmt){return c[x]?'<span class="fp-so">'+fpEsc(fmt(c[x][0]))+'</span> → <b>'+fpEsc(fmt(c[x][1]))+'</b>':'<span class="fp-mu">igual</span>';};
+    return '<tr><td>'+fpEsc(b.cod||'s/cód')+'</td><td class="l" style="max-width:320px;white-space:normal">'+(c.nome?'<span class="fp-so">'+fpEsc(c.nome[0])+'</span><br><b>'+fpEsc(c.nome[1])+'</b>':fpEsc(p.nome))+'</td>'+
+      '<td>'+(c.cod?cel('cod',String):'<span class="fp-mu">igual</span>')+'</td><td>'+cel('custo',fpR)+'</td><td>'+cel('preco',fpR)+'</td></tr>';};
+  var tab=S.muda.slice(0,300).map(lin).join('');
+  el.innerHTML='<div class="fp-card fp-sync">'+
+    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:15px">🔄 Sincronizar com o cadastro do Bling</b><span class="fp-mu">'+S.bl+' produtos ativos no Bling'+(S.em?' · lista de '+new Date(S.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'')+'</span>'+
+    '<span style="flex:1"></span><button type="button" class="fp-btn" data-sy="recarregar">Buscar de novo</button><button type="button" class="fp-btn" data-sy="fechar">Cancelar</button></div>'+
+    '<div class="fp-sy-k">'+
+      '<div><b>'+S.muda.length+'</b><span>produtos com mudança</span></div>'+
+      '<div><b>'+C.nome+'</b><span>nomes</span></div><div><b>'+C.cod+'</b><span>códigos</span></div><div><b>'+C.custo+'</b><span>preços de custo</span></div><div><b>'+C.preco+'</b><span>preços de venda</span></div>'+
+      '<div><b>'+S.novos.length+'</b><span>novos (só no Bling)</span></div><div><b>'+S.fora.length+'</b><span>na tabela e não achados no Bling</span></div></div>'+
+    '<p class="fp-mu" style="margin:8px 0">Vem do Bling: nome, código, preço de custo e preço de venda. Não muda: frete, IPI, ST, % de lucro, dados da NF e o que foi editado na tela. Os não achados no Bling ficam na tabela como estão.</p>'+
+    (S.muda.length?'<div class="fp-sy-t"><table><thead><tr><th>Código</th><th class="l">Produto</th><th>Código novo</th><th>Custo</th><th>Preço de venda</th></tr></thead><tbody>'+tab+'</tbody></table>'+(S.muda.length>300?'<div class="fp-mu" style="padding:6px">… e mais '+(S.muda.length-300)+'</div>':'')+'</div>':'<div class="fp-mu">Nenhum produto da tabela mudou no Bling.</div>')+
+    (S.novos.length?'<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px"><b>'+S.novos.length+'</b> produto(s) cadastrados no Bling que não estão na tabela</summary><div class="fp-sy-t" style="max-height:200px"><table><tbody>'+
+      S.novos.slice(0,400).map(function(b){return '<tr><td>'+fpEsc(b.cod||'s/cód')+'</td><td class="l">'+fpEsc(b.nome)+'</td><td>'+fpR(b.custo)+'</td><td>'+fpR(b.preco)+'</td></tr>';}).join('')+'</tbody></table></div></details>'+
+      '<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px"><input type="checkbox" data-sy="novos"'+(S.incluirNovos?' checked':'')+'> Incluir os novos na tabela</label>':'')+
+    (S.fora.length?'<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13px"><b>'+S.fora.length+'</b> produto(s) da tabela não achados no Bling (inativos, excluídos ou com outro código)</summary><div class="fp-mu" style="padding:6px;max-height:160px;overflow:auto">'+
+      S.fora.slice(0,300).map(function(k){var p=FP.dados.produtos[k];return fpEsc((p.cod||'s/cód')+' · '+p.nome);}).join('<br>')+'</div></details>':'')+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" class="fp-btn fp-pri" data-sy="aplicar">✔ Atualizar a tabela</button></div></div>';
+  fpLigaSync(el);
+}
+function fpLigaSync(el){
+  el.querySelectorAll('[data-sy]').forEach(function(b){
+    var a=b.dataset.sy;
+    if(a==='novos'){b.onchange=function(){FP.sync.incluirNovos=b.checked;};return;}
+    b.onclick=function(){if(a==='fechar'){FP.sync=null;fpDrawSync();}else if(a==='recarregar')fpSyncBuscar(true);else if(a==='aplicar')fpSyncAplicar();};
+  });
+}
+function fpSyncAplicar(){
+  var S=FP.sync;if(!S||!S.muda)return;
+  var pr=FP.dados.produtos,up={},hoje=new Date().toISOString(),por=STATE.usuarioLogado||'';
+  S.muda.concat(S.soId).forEach(function(d){var p=pr[d.k],c=d.campos,b=d.b;
+    p.blingId=b.id;up[d.k+'/blingId']=b.id;
+    if(c.nome){p.nome=b.nome;up[d.k+'/nome']=b.nome;}
+    if(c.cod){var ant=p.cod;p.cod=b.cod;up[d.k+'/cod']=b.cod;if(ant){p.ed=p.ed||{};if(!p.ed.codAnt){p.ed.codAnt=ant;up[d.k+'/ed/codAnt']=ant;}}}
+    p.pl=p.pl||{};
+    if(c.custo){p.pl.custo=b.custo;up[d.k+'/pl/custo']=b.custo;}
+    if(c.preco){p.pl.precoAnt=+p.pl.preco||0;p.pl.preco=b.preco;up[d.k+'/pl/preco']=b.preco;up[d.k+'/pl/precoAnt']=p.pl.precoAnt;}
+    if(Object.keys(c).length){up[d.k+'/sync']={em:hoje,por:por};}
+  });
+  var nNovos=0;
+  if(S.incluirNovos)S.novos.forEach(function(b,i){
+    var k='b'+b.id;if(pr[k])return;
+    var o={cod:b.cod,nome:b.nome,blingId:b.id,ordem:S.maxOrd+i+1,novo:true,pl:{custo:b.custo,preco:b.preco,ipi:0,st:0,frete:0,totNF:0,precoAnt:0},sync:{em:hoje,por:por}};
+    pr[k]=o;up[k]=o;nNovos++;
+  });
+  up['../meta/blingSync']={em:hoje,por:por,bling:S.bl,atualizados:S.muda.length,novos:nNovos};
+  var meta=up['../meta/blingSync'];delete up['../meta/blingSync'];
+  if(!Object.keys(up).length){FP.sync={feito:'Nada para atualizar.'};fpDrawSync();return;}
+  FP.sync={carr:true};fpDrawSync();
+  // grava em blocos (o Firebase aceita bem até alguns milhares de caminhos por PATCH)
+  var chaves=Object.keys(up),blocos=[];for(var i=0;i<chaves.length;i+=1500){var o={};chaves.slice(i,i+1500).forEach(function(c){o[c]=up[c];});blocos.push(o);}
+  blocos.reduce(function(pm,o){return pm.then(function(){return fetch(FIREBASE_DB+'/formacaoPreco/produtos.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);});});},Promise.resolve())
+  .then(function(){FP.dados.meta=FP.dados.meta||{};FP.dados.meta.blingSync=meta;return fetch(FIREBASE_DB+'/formacaoPreco/meta/blingSync.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(meta)});})
+  .then(function(){FP.sync={feito:'Tabela atualizada com o Bling: '+S.muda.length+' produto(s) atualizado(s)'+(nNovos?', '+nNovos+' novo(s) incluído(s)':'')+'. Frete, IPI, ST e lucro não foram alterados.'};FP._rend='';fpDraw();fpDrawSync();})
+  .catch(function(e){FP.sync={erro:'Não foi possível gravar ('+e.message+'). Recarregue a tela e tente de novo.'};fpDrawSync();});
+}
 function fpDrawStatus(){var s=fpEl('fpStatus');if(s)s.textContent=FP.salvando?'☁️ Salvando…':(FP.dados?'☁️ Salvo':'');}
 function fpDraw(){
   if(!FP.root||!document.body.contains(FP.root))return;
@@ -8900,7 +9013,7 @@ function fpDraw(){
   if(!FP.dados||!FP.dados.produtos){meta.textContent='Base ainda não carregada';
     body.innerHTML='<div class="fp-card"><b>Comece pela base de preços</b><p style="font-size:13px;color:#57534e;margin:6px 0 0">A base junta a sua planilha de preços com as últimas NFs de compra do Bling. Use <b>📥 Importar base</b> para carregar o arquivo <code>base-formacao-preco.json</code>.</p></div>';return;}
   var m=FP.dados.meta||{};
-  meta.textContent=Object.keys(FP.dados.produtos).length+' produtos · NFs de compra de '+fpDt(m.nfDe)+' a '+fpDt(m.nfAte)+' ('+(m.qtdNF||0)+' notas) · base gerada em '+fpDt(m.geradoEm);
+  meta.textContent=Object.keys(FP.dados.produtos).length+' produtos · NFs de compra de '+fpDt(m.nfDe)+' a '+fpDt(m.nfAte)+' ('+(m.qtdNF||0)+' notas) · base gerada em '+fpDt(m.geradoEm)+(m.blingSync?' · sincronizado com o Bling em '+new Date(m.blingSync.em).toLocaleDateString('pt-BR'):'');
   var abas='<div class="fp-bar" style="border-bottom:2px solid #e7e5e4;padding-bottom:0;margin-bottom:14px;gap:0">'+
     [['tabela','📋 Tabela de preços'],['param','⚙️ Parâmetros']].map(function(t){var on=FP.aba===t[0];
       return '<button type="button" data-aba="'+t[0]+'" style="font:inherit;font-size:13px;font-weight:'+(on?'700':'500')+';cursor:pointer;border:none;background:none;padding:8px 16px;margin-bottom:-2px;border-bottom:3px solid '+(on?'#d97706':'transparent')+';color:'+(on?'#b45309':'#78716c')+'">'+t[1]+'</button>';}).join('')+'</div>';

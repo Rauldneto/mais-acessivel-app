@@ -29,6 +29,8 @@
 //   GET  /proposta/lista?id=N    → % da lista de preço usada na proposta (preço na proposta ÷ preço do cadastro)
 //   POST /compra/criar           → cria pedido de compra no Bling (Cotação avulsa › Outros: um por fornecedor)
 //                             para a aba Compras › Cotação compra. Precisa do escopo "Pedidos de compra" no app do Bling.
+//   GET  /produtos-lista[?forcar=1] → todos os produtos ATIVOS do Bling (id, código, nome, preço de venda, preço de custo, unidade),
+//                             para sincronizar a aba Formação de preço. Cache de 10 min.
 //   GET  /produtos-fornecedores?ids=1,2,3 → códigos que cada fornecedor usa para esses produtos (cadastro do Bling),
 //                             usados como pista para ligar a cotação do fornecedor aos itens do pedido. Cache de 1 dia.
 //   GET  /boletos, POST /boletos/verificar|vincular|ignorar|simular|simular/passo → boletos Sicoob liquidados (ver o fim do arquivo)
@@ -486,6 +488,18 @@ export default {
         const numero = String(url.searchParams.get('numero') || '').replace(/\D/g, '');
         if (!numero) return resp({ ok: false, erro: 'Informe o número da cotação (proposta comercial)' }, 400);
         return resp(await propostaComercial(env, numero));
+      }
+      if (url.pathname === '/produtos-lista') {
+        const cache = url.searchParams.get('forcar') ? null : await env.BLING_KV.get('prod:lista', 'json');
+        if (cache) return resp({ ok: true, cache: true, ...cache });
+        const lista = await paginas(env, '/produtos?criterio=2&tipo=P', 40);
+        const produtos = lista.filter(x => x && x.id && x.nome).map(x => ({
+          id: x.id, cod: String(x.codigo || '').trim(), nome: String(x.nome || '').trim(),
+          preco: Number(x.preco || 0), custo: Number(x.precoCusto || 0), un: x.unidade || '', pai: x.idProdutoPai || 0, formato: x.formato || '',
+        }));
+        const out = { em: new Date().toISOString(), total: produtos.length, produtos };
+        await env.BLING_KV.put('prod:lista', JSON.stringify(out), { expirationTtl: 600 });
+        return resp({ ok: true, ...out });
       }
       if (url.pathname === '/produtos-fornecedores') {
         const ids = String(url.searchParams.get('ids') || '').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean).slice(0, 60);
