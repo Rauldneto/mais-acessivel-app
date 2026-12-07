@@ -341,7 +341,7 @@ export default {
         try { await sicoobToken(env); out.token = 'ok'; } catch (e) { out.token = String(e.message || e); }
         try {
           const tok = await sicoobToken(env);
-          const r = await env.SICOOB_MTLS.fetch(SICOOB_PIX + '/cob?inicio=' + encodeURIComponent(isoSemMs(Date.now() - 3600e3)) + '&fim=' + encodeURIComponent(isoSemMs(Date.now())), { headers: { Authorization: 'Bearer ' + tok, client_id: env.SICOOB_CLIENT_ID, Accept: 'application/json' } });
+          const r = await sicoobFetch(env, SICOOB_PIX + '/cob?inicio=' + encodeURIComponent(isoSemMs(Date.now() - 3600e3)) + '&fim=' + encodeURIComponent(isoSemMs(Date.now())), { headers: { Authorization: 'Bearer ' + tok, client_id: env.SICOOB_CLIENT_ID, Accept: 'application/json' } });
           out.pix = { status: r.status, server: r.headers.get('server') || '', corpo: (await r.text()).slice(0, 1500) };
         } catch (e) { out.pix = String(e.message || e); }
         return resp({ ok: true, quando: new Date().toISOString(), diag: out });
@@ -1000,9 +1000,23 @@ const ESCOPO_BOLETOS_ALT = 'boletos_alteracao';
 const FORMA_PIX_VENDA = 3901857;
 
 // O extrato (Conta Corrente) pode vir de um 2º app do portal Sicoob: variável SICOOB_CLIENT_ID_CCO (opcional)
+// Chamadas ao Sicoob: direto pelo certificado mTLS da Cloudflare, ou pela PONTE (servidor fora da Cloudflare)
+// quando SICOOB_PONTE_URL estiver configurada — o Sicoob passou a recusar chamadas vindas da Cloudflare em 05/12/2026.
+async function sicoobFetch(env, url, init) {
+  init = init || {};
+  if (!env.SICOOB_PONTE_URL) return env.SICOOB_MTLS.fetch(url, init);
+  const h = {};
+  const hh = init.headers || {};
+  if (hh instanceof Headers) hh.forEach((v, k) => { h[k] = v; }); else Object.assign(h, hh);
+  const r = await fetch(env.SICOOB_PONTE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ponte-chave': env.SICOOB_PONTE_CHAVE || '' },
+    body: JSON.stringify({ url, metodo: init.method || 'GET', headers: h, corpo: typeof init.body === 'string' ? init.body : '' }) });
+  const j = await r.json().catch(() => null);
+  if (!j || j.status == null) throw new Error('Ponte do Sicoob falhou (' + r.status + '): ' + ((j && j.erro) || 'sem resposta'));
+  return new Response(j.corpo || '', { status: j.status, headers: { 'Content-Type': (j.headers && j.headers['content-type']) || 'application/json', server: 'ponte/' + ((j.headers && j.headers.server) || '') } });
+}
 function clientSicoob(env, escopo) { return (/^(cco_|pagamentos_)/.test(escopo || '') && env.SICOOB_CLIENT_ID_CCO) || env.SICOOB_CLIENT_ID; }
 function pedirTokenSicoob(env, escopo) {
-  return env.SICOOB_MTLS.fetch(SICOOB_TOKEN, {
+  return sicoobFetch(env, SICOOB_TOKEN, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: 'grant_type=client_credentials&client_id=' + encodeURIComponent(clientSicoob(env, escopo)) + '&scope=' + encodeURIComponent(escopo || ESCOPO_PIX),
@@ -1036,9 +1050,9 @@ async function sicoobToken(env, escopo) {
 }
 
 async function sicoob(env, metodo, caminho, corpo) {
-  if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) throw new Error('PIX do Sicoob ainda não ativado no Worker.');
+  if ((!env.SICOOB_MTLS && !env.SICOOB_PONTE_URL) || !env.SICOOB_CLIENT_ID) throw new Error('PIX do Sicoob ainda não ativado no Worker.');
   const tok = await sicoobToken(env);
-  const r = await env.SICOOB_MTLS.fetch(SICOOB_PIX + caminho, {
+  const r = await sicoobFetch(env, SICOOB_PIX + caminho, {
     method: metodo,
     headers: { Authorization: 'Bearer ' + tok, client_id: env.SICOOB_CLIENT_ID, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: corpo ? JSON.stringify(corpo) : undefined,
@@ -1414,7 +1428,7 @@ function isoSemMs(ms) { return new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'
 
 async function verificarPagamentos(env, opt) {
   opt = opt || {};
-  if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) return { novos: 0, aviso: 'PIX não ativado' };
+  if ((!env.SICOOB_MTLS && !env.SICOOB_PONTE_URL) || !env.SICOOB_CLIENT_ID) return { novos: 0, aviso: 'PIX não ativado' };
   const agora = Date.now();
   const ult = Number((await env.BLING_KV.get('pix:ultimaVerificacao')) || (agora - 6 * 3600e3));
   const inicio = isoSemMs(opt.inicio || Math.max(ult - 15 * 60e3, agora - 4 * 86400e3));
@@ -2106,7 +2120,7 @@ const BOL_INTERVALO = 30 * 60e3;   // leitura diária pelo cron: a cada 30 min
 async function sicoobCob(env, metodo, caminho, corpo, escopo) {
   if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) throw new Error('Sicoob ainda não ativado no Worker.');
   const tok = await sicoobToken(env, escopo || ESCOPO_BOLETOS);
-  const r = await env.SICOOB_MTLS.fetch(SICOOB_COB + caminho, {
+  const r = await sicoobFetch(env, SICOOB_COB + caminho, {
     method: metodo,
     headers: { Authorization: 'Bearer ' + tok, client_id: env.SICOOB_CLIENT_ID, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: corpo ? JSON.stringify(corpo) : undefined,
@@ -2884,21 +2898,21 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
     catch (e2) { throw new Error((env.SICOOB_CLIENT_ID_CCO ? 'O app "JDFER Extrato" do Sicoob ainda não está liberado (aprovação no Sicoobnet pendente?). ' : 'Falta o app do Sicoob com a API Conta Corrente (variável SICOOB_CLIENT_ID_CCO). ') + 'Detalhe: ' + (e.message || e)); }
   }
   const q = '?' + (conta ? 'numeroContaCorrente=' + encodeURIComponent(conta) + '&' : '') + 'diaInicial=' + d1 + '&diaFinal=' + d2 + '&agruparCNAB=' + (semAgrupar ? 'false' : 'true');
-  let r = await env.SICOOB_MTLS.fetch(base + '/extrato/' + mes + '/' + ano + q, {
+  let r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, {
     headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' },
   });
   if (r.status === 429) { // limite de consultas do Sicoob: espera um pouco e tenta uma vez
     await new Promise(x => setTimeout(x, 2500));
-    r = await env.SICOOB_MTLS.fetch(base + '/extrato/' + mes + '/' + ano + q, { headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' } });
+    r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, { headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' } });
   }
   if (r.status === 401) { // token guardado foi invalidado pelo Sicoob (ex.: virada do dia): pede um novo e tenta de novo
     await env.BLING_KV.delete(chaveTokenSicoob(env, escopo));
     tok = await sicoobToken(env, escopo);
-    r = await env.SICOOB_MTLS.fetch(base + '/extrato/' + mes + '/' + ano + q, {
+    r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, {
       headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' },
     });
   }
-  if ((r.status === 404 || r.status === 403) && base !== SICOOB_CCO_V3) r = await env.SICOOB_MTLS.fetch(SICOOB_CCO_V3 + '/extrato/' + mes + '/' + ano + q, {
+  if ((r.status === 404 || r.status === 403) && base !== SICOOB_CCO_V3) r = await sicoobFetch(env, SICOOB_CCO_V3 + '/extrato/' + mes + '/' + ano + q, {
     headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' },
   });
   if (r.status === 204) return [];
@@ -3324,7 +3338,7 @@ async function sicoobPag(env, escopo, metodo, caminho, corpo, extra) {
   let tok;
   try { tok = await sicoobToken(env, escopo); }
   catch (e) { throw new Error('O app do Sicoob ainda não tem a API "Cobrança Bancária Pagamentos" (' + escopo + '). Detalhe: ' + (e.message || e)); }
-  const fazer = t => env.SICOOB_MTLS.fetch(SICOOB_PAG + caminho, { method: metodo,
+  const fazer = t => sicoobFetch(env, SICOOB_PAG + caminho, { method: metodo,
     headers: Object.assign({ Authorization: 'Bearer ' + t, client_id: clientSicoob(env, escopo), Accept: 'application/json' }, corpo ? { 'Content-Type': 'application/json' } : {}, extra || {}),
     body: corpo ? JSON.stringify(corpo) : undefined });
   let r = await fazer(tok);
