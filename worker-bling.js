@@ -1005,10 +1005,11 @@ const FORMA_PIX_VENDA = 3901857;
 async function sicoobFetch(env, url, init) {
   init = init || {};
   if (!env.SICOOB_PONTE_URL) return env.SICOOB_MTLS.fetch(url, init);
+  const PONTE = String(env.SICOOB_PONTE_URL).trim();
   const h = {};
   const hh = init.headers || {};
   if (hh instanceof Headers) hh.forEach((v, k) => { h[k] = v; }); else Object.assign(h, hh);
-  const r = await fetch(env.SICOOB_PONTE_URL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ponte-chave': env.SICOOB_PONTE_CHAVE || '' },
+  const r = await fetch(PONTE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ponte-chave': String(env.SICOOB_PONTE_CHAVE || '').trim() },
     body: JSON.stringify({ url, metodo: init.method || 'GET', headers: h, corpo: typeof init.body === 'string' ? init.body : '' }) });
   const j = await r.json().catch(() => null);
   if (!j || j.status == null) throw new Error('Ponte do Sicoob falhou (' + r.status + '): ' + ((j && j.erro) || 'sem resposta'));

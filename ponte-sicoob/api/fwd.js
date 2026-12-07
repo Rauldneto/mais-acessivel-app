@@ -9,7 +9,7 @@ let AGENTE = null;
 function agente() {
   if (AGENTE) return AGENTE;
   const der = forge.util.decode64(String(process.env.SICOOB_PFX_B64 || '').replace(/\s+/g, ''));
-  const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(der), process.env.SICOOB_PFX_SENHA || '');
+  const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(der), String(process.env.SICOOB_PFX_SENHA || '').trim());
   const chaves = (p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] || []).concat(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || []);
   const certs = p12.getBags({ bagType: forge.pki.oids.certBag })[forge.pki.oids.certBag] || [];
   if (!chaves.length || !certs.length) throw new Error('O .pfx não tem a chave ou o certificado.');
@@ -37,12 +37,12 @@ function chamar(url, metodo, headers, corpo) {
   });
 }
 function chaveOk(req) {
-  const a = Buffer.from(String(req.headers['x-ponte-chave'] || req.query.chave || ''));
-  const b = Buffer.from(String(process.env.PONTE_CHAVE || ''));
+  const a = Buffer.from(String(req.headers['x-ponte-chave'] || req.query.chave || '').trim());
+  const b = Buffer.from(String(process.env.PONTE_CHAVE || '').trim());
   return b.length >= 24 && a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 module.exports = async (req, res) => {
-  if (!chaveOk(req)) return res.status(401).json({ erro: 'Chave da ponte inválida.' });
+  if (!chaveOk(req)) return res.status(401).json({ erro: 'Chave da ponte inválida.' + (String(process.env.PONTE_CHAVE || '').trim().length < 24 ? ' (PONTE_CHAVE não configurada no Vercel)' : '') });
   try {
     if (req.method === 'GET') {   // teste: login + PIX da última hora
       const cid = String(req.query.cid || '');
