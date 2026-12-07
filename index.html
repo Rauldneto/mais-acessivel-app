@@ -21812,6 +21812,19 @@ function renderBling(modo){
   return w;
 }
 
+// saúde da conferência de PIX no Sicoob: se o servidor está falhando seguidamente, avisa todo mundo na tela
+function blgSaudeChecar(){
+  if(BLG.demo||!blgUrl()||BLG._saudeT&&Date.now()-BLG._saudeT<4*60e3)return;
+  BLG._saudeT=Date.now();
+  blgApi('/erros').then(function(e){
+    var u=(e&&e.ultimos||[])[0],sicoob=u&&/sicoob/i.test(u.msg||'');
+    var parado=!!(e&&e.seguidos>=3&&sicoob&&Date.now()-u.quando<25*60e3);
+    var m=u?String(u.msg||'').replace(/^.*?"mensagem":"([^"]+)".*$/,'$1').replace(/<[^>]+>/g,' ').slice(0,200):'';
+    var antes=!!(BLG.saude&&BLG.saude.parado);
+    BLG.saude={parado:parado,desde:e&&e.ultimoOk?new Date(e.ultimoOk).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'?',motivo:m};
+    if(parado!==antes)blgDraw();
+  }).catch(function(){});
+}
 function blgDraw(){
   var w=BLG.root;if(!w||!document.body.contains(w)){if(w&&!w.parentNode){}else return;}
   var lista=blgFiltrados(),sel=BLG.sel&&(BLG.dados||[]).filter(function(x){return blgChave(x)===BLG.sel;})[0];
@@ -21823,6 +21836,11 @@ function blgDraw(){
      '<button class="blg-btn" data-a="pixSel"'+(sel&&!selPago&&blgTemPix(sel)?'':' disabled')+'>'+BLG_IC.pix+' Gerar PIX</button></div>';
   else h+='<div class="blg-top"><div class="blg-bc">Baixa Contas a Receber</div><div class="blg-sep"></div><div class="blg-loja">PIX e boletos Sicoob</div><div class="blg-sp"></div>'+
      (blgAdmin()&&!BLG.demo?'<button class="blg-btn sec" style="margin-right:8px" data-a="cartImportar" title="Importar o CSV exportado no Portal do Lojista Sipag (Minhas Vendas › Realizadas › Exportar)">'+(BLG.cartImp?'<span class="blg-spin"></span> Importando…':'💳 Importar vendas Sipag')+'</button>'+blgBotaoTef():'')+'</div>';
+  blgSaudeChecar();
+  if(BLG.saude&&BLG.saude.parado)h+='<div style="margin:8px 0 10px;padding:12px 14px;border-radius:10px;background:#fef2f2;border:2px solid #dc2626;color:#7f1d1d;line-height:1.45">'+
+    '<b style="font-size:15px">⚠️ O app NÃO está conseguindo conferir os PIX no Sicoob desde '+blgEsc(BLG.saude.desde)+'.</b><br>'+
+    'PIX recebidos neste período <b>não estão sendo reconhecidos nem baixados</b> pelo app. Antes de liberar pedido, <b>confira o pagamento no app do Sicoob</b>.'+
+    '<br><small style="color:#991b1b">Motivo informado pelo Sicoob: '+blgEsc(BLG.saude.motivo)+'</small></div>';
   var aba=function(v,t){return '<button class="blg-aba'+((BLG.view||'')===v?' on':'')+'" data-a="aba" data-k="'+v+'">'+t+'</button>';};
   if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
   h+='<div class="blg-body">';

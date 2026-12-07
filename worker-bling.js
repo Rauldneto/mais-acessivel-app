@@ -336,6 +336,16 @@ export default {
         const b = (await req.json().catch(() => ({}))) || {};
         return resp(Object.assign({ ok: true }, await pushAvisar(env, { teste: true, numero: '', valor: 0, cliente: 'Teste de aviso enviado por ' + String(b.usuario || '?').slice(0, 40), forma: '' })));
       }
+      if (url.pathname === '/sicoob/diag') {
+        const out = {};
+        try { await sicoobToken(env); out.token = 'ok'; } catch (e) { out.token = String(e.message || e); }
+        try {
+          const tok = await sicoobToken(env);
+          const r = await env.SICOOB_MTLS.fetch(SICOOB_PIX + '/cob?inicio=' + encodeURIComponent(isoSemMs(Date.now() - 3600e3)) + '&fim=' + encodeURIComponent(isoSemMs(Date.now())), { headers: { Authorization: 'Bearer ' + tok, client_id: env.SICOOB_CLIENT_ID, Accept: 'application/json' } });
+          out.pix = { status: r.status, server: r.headers.get('server') || '', corpo: (await r.text()).slice(0, 1500) };
+        } catch (e) { out.pix = String(e.message || e); }
+        return resp({ ok: true, quando: new Date().toISOString(), diag: out });
+      }
       if (url.pathname === '/erros') {
         return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('erros', 'json')) || {}));
       }
@@ -1034,7 +1044,10 @@ async function sicoob(env, metodo, caminho, corpo) {
     body: corpo ? JSON.stringify(corpo) : undefined,
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error('Sicoob ' + r.status + ': ' + (j.detail || j.title || j.mensagem || JSON.stringify(j).slice(0, 200)));
+  if (!r.ok) {
+    const ms = Array.isArray(j.mensagens) ? j.mensagens.map(x => (x.mensagem || '') + (x.codigo ? ' [código ' + x.codigo + ']' : '')).join(' | ') : '';
+    throw new Error('Sicoob ' + r.status + ': ' + (ms || j.detail || j.title || j.mensagem || JSON.stringify(j).slice(0, 200)));
+  }
   return j;
 }
 
