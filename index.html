@@ -8705,6 +8705,7 @@ function fpCss(){
   '.fp-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}'+
   '.fp-params label{display:block;font-size:11px;font-weight:600;color:#78716c;margin-bottom:3px}'+
   '.fp-params input[type=number]{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px 8px;border:1px solid #d6d3d1;border-radius:6px}'+
+  '.fp-pend{background:#fff;border:1px solid #dadce0;border-left:5px solid #d93025;border-radius:12px;padding:10px 16px;margin-bottom:12px}.fp-pend summary{cursor:pointer;font-size:13px}'+
   '.fp-sync{border-color:#1a73e8}.fp-sy-k{display:flex;flex-wrap:wrap;gap:8px}.fp-sy-k>div{background:#f1f5f9;border-radius:10px;padding:8px 12px;min-width:92px}'+
   '.fp-sy-k b{display:block;font-size:20px;color:#0f172a}.fp-sy-k span{font-size:11.5px;color:#64748b}'+
   '.fp-sy-t{max-height:380px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px}.fp-sy-t table{width:100%;border-collapse:collapse;font-size:12.5px}.fp-sy-t th,.fp-sy-t td{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif!important}'+
@@ -8839,15 +8840,17 @@ function fpCalc(p){
   var desp=P.icms+P.pisCofins+P.despFV;
   var alvo=fpVal(ed.lucroAlvo,P.lucroAlvo);
   // Lucro % sobre o PREÇO DE VENDA (vazio = lucro alvo dos Parâmetros). A coluna "lucro" da planilha antiga era markup sobre o custo e não é mais usada.
-  var lucro=fpVal(ed.lucro,alvo);
-  var divNovo=1-(desp+lucro)/100;
-  var precoNovo=divNovo>0?liq/divNovo:0;
+  var lucro=fpVal(ed.lucro,alvo),precoPlan=+pl.precoPlan||0,pelaPlan=false,precoNovo;
+  // Preço de venda da planilha é o preço FINAL: sem % de lucro digitado na tela, o lucro é o que fecha nesse valor
+  // (se entrar ST, frete ou outro custo, o preço continua o mesmo e a margem real mostra o efeito).
+  if((ed.lucro==null||ed.lucro==='')&&precoPlan>0){pelaPlan=true;precoNovo=precoPlan;lucro=(1-liq/precoPlan)*100-desp;}
+  else{var divNovo=1-(desp+lucro)/100;precoNovo=divNovo>0?liq/divNovo:0;}
   var div=1-(desp+alvo)/100,divMin=1-desp/100;
   var precoSug=div>0?liq/div:0,precoMin=divMin>0?liq/divMin:0;
   var precoAtual=p.aprovado&&p.aprovado.preco?+p.aprovado.preco:(pl.preco||0);
   function mg(pr){return pr>0?(pr*divMin-liq)/pr*100:0;}
   return {src:src,uf:uf,ufForn:ufForn,fornEf:fornEf,usarNF:usarNF,custo:custo,ajuste:ajuste,st:st,freteNF:freteNF,prodNF:prodNF,freteFalta:freteFalta,freteUnit:freteUnit,
-    bruto:bruto,liq:liq,lucro:lucro,comIpi:comIpi,credIcms:credIcms,credPC:credPC,ufCred:ufCred,desp:desp,precoNovo:precoNovo,precoSug:precoSug,precoMin:precoMin,precoAtual:precoAtual,alvo:alvo,
+    bruto:bruto,liq:liq,lucro:lucro,pelaPlan:pelaPlan,precoPlan:precoPlan,comIpi:comIpi,credIcms:credIcms,credPC:credPC,ufCred:ufCred,desp:desp,precoNovo:precoNovo,precoSug:precoSug,precoMin:precoMin,precoAtual:precoAtual,alvo:alvo,
     margemAtual:mg(precoAtual),margemNovo:mg(precoNovo),varCusto:pl.custo?(custo/pl.custo-1)*100:0,varPreco:precoAtual?(precoNovo/precoAtual-1)*100:0};
 }
 function fpLista(){
@@ -8893,11 +8896,15 @@ function renderFormacaoPreco(){
     '<button type="button" class="fp-btn fp-pri" id="fpSyncB" title="Traz nome, código, preço de custo e preço de venda do cadastro de produtos do Bling">🔄 Sincronizar com o Bling</button>'+
     '<button type="button" class="fp-btn" id="fpReload">↻ Recarregar</button>'+
     '<button type="button" class="fp-btn" id="fpXls">⬇️ Exportar Excel</button>'+
+    '<button type="button" class="fp-btn" id="fpPlanB" title="Planilha de preços (aba Tabela de Preços): custo, IPI, ST, frete e preço de venda">📥 Importar planilha Excel</button><input type="file" id="fpPlanF" accept=".xlsx,.xls" style="display:none">'+
     '<button type="button" class="fp-btn" id="fpImp">📥 Importar base</button><input type="file" id="fpFile" accept=".json" style="display:none"></div>'+
     '<div id="fpErr"></div><div id="fpSync"></div>'+
     '<div id="fpBody"></div><div id="fpToast"></div>';
   FP.root=wrap;
   wrap.querySelector('#fpReload').onclick=fpCarregar;
+  var pf=wrap.querySelector('#fpPlanF');
+  wrap.querySelector('#fpPlanB').onclick=function(){if(!FP.dados||!FP.dados.produtos){fpToast('Carregue a base primeiro');return;}pf.value='';pf.click();};
+  pf.onchange=function(){var f=pf.files[0];if(f)fpPlanLer(f);};
   wrap.querySelector('#fpSyncB').onclick=function(){if(!FP.dados||!FP.dados.produtos){fpToast('Carregue a base primeiro');return;}fpSyncBuscar(false);};
   setTimeout(fpDrawSync,0);
   wrap.querySelector('#fpXls').onclick=fpExportar;
@@ -8949,7 +8956,7 @@ function fpSyncPlano(bl){
     // Custo da tabela = preço de COMPRA do Bling (valor da NF). O preço de custo do Bling já tem frete por fora e impostos e fica só como referência (custoBling),
     // senão a tabela somaria IPI/ST/frete de novo.
     var compra=+b.compra||0;
-    if(compra>0&&Math.abs((+pl.custo||0)-compra)>=0.005){d.campos.custo=[+pl.custo||0,compra];cont.custo++;}
+    if(!(+pl.precoPlan>0)&&compra>0&&Math.abs((+pl.custo||0)-compra)>=0.005){d.campos.custo=[+pl.custo||0,compra];cont.custo++;}
     if(b.forn&&String(p.fornBling||'')!==b.forn){d.campos.forn=[p.fornBling||'',b.forn];cont.forn=(cont.forn||0)+1;}
     if(b.estoque!=null&&+p.estoque!==+b.estoque)d.campos.estoque=[p.estoque,b.estoque];
     if(b.codForn&&p.codForn!==b.codForn)d.campos.codForn=[p.codForn||'',b.codForn];
@@ -9046,6 +9053,103 @@ function fpSyncAplicar(){
   .then(function(){FP.sync={feito:'Tabela atualizada com o Bling: '+S.muda.length+' produto(s) atualizado(s)'+(nNovos?', '+nNovos+' novo(s) incluído(s)':'')+'. Frete, IPI, ST e lucro não foram alterados.'};FP._rend='';fpDraw();fpDrawSync();})
   .catch(function(e){FP.sync={erro:'Não foi possível gravar ('+e.message+'). Recarregue a tela e tente de novo.'};fpDrawSync();});
 }
+// ---- Importar a planilha Excel de preços (aba "Tabela de Preços") ----
+// Colunas: A Cod · B Nome · C Preço compra · E Custo · F ST (fração) · H IPI (fração) · J Valor total NF · K Valor frete · M Custo bruto · N %Lucro (markup) · P Total (preço de venda)
+// Casa pelo código (texto, sem diferenciar maiúsculas; número sem zeros à esquerda; também pelo "cód. ant."). O que não casa vira pendência.
+function fpCodNorm(c){var s=String(c==null?'':c).trim().toUpperCase();if(/^\d+(\.0+)?$/.test(s))s=String(parseInt(s,10));return s;}
+function fpPlanLer(file){
+  FP.plan={carr:true};fpDrawPlan();
+  lcXlsx().then(function(){return file.arrayBuffer();}).then(function(buf){
+    var wb=XLSX.read(buf,{type:'array'});
+    var nomeAba=wb.SheetNames.filter(function(n){return /tabela\s*de\s*pre/i.test(n);})[0]||wb.SheetNames[0];
+    var rows=XLSX.utils.sheet_to_json(wb.Sheets[nomeAba],{header:1,raw:true,defval:null});
+    var h=-1;for(var i=0;i<Math.min(rows.length,30);i++){var a=String((rows[i]||[])[0]||'').trim().toLowerCase();if(a==='cod'||a==='código'||a==='codigo'){h=i;break;}}
+    if(h<0)throw new Error('Não achei a linha de títulos (coluna A = "Cod") na aba "'+nomeAba+'".');
+    var num=function(v){if(v==null||v==='')return null;if(typeof v==='number')return v;var n=Number(String(v).replace(/\./g,'').replace(',','.'));return isFinite(n)?n:null;};
+    var linhas=[];
+    for(var r=h+1;r<rows.length;r++){var x=rows[r]||[];
+      var cod=x[0],nome=x[1]!=null?String(x[1]).trim():'';
+      if((cod==null||String(cod).trim()==='')&&!nome)continue;
+      var custo=num(x[4]),total=num(x[15]);
+      if(cod==null&&!nome)continue;
+      if(!nome&&custo==null&&total==null)continue;
+      linhas.push({linha:r+1,cod:cod==null?'':String(cod).trim(),nome:nome,compra:num(x[2]),custo:custo,st:num(x[5]),ipi:num(x[7]),totNF:num(x[9]),frete:num(x[10]),bruto:num(x[12]),markup:num(x[13]),total:total});
+    }
+    FP.plan=fpPlanPlano(linhas,file.name,nomeAba);fpDrawPlan();
+  }).catch(function(e){FP.plan={erro:'Não foi possível ler a planilha: '+(e&&e.message||e)};fpDrawPlan();});
+}
+function fpPlanPlano(linhas,arq,aba){
+  var pr=FP.dados.produtos,idx={},idxAnt={};
+  Object.keys(pr).forEach(function(k){var p=pr[k];if(!p)return;var c=fpCodNorm(p.cod);if(c&&!idx[c])idx[c]=k;var a=p.ed&&p.ed.codAnt?fpCodNorm(p.ed.codAnt):'';if(a&&!idxAnt[a])idxAnt[a]=k;});
+  var vistos={},ok=[],pend=[];
+  var sim=function(a,b){var ta=fpNormNome(a).split(' ').filter(function(w){return w.length>2;}),tb=fpNormNome(b).split(' ').filter(function(w){return w.length>2;});if(!ta.length||!tb.length)return 1;var n=ta.filter(function(w){return tb.indexOf(w)>=0;}).length;return n/Math.min(ta.length,tb.length);};
+  linhas.forEach(function(l){
+    var c=fpCodNorm(l.cod);
+    if(!c){pend.push({linha:l.linha,cod:'',nome:l.nome,motivo:'Linha sem código na planilha'});return;}
+    if(vistos[c]){pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Código repetido na planilha (também na linha '+vistos[c]+'). Usei a primeira.'});return;}
+    vistos[c]=l.linha;
+    var k=idx[c]||idxAnt[c];
+    if(!k){pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Código não encontrado no sistema (Bling)'});return;}
+    if(!(l.total>0))pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Sem preço de venda (Total) na planilha',k:k,aviso:1});
+    var p=pr[k];
+    if(sim(l.nome,p.nome)<0.34)pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Nome bem diferente do sistema: "'+p.nome+'". Confira se é o mesmo produto.',k:k,aviso:1});
+    ok.push({k:k,l:l,viaAnt:!idx[c]});
+  });
+  return {arq:arq,aba:aba,total:linhas.length,ok:ok,pend:pend};
+}
+function fpDrawPlan(){
+  var el=fpEl('fpSync');if(!el)return;var S=FP.plan;
+  if(!S){if(!FP.sync)el.innerHTML='';return;}
+  if(S.carr){el.innerHTML='<div class="fp-card">⏳ Lendo a planilha…</div>';return;}
+  if(S.erro){el.innerHTML='<div class="fp-card" role="alert" style="border-color:#fecaca;background:#fef2f2;color:#991b1b">⚠️ '+fpEsc(S.erro)+' <button type="button" class="fp-btn" data-pl="fechar">Fechar</button></div>';fpLigaPlan(el);return;}
+  if(S.feito){el.innerHTML='<div class="fp-card" style="border-color:#b7e1c1;background:#f0faf3">✅ '+fpEsc(S.feito)+' <button type="button" class="fp-btn" data-pl="fechar">Fechar</button></div>';fpLigaPlan(el);return;}
+  var pr=FP.dados.produtos,bloq=S.pend.filter(function(x){return !x.aviso;});
+  var lin=S.ok.slice(0,250).map(function(o){var l=o.l,p=pr[o.k],pl=p.pl||{};
+    var cel=function(a,b,f){return (a!=null&&b!=null&&Math.abs(a-b)<0.005)?'<span class="fp-mu">'+f(b)+'</span>':'<span class="fp-so">'+(a!=null?f(a):'—')+'</span> → <b>'+(b!=null?f(b):'—')+'</b>';};
+    return '<tr><td>'+fpEsc(l.cod)+'</td><td class="l" style="max-width:300px;white-space:normal">'+fpEsc(p.nome)+'</td><td>'+cel(+pl.custo||0,l.custo,fpR)+'</td><td>'+cel(+pl.ipi||0,(l.ipi||0)*100,function(v){return fpN(v,2)+'%';})+'</td>'+
+      '<td>'+cel(+pl.frete||0,l.frete||0,fpR)+'</td><td>'+cel(+pl.precoPlan||null,l.total,fpR)+'</td></tr>';}).join('');
+  el.innerHTML='<div class="fp-card fp-sync">'+
+    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:15px">📥 Importar planilha de preços</b><span class="fp-mu">'+fpEsc(S.arq)+' · aba "'+fpEsc(S.aba)+'"</span><span style="flex:1"></span><button type="button" class="fp-btn" data-pl="fechar">Cancelar</button></div>'+
+    '<div class="fp-sy-k"><div><b>'+S.total+'</b><span>linhas na planilha</span></div><div><b>'+S.ok.length+'</b><span>casaram com o sistema</span></div><div><b>'+bloq.length+'</b><span>pendências (não importadas)</span></div><div><b>'+(S.pend.length-bloq.length)+'</b><span>avisos para conferir</span></div></div>'+
+    '<p class="fp-mu" style="margin:8px 0">Vem da planilha: custo, preço de compra, IPI, ST, valor do frete e total da NF (para o rateio do frete) e o <b>preço de venda (Total)</b>, que passa a ser o preço final da tabela. O % de lucro é recalculado para fechar nesse preço. As edições feitas na tela continuam valendo.</p>'+
+    '<div class="fp-sy-t"><table><thead><tr><th>Código</th><th class="l">Produto</th><th>Custo</th><th>IPI</th><th>Frete NF</th><th>Preço de venda</th></tr></thead><tbody>'+lin+'</tbody></table>'+(S.ok.length>250?'<div class="fp-mu" style="padding:6px">… e mais '+(S.ok.length-250)+'</div>':'')+'</div>'+
+    (S.pend.length?'<details style="margin-top:8px" open><summary style="cursor:pointer;font-size:13px"><b>'+S.pend.length+'</b> pendência(s) e aviso(s)</summary><div class="fp-sy-t" style="max-height:220px"><table><tbody>'+
+      S.pend.map(function(x){return '<tr><td>linha '+x.linha+'</td><td>'+fpEsc(x.cod||'—')+'</td><td class="l">'+fpEsc(x.nome)+'</td><td class="l" style="color:'+(x.aviso?'#b45309':'#b91c1c')+'">'+fpEsc(x.motivo)+'</td></tr>';}).join('')+'</tbody></table></div></details>':'')+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button type="button" class="fp-btn fp-pri" data-pl="aplicar">✔ Importar '+S.ok.length+' produto(s)</button></div></div>';
+  fpLigaPlan(el);
+}
+function fpLigaPlan(el){el.querySelectorAll('[data-pl]').forEach(function(b){b.onclick=function(){if(b.dataset.pl==='fechar'){FP.plan=null;fpDrawPlan();}else if(b.dataset.pl==='aplicar')fpPlanAplicar();};});}
+function fpPlanAplicar(){
+  var S=FP.plan;if(!S||!S.ok)return;
+  var pr=FP.dados.produtos,up={},hoje=new Date().toISOString(),por=STATE.usuarioLogado||'';
+  var set=function(k,campo,v){var p=pr[k];p.pl=p.pl||{};p.pl[campo]=v;up[k+'/pl/'+campo]=v;};
+  S.ok.forEach(function(o){var l=o.l,k=o.k;
+    if(l.custo!=null)set(k,'custo',+l.custo);
+    if(l.compra!=null)set(k,'compraPlan',+l.compra);
+    set(k,'ipi',Math.round((+l.ipi||0)*1e6)/1e4);
+    set(k,'st',Math.round((+l.st||0)*1e6)/1e4);
+    set(k,'frete',+l.frete||0);set(k,'totNF',+l.totNF||0);
+    if(l.markup!=null)set(k,'markupPlan',Math.round(+l.markup*1e4)/100);
+    if(l.total>0){set(k,'precoPlan',Math.round(+l.total*100)/100);}
+    set(k,'planEm',hoje);
+  });
+  var pend={em:hoje,por:por,arq:S.arq,itens:S.pend.map(function(x){return {linha:x.linha,cod:x.cod,nome:x.nome,motivo:x.motivo,aviso:!!x.aviso};})};
+  FP.plan={carr:true};fpDrawPlan();
+  var chaves=Object.keys(up),blocos=[];for(var i=0;i<chaves.length;i+=1500){var o={};chaves.slice(i,i+1500).forEach(function(c){o[c]=up[c];});blocos.push(o);}
+  blocos.reduce(function(pm,o){return pm.then(function(){return fetch(FIREBASE_DB+'/formacaoPreco/produtos.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);});});},Promise.resolve())
+  .then(function(){FP.dados.pendPlanilha=pend;return fetch(FIREBASE_DB+'/formacaoPreco/pendPlanilha.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(pend)});})
+  .then(function(){FP.plan={feito:S.ok.length+' produto(s) atualizado(s) pela planilha. O preço de venda da planilha agora é o preço final; '+pend.itens.length+' pendência(s)/aviso(s) listados acima da tabela.'};FP._rend='';fpDraw();fpDrawPlan();})
+  .catch(function(e){FP.plan={erro:'Não foi possível gravar ('+e.message+'). Recarregue e tente de novo.'};fpDrawPlan();});
+}
+// Pendências da última planilha importada (ficam até a próxima importação)
+function fpDrawPend(){
+  var el=fpEl('fpPend');if(!el)return;var P=FP.dados&&FP.dados.pendPlanilha;
+  if(!P||!P.itens||!P.itens.length){el.innerHTML='';return;}
+  var bloq=P.itens.filter(function(x){return !x.aviso;}).length,av=P.itens.length-bloq;
+  el.innerHTML='<details class="fp-pend"><summary><b>⚠️ '+P.itens.length+' pendência(s) da planilha</b> <span class="fp-mu">('+bloq+' não importada(s), '+av+' para conferir) · '+fpEsc(P.arq||'')+' · '+new Date(P.em).toLocaleDateString('pt-BR')+'. Corrija o código no Bling ou na planilha e importe de novo.</span></summary>'+
+    '<div class="fp-sy-t" style="max-height:260px;margin-top:8px"><table><thead><tr><th>Linha</th><th>Código</th><th class="l">Produto na planilha</th><th class="l">O que fazer</th></tr></thead><tbody>'+
+    P.itens.map(function(x){return '<tr><td>'+x.linha+'</td><td>'+fpEsc(x.cod||'—')+'</td><td class="l">'+fpEsc(x.nome)+'</td><td class="l" style="color:'+(x.aviso?'#b45309':'#b91c1c')+'">'+fpEsc(x.motivo)+'</td></tr>';}).join('')+'</tbody></table></div></details>';
+}
 function fpDrawStatus(){var s=fpEl('fpStatus');if(s)s.textContent=FP.salvando?'☁️ Salvando…':(FP.dados?'☁️ Salvo':'');}
 function fpDraw(){
   if(!FP.root||!document.body.contains(FP.root))return;
@@ -9083,7 +9187,7 @@ function fpDraw(){
   }
   if(FP._rend!=='tabela'||!fpEl('fpTb')){FP._rend='tabela';
     body.innerHTML=abas+
-      '<div id="fpZeros"></div>'+
+      '<div id="fpZeros"></div><div id="fpPend"></div>'+
       '<div class="fp-bar"><input type="search" id="fpQ" placeholder="Buscar por código, nome ou fornecedor" aria-label="Buscar produto">'+
       '<select id="fpOrd" class="fp-btn" aria-label="Ordenar"><option value="cod">Ordem da planilha</option><option value="nome">Nome</option><option value="var">Maior variação de custo</option><option value="mg">Menor margem</option><option value="data">Compra mais recente</option></select>'+
       '<span style="flex:1"></span><button type="button" class="fp-btn fp-pri" id="fpAplTodos">✔ Aplicar preço atualizado nos filtrados</button></div>'+
@@ -9147,6 +9251,7 @@ function fpAvisoZerados(L){
   try{if(window.Notification&&Notification.permission==='granted')new Notification('⚠️ Formação de preço',{body:tx,tag:'fp-zero',icon:'logo.jpg'});}catch(e){}
 }
 function fpDrawKpis(){
+  fpDrawPend();
   var el=fpEl('fpZeros');
   if(el){
     var L=fpLista(),tot=0,prods=0,por=FP_ZERO.map(function(z){var n=L.filter(function(p){return fpZeroCampo(p,z[0]);}).length;tot+=n;return [z[0],z[1],n];});
@@ -9346,9 +9451,9 @@ function fpLinha(p){
     '<td>'+fpR(c.credIcms)+'</td>'+
     '<td>'+fpR(c.credPC)+'</td>'+
     '<td class="res-big">'+fpR(c.liq)+'</td>'+
-    '<td>'+inp('lucro',c.lucro,1)+'</td>'+
+    '<td>'+inp('lucro',c.lucro,1)+(c.pelaPlan?'<div class="fp-tn" title="Lucro que fecha no preço da planilha. Digite um % para usar outro.">pela planilha</div>':'')+'</td>'+
     '<td>'+fpR(c.precoNovo*c.lucro/100)+'</td>'+
-    '<td><div class="res-big">'+fpR(c.precoNovo)+'</div>'+apr+'</td>'+
+    '<td><div class="res-big">'+fpR(c.precoNovo)+'</div>'+(c.pelaPlan?'<div class="fp-tn" title="Preço de venda da planilha Excel">= planilha</div>':(c.precoPlan>0?'<div class="fp-tn" title="Preço de venda da planilha Excel">planilha '+fpR(c.precoPlan)+'</div>':''))+apr+'</td>'+
     '<td>'+fpPill(c.margemNovo,c.alvo)+'</td>'+
     '<td>'+fpR(c.precoSug)+'<div class="fp-mu">mín. '+fpR(c.precoMin)+'</div></td>'+
     '<td class="act" style="white-space:nowrap"><button type="button" class="fp-btn fp-pri" style="padding:5px 12px" data-apl="novo" data-k="'+k+'" title="Gravar o preço atualizado como preço de tabela">✔ Aplicar</button> '+
