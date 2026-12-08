@@ -32,6 +32,8 @@
 //   GET  /produtos-lista[?forcar=1] → todos os produtos ATIVOS do Bling (id, código, nome, preço de venda, preço de COMPRA do fornecedor
 //                             padrão = valor da NF, e preço de CUSTO = com frete por fora e impostos das informações de preço),
 //                             para sincronizar a aba Formação de preço. Cache de 10 min.
+//   GET  /categorias-produtos       → categorias de produtos do Bling (id, nome, pai). Cache de 1 dia.
+//   GET  /produtos-categoria?id=N   → ids dos produtos ativos dessa categoria (o app chama uma por categoria). Cache de 1 dia.
 //   GET  /produtos-fornecedores?ids=1,2,3 → códigos que cada fornecedor usa para esses produtos (cadastro do Bling),
 //                             usados como pista para ligar a cotação do fornecedor aos itens do pedido. Cache de 1 dia.
 //   GET  /boletos, POST /boletos/verificar|vincular|ignorar|simular|simular/passo → boletos Sicoob liquidados (ver o fim do arquivo)
@@ -609,6 +611,24 @@ export default {
         const numero = String(url.searchParams.get('numero') || '').replace(/\D/g, '');
         if (!numero) return resp({ ok: false, erro: 'Informe o número da cotação (proposta comercial)' }, 400);
         return resp(await propostaComercial(env, numero));
+      }
+      if (url.pathname === '/categorias-produtos') {
+        const forcar = url.searchParams.get('forcar');
+        const c = forcar ? null : await env.BLING_KV.get('prod:cats', 'json');
+        if (c) return resp({ ok: true, categorias: c });
+        const lista = (await paginas(env, '/categorias/produtos', 5)).map(x => ({ id: x.id, nome: x.descricao || '', pai: (x.categoriaPai && x.categoriaPai.id) || 0 }));
+        await env.BLING_KV.put('prod:cats', JSON.stringify(lista), { expirationTtl: 86400 });
+        return resp({ ok: true, categorias: lista });
+      }
+      if (url.pathname === '/produtos-categoria') {
+        const id = String(url.searchParams.get('id') || '').replace(/\D/g, '');
+        if (!id) return resp({ ok: false, erro: 'Faltou id' }, 400);
+        const forcar = url.searchParams.get('forcar');
+        const c = forcar ? null : await env.BLING_KV.get('prod:cat:' + id, 'json');
+        if (c) return resp({ ok: true, id: Number(id), produtos: c });
+        const ids = (await paginas(env, '/produtos?criterio=2&tipo=P&idCategoria=' + id, 30)).map(x => x.id);
+        await env.BLING_KV.put('prod:cat:' + id, JSON.stringify(ids), { expirationTtl: 86400 });
+        return resp({ ok: true, id: Number(id), produtos: ids });
       }
       if (url.pathname === '/produtos-lista') {
         const cache = url.searchParams.get('forcar') ? null : await env.BLING_KV.get('prod:lista', 'json');
