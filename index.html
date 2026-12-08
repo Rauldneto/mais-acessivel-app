@@ -8723,6 +8723,7 @@ function fpCss(){
   var st=document.createElement('style');st.id='fpCss';
   st.textContent=
   '.fp-wrap{padding:12px 4px 60px;max-width:none;margin:0 -12px}'+
+  '.fp-bk-warn{color:#b45309;font-weight:600}.fp-bk-err{color:#b91c1c;font-weight:600}'+
   '.fp-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}'+
   '.fp-head h2{margin:0;font-size:20px;color:#1c1917}'+
   '.fp-sub{font-size:12px;color:#78716c;margin-top:2px}'+
@@ -8910,13 +8911,14 @@ function fpPassa(p,f){
 function fpCarregar(){
   FP.carregando=true;FP.erro='';fpDraw();
   fetch(FIREBASE_DB+'/formacaoPreco.json').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
-  .then(function(d){FP.dados=d||null;FP.carregando=false;fpDraw();})
+  .then(function(d){FP.dados=d||null;FP.carregando=false;fpDraw();fpBkVerificar();})
   .catch(function(e){FP.carregando=false;FP.erro='Não foi possível carregar a base de preços ('+e.message+'). Verifique a internet e clique em Recarregar.';fpDraw();});
 }
 function fpSalvar(path,data,metodo){
   FP.salvando++;fpDrawStatus();
   return fetch(FIREBASE_DB+'/formacaoPreco/'+path+'.json',{method:metodo||'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
   .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+  .then(function(j){fpBkAgendar('alteração');return j;})
   .catch(function(e){FP.erro='Não foi possível salvar ('+e.message+'). A alteração ficou só nesta tela.';fpDraw();})
   .finally(function(){FP.salvando--;fpDrawStatus();});
 }
@@ -8926,12 +8928,15 @@ function renderFormacaoPreco(){
   fpCss();
   var wrap=document.createElement('div');wrap.className='fp-wrap';
   wrap.innerHTML=
-    '<div class="fp-head"><div><h2>💲 Formação de preço</h2><div class="fp-sub" id="fpMeta">Carregando…</div></div><span style="flex:1"></span>'+
+    '<div class="fp-head"><div><h2>💲 Formação de preço</h2><div class="fp-sub" id="fpMeta">Carregando…</div><div class="fp-sub"><span id="fpBkInfo"></span></div></div><span style="flex:1"></span>'+
     '<span class="fp-mu" id="fpStatus"></span>'+
     '<button type="button" class="fp-btn fp-pri" id="fpSyncB" title="Traz nome, código, preço de custo e preço de venda do cadastro de produtos do Bling">🔄 Sincronizar com o Bling</button>'+
     '<button type="button" class="fp-btn" id="fpReload">↻ Recarregar</button>'+
     '<button type="button" class="fp-btn" id="fpXls">⬇️ Exportar Excel</button>'+
     '<button type="button" class="fp-btn" id="fpPlanB" title="Planilha de preços (aba Tabela de Preços): custo, IPI, ST, frete e preço de venda">📥 Importar planilha Excel</button><input type="file" id="fpPlanF" accept=".xlsx,.xls" style="display:none">'+
+    '<button type="button" class="fp-btn" id="fpBkB" title="Grava agora o arquivo &quot;Tabela de Preço Geral Sistema.xlsx&quot; na pasta do backup (por cima do anterior). Na 1ª vez pede para escolher a pasta.">💾 Backup</button>'+
+    '<button type="button" class="fp-btn" id="fpBkP" title="Trocar a pasta onde o backup é salvo">📂 Pasta do backup</button>'+
+    '<button type="button" class="fp-btn" id="fpBkR" title="Carrega um backup (Tabela de Preço Geral Sistema.xlsx) e mostra o que muda antes de gravar">♻️ Restaurar backup</button><input type="file" id="fpBkF" accept=".xlsx" style="display:none">'+
     '<button type="button" class="fp-btn" id="fpImp">📥 Importar base</button><input type="file" id="fpFile" accept=".json" style="display:none"></div>'+
     '<div id="fpErr"></div><div id="fpSync"></div>'+
     '<div id="fpBody"></div><div id="fpToast"></div>';
@@ -8943,6 +8948,12 @@ function renderFormacaoPreco(){
   wrap.querySelector('#fpSyncB').onclick=function(){if(!FP.dados||!FP.dados.produtos){fpToast('Carregue a base primeiro');return;}fpSyncBuscar(false);};
   setTimeout(fpDrawSync,0);
   wrap.querySelector('#fpXls').onclick=fpExportar;
+  wrap.querySelector('#fpBkB').onclick=function(){if(!FP.dados||!FP.dados.produtos){fpToast('Carregue a base primeiro');return;}fpBkSalvar(true,'manual');};
+  wrap.querySelector('#fpBkP').onclick=function(){fpBkEscolherPasta().then(function(h){if(h&&FP.dados&&FP.dados.produtos)fpBkSalvar(true,'pasta nova');});};
+  var bkf=wrap.querySelector('#fpBkF');
+  wrap.querySelector('#fpBkR').onclick=function(){if(!FP.dados||!FP.dados.produtos){fpToast('Carregue a base primeiro');return;}bkf.value='';bkf.click();};
+  bkf.onchange=function(){var f=bkf.files[0];if(f)fpPlanLer(f);};
+  setTimeout(fpBkDraw,0);
   var fi=wrap.querySelector('#fpFile');
   wrap.querySelector('#fpImp').onclick=function(){fi.click();};
   fi.onchange=function(){var f=fi.files[0];if(!f)return;f.text().then(function(t){var d=JSON.parse(t);if(!d||!d.produtos)throw new Error('Arquivo sem produtos');
@@ -9096,7 +9107,7 @@ function fpSyncAplicar(){
   blocos.reduce(function(pm,o){return pm.then(function(){return fetch(FIREBASE_DB+'/formacaoPreco/produtos.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);});});},Promise.resolve())
   .then(function(){FP.dados.meta=FP.dados.meta||{};FP.dados.meta.blingSync=meta;return fetch(FIREBASE_DB+'/formacaoPreco/meta/blingSync.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(meta)});})
   .then(function(){fpSyncFornUF(S.bl&&FP.dados.produtos);})
-  .then(function(){FP.sync={feito:'Tabela atualizada com o Bling: '+S.muda.length+' produto(s) atualizado(s)'+(nNovos?', '+nNovos+' novo(s) incluído(s)':'')+'. Frete, IPI, ST e lucro não foram alterados.'};FP._rend='';fpDraw();fpDrawSync();})
+  .then(function(){fpBkAgendar('sincronização Bling');FP.sync={feito:'Tabela atualizada com o Bling: '+S.muda.length+' produto(s) atualizado(s)'+(nNovos?', '+nNovos+' novo(s) incluído(s)':'')+'. Frete, IPI, ST e lucro não foram alterados.'};FP._rend='';fpDraw();fpDrawSync();})
   .catch(function(e){FP.sync={erro:'Não foi possível gravar ('+e.message+'). Recarregue a tela e tente de novo.'};fpDrawSync();});
 }
 // ---- Importar a planilha Excel de preços (aba "Tabela de Preços") ----
@@ -9187,7 +9198,7 @@ function fpPlanAplicar(){
   var chaves=Object.keys(up),blocos=[];for(var i=0;i<chaves.length;i+=1500){var o={};chaves.slice(i,i+1500).forEach(function(c){o[c]=up[c];});blocos.push(o);}
   blocos.reduce(function(pm,o){return pm.then(function(){return fetch(FIREBASE_DB+'/formacaoPreco/produtos.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);});});},Promise.resolve())
   .then(function(){FP.dados.pendPlanilha=pend;return fetch(FIREBASE_DB+'/formacaoPreco/pendPlanilha.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(pend)});})
-  .then(function(){FP.plan={feito:S.ok.length+' produto(s) atualizado(s) pela planilha. O preço de venda da planilha agora é o preço final; '+pend.itens.length+' pendência(s)/aviso(s) listados acima da tabela.'};FP._rend='';fpDraw();fpDrawPlan();})
+  .then(function(){fpBkAgendar('planilha importada');FP.plan={feito:S.ok.length+' produto(s) atualizado(s) pela planilha. O preço de venda da planilha agora é o preço final; '+pend.itens.length+' pendência(s)/aviso(s) listados acima da tabela.'};FP._rend='';fpDraw();fpDrawPlan();})
   .catch(function(e){FP.plan={erro:'Não foi possível gravar ('+e.message+'). Recarregue e tente de novo.'};fpDrawPlan();});
 }
 // Pendências da última planilha importada (ficam até a próxima importação)
@@ -9667,6 +9678,153 @@ function fpExportar(){
     'Preço sugerido':+c.precoSug.toFixed(2),'Preço mínimo':+c.precoMin.toFixed(2),'Conferir':nf.conferir||''};});
   lcXlsx().then(function(){var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Formação de preço');XLSX.writeFile(wb,'formacao-preco-'+new Date().toISOString().slice(0,10)+'.xlsx');})
     .catch(function(e){FP.erro=e.message;fpDraw();});
+}
+
+// ---- Backup: "Tabela de Preço Geral Sistema.xlsx" ----
+// Mesmo layout da planilha de preços (aba "Tabela de Preços", títulos na linha 4, dados a partir da linha 6,
+// colunas A–P com as mesmas fórmulas), então o arquivo pode ser reimportado em "Restaurar backup".
+// A pasta (ex.: G:\Meu Drive\Mais Acessivel\1 . Financeiro\Preços) é escolhida uma vez neste computador e fica lembrada;
+// a cada alteração na tabela o arquivo é regravado por cima.
+var FP_BK_ARQ='Tabela de Preço Geral Sistema.xlsx';
+var FP_BK={pasta:null,perm:'',st:'',msg:'',em:'',timer:null,rodando:false,de:0};
+function fpBkSuportado(){return typeof window.showDirectoryPicker==='function';}
+function fpBkIdb(modo,valor){
+  return new Promise(function(ok,no){
+    var rq=indexedDB.open('ma-formacao-preco',1);
+    rq.onupgradeneeded=function(){rq.result.createObjectStore('h');};
+    rq.onerror=function(){no(rq.error);};
+    rq.onsuccess=function(){var db=rq.result,tx=db.transaction('h',modo==='get'?'readonly':'readwrite'),os=tx.objectStore('h');
+      var r=modo==='get'?os.get('pastaBackup'):(valor?os.put(valor,'pastaBackup'):os.delete('pastaBackup'));
+      r.onsuccess=function(){ok(r.result);};r.onerror=function(){no(r.error);};};
+  });
+}
+function fpBkCarregarPasta(){
+  if(!fpBkSuportado()||FP_BK.pasta)return Promise.resolve(FP_BK.pasta);
+  return fpBkIdb('get').then(function(h){FP_BK.pasta=h||null;if(!h)return null;
+    return h.queryPermission({mode:'readwrite'}).then(function(p){FP_BK.perm=p;return h;});}).catch(function(){return null;});
+}
+function fpBkEscolherPasta(){
+  if(!fpBkSuportado()){fpToast('Este navegador não grava em pasta. Use o Google Chrome ou o Edge no computador.');return Promise.resolve(null);}
+  return window.showDirectoryPicker({id:'fpBackupPrecos',mode:'readwrite',startIn:'documents'}).then(function(h){
+    FP_BK.pasta=h;FP_BK.perm='granted';return fpBkIdb('put',h).then(function(){fpBkDraw();return h;});
+  }).catch(function(e){if(e&&e.name==='AbortError')return null;fpToast('Não foi possível usar a pasta: '+e.message);return null;});
+}
+// Garante permissão de gravar. "pedir" só pode ser true dentro de um clique.
+function fpBkPermissao(pedir){
+  var h=FP_BK.pasta;if(!h)return Promise.resolve(false);
+  return h.queryPermission({mode:'readwrite'}).then(function(p){
+    if(p==='granted'||!pedir){FP_BK.perm=p;return p==='granted';}
+    return h.requestPermission({mode:'readwrite'}).then(function(p2){FP_BK.perm=p2;return p2==='granted';});
+  }).catch(function(){return false;});
+}
+function fpBkHash(obj){var s=JSON.stringify(obj||{}),h=5381;for(var i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return String(h>>>0);}
+function fpBkLib(){
+  if(window.ExcelJS)return Promise.resolve();
+  return new Promise(function(ok,no){var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';s.onload=ok;s.onerror=function(){no(new Error('Não foi possível carregar o gerador de Excel. Verifique a internet.'));};document.head.appendChild(s);});
+}
+// Monta o .xlsx (ArrayBuffer) com os valores atuais da tabela do app.
+function fpBkGerar(){
+  return fpBkLib().then(function(){
+    var L=fpLista().sort(function(a,b){return (a.ordem||0)-(b.ordem||0)||String(a.nome).localeCompare(String(b.nome));});
+    var wb=new ExcelJS.Workbook();wb.creator='Mais Acessível App';wb.created=new Date();
+    var ws=wb.addWorksheet('Tabela de Preços',{properties:{tabColor:{argb:'FF92D050'}},views:[{state:'frozen',ySplit:5,zoomScale:85}]});
+    var larg=[16,70,14,12,14,8,11,8,11,15,13,13,15,9,13,13,3,22,30,13,10,12];
+    ws.columns=larg.map(function(w){return {width:w};});
+    ws.getColumn(3).hidden=true;ws.getColumn(4).hidden=true;
+    var agora=new Date(),por=STATE.usuarioLogado||'';
+    ws.getCell('A1').value='TABELA DE PREÇO GERAL SISTEMA — gerada pelo app em '+agora.toLocaleString('pt-BR')+(por?' por '+por:'')+' · '+L.length+' produtos';
+    ws.getCell('A1').font={bold:true,size:12,color:{argb:'FF1F2937'}};
+    var cor={base:'FF263238',compra:'FF1D4ED8',imp:'FFB45309',frete:'FF0E7490',custo:'FF15803D',lucro:'FFBE185D',total:'FFB91C1C',extra:'FF57534E'};
+    var grp=function(ref,txt,c){if(ref.indexOf(':')>0)ws.mergeCells(ref);var cl=ws.getCell(ref.split(':')[0]);cl.value=txt;cl.font={bold:true,color:{argb:'FFFFFFFF'}};cl.fill={type:'pattern',pattern:'solid',fgColor:{argb:c}};cl.alignment={horizontal:'center',vertical:'middle',wrapText:true};};
+    grp('A3:E3','PRODUTO',cor.base);grp('F3:I4','Impostos',cor.imp);grp('J3','Valor Total NF',cor.frete);grp('K3','Valor frete',cor.frete);grp('L3','Frete Compra',cor.frete);
+    grp('M3:M4','CUSTO BRUTO',cor.custo);grp('N3:P3','LUCRO E PREÇO DE VENDA',cor.lucro);grp('R3:V3','INFORMAÇÕES DO SISTEMA',cor.extra);
+    var tit=function(ref,txt,c){var cl=ws.getCell(ref);cl.value=txt;cl.font={bold:true,color:{argb:c}};cl.alignment={horizontal:'center',vertical:'middle',wrapText:true};cl.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF3F4F6'}};cl.border={bottom:{style:'thin',color:{argb:'FF9CA3AF'}}};};
+    tit('A4','Cod',cor.base);tit('B4','Nome',cor.base);tit('E4','Custo',cor.compra);tit('J4','',cor.frete);tit('K4','',cor.frete);tit('L4','',cor.frete);
+    tit('N4','%Lucro',cor.lucro);tit('O4','R$ Lucro',cor.lucro);tit('P4','Total ',cor.total);
+    tit('C5','PREÇO COMPRA',cor.compra);tit('D5','PREÇO-7%',cor.compra);tit('F5','ST',cor.imp);tit('G5','Valor',cor.imp);tit('H5','IPI',cor.imp);tit('I5','Valor',cor.imp);
+    tit('R4','Categoria',cor.extra);tit('S4','Fornecedor',cor.extra);tit('T4','Preço no Bling',cor.extra);tit('U4','Estoque',cor.extra);tit('V4','Origem do custo',cor.extra);
+    ['A5','B5','E5','J5','K5','L5','M5','N5','O5','P5','R5','S5','T5','U5','V5'].forEach(function(r){tit(r,'',cor.base);});
+    ws.getRow(3).height=18;ws.getRow(4).height=19;ws.getRow(5).height=17;
+    var R$='"R$" #,##0.00',pct='0.00%',r2=function(v){return Math.round((+v||0)*1e6)/1e6;};
+    L.forEach(function(p,i){
+      var c=p._c,pl=p.pl||{},n=i+6,codNum=/^\d+$/.test(String(p.cod||''))&&!/^0/.test(String(p.cod))?Number(p.cod):(p.cod||'');
+      var E=r2(c.custo),F=r2(c.st/100),H=r2(c.ajuste/100),J=r2(c.prodNF||0),K=r2(c.freteNF||0),N=r2(c.lucro/100);
+      var G=E*F,I=E*H,Lf=J?E/J*K:0,M=Lf+I+G+E,O=M*N,P=O+M;
+      var compra=pl.compraPlan!=null?+pl.compraPlan:null;
+      var row=ws.getRow(n);
+      row.values=[codNum,p.nome,compra,compra!=null?{formula:'C'+n+'*0.93',result:compra*0.93}:null,E,F,{formula:'E'+n+'*F'+n,result:G},H,{formula:'E'+n+'*H'+n,result:I},J,K,
+        {formula:'IFERROR(E'+n+'/J'+n+',0)*K'+n,result:Lf},{formula:'L'+n+'+I'+n+'+G'+n+'+E'+n,result:M},N,{formula:'M'+n+'*N'+n,result:O},{formula:'O'+n+'+M'+n,result:P},null,
+        p.categoria||'',c.fornEf||'',+(pl.preco||0)||null,p.estoque!=null?+p.estoque:null,c.src==='nf'?'NF de entrada':(pl.planEm?'Planilha':'Bling')];
+      [3,4,5,7,9,10,11,12,13,15,16,20].forEach(function(k){row.getCell(k).numFmt=R$;});
+      [6,8,14].forEach(function(k){row.getCell(k).numFmt=pct;});
+      row.getCell(13).font={bold:true};row.getCell(16).font={bold:true,color:{argb:cor.total}};
+      if(i%2)for(var k=1;k<=16;k++)row.getCell(k).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFF9FAFB'}};
+    });
+    ws.autoFilter={from:'A5',to:'V'+(L.length+5)};
+    // Pendências da última planilha importada
+    var P=FP.dados&&FP.dados.pendPlanilha;
+    if(P&&P.itens&&P.itens.length){
+      var wp=wb.addWorksheet('Pendências');wp.columns=[{header:'Linha',width:8},{header:'Código',width:14},{header:'Produto na planilha',width:60},{header:'O que fazer',width:90}];
+      wp.getRow(1).font={bold:true};P.itens.forEach(function(x){wp.addRow([x.linha,x.cod||'',x.nome,x.motivo]);});
+    }
+    return wb.xlsx.writeBuffer();
+  });
+}
+// Grava na pasta escolhida (por cima do anterior). pedir=true quando veio de um clique.
+function fpBkSalvar(pedir,motivo){
+  if(!FP.dados||!FP.dados.produtos)return Promise.resolve(false);
+  if(FP_BK.rodando){FP_BK.de=1;return Promise.resolve(false);}
+  var hash=fpBkHash(FP.dados.produtos);
+  return fpBkCarregarPasta().then(function(h){
+    if(!h){if(pedir)return fpBkEscolherPasta();return null;}return h;
+  }).then(function(h){
+    if(!h){FP_BK.st='sem';fpBkDraw();return false;}
+    return fpBkPermissao(pedir).then(function(ok){
+      if(!ok){FP_BK.st='pend';fpBkDraw();return false;}
+      FP_BK.rodando=true;FP_BK.st='grav';fpBkDraw();
+      return fpBkGerar().then(function(buf){
+        return h.getFileHandle(FP_BK_ARQ,{create:true}).then(function(fh){return fh.createWritable();}).then(function(w){return w.write(buf).then(function(){return w.close();});});
+      }).then(function(){
+        var info={em:new Date().toISOString(),por:STATE.usuarioLogado||'',pasta:h.name,arq:FP_BK_ARQ,hash:hash,motivo:motivo||''};
+        FP.dados.backup=info;try{localStorage.setItem('fpBkHash',hash);}catch(e){}
+        FP_BK.st='ok';FP_BK.msg='';
+        fetch(FIREBASE_DB+'/formacaoPreco/backup.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(info)}).catch(function(){});
+        if(pedir)fpToast('Backup salvo: '+h.name+' › '+FP_BK_ARQ);
+        return true;
+      }).catch(function(e){
+        FP_BK.st='erro';
+        FP_BK.msg=(e&&(e.name==='NoModificationAllowedError'||e.name==='InvalidStateError'))?'o arquivo está aberto no Excel. Feche-o e clique em Backup.':((e&&e.message)||String(e));
+        return false;
+      }).finally(function(){FP_BK.rodando=false;fpBkDraw();if(FP_BK.de){FP_BK.de=0;fpBkAgendar('alteração');}});
+    });
+  });
+}
+// Chamado depois de cada alteração gravada na tabela: espera 5 s sem novas alterações e grava.
+function fpBkAgendar(motivo){
+  clearTimeout(FP_BK.timer);FP_BK.st=FP_BK.pasta?'agend':(FP_BK.st||'sem');fpBkDraw();
+  FP_BK.timer=setTimeout(function(){fpBkSalvar(false,motivo||'alteração');},5000);
+}
+// Ao abrir a tela: se a tabela mudou desde o último backup feito neste computador (alteração de outra pessoa), grava de novo.
+function fpBkVerificar(){
+  if(!FP.dados||!FP.dados.produtos)return;
+  fpBkCarregarPasta().then(function(h){
+    var ult='';try{ult=localStorage.getItem('fpBkHash')||'';}catch(e){}
+    if(!h){FP_BK.st='sem';fpBkDraw();return;}
+    if(fpBkHash(FP.dados.produtos)!==ult)fpBkSalvar(false,'abertura');else{FP_BK.st=FP_BK.perm==='granted'?'ok':'pend';fpBkDraw();}
+  });
+}
+function fpBkDraw(){
+  var el=fpEl('fpBkInfo');if(!el)return;
+  var b=FP.dados&&FP.dados.backup,quando=b&&b.em?new Date(b.em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+  var t='',cl='fp-mu';
+  if(!fpBkSuportado())t='💾 Backup automático só no Chrome/Edge do computador';
+  else if(FP_BK.st==='grav')t='💾 Gravando backup…';
+  else if(FP_BK.st==='agend')t='💾 Backup em instantes…';
+  else if(FP_BK.st==='sem'){t='💾 Escolha a pasta do backup (botão Backup)';cl='fp-bk-warn';}
+  else if(FP_BK.st==='pend'){t='💾 Backup pendente — clique em Backup para liberar a pasta';cl='fp-bk-warn';}
+  else if(FP_BK.st==='erro'){t='⚠️ Backup não salvo: '+FP_BK.msg;cl='fp-bk-err';}
+  else if(quando)t='💾 Backup '+quando+(b.pasta?' · pasta '+b.pasta:'');
+  el.className=cl;el.textContent=t;el.title=FP_BK.pasta?'Pasta: '+FP_BK.pasta.name+' › '+FP_BK_ARQ:'';
 }
 
 // ===================== MÓDULO LEILÃO DE IMÓVEIS (mod12) =====================
