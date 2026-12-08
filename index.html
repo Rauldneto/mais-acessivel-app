@@ -22067,6 +22067,8 @@ async function pushInscrever(){
   var sub=await reg.pushManager.getSubscription();
   if(!sub){var k=await blgApi('/push/chave');if(!k||!k.ok)return false;sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushB64(k.chave)});}
   var r=await blgApi('/push/inscrever',{method:'POST',body:{sub:sub.toJSON(),usuario:STATE.usuarioLogado||'',aparelho:(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.platform||''}});
+  // chave deste navegador: o sw.js manda ao servidor para buscar os avisos (ele não tem o login)
+  if(r&&r.chave){try{var c2=await caches.open('push-cfg');await c2.put('./push-chave',new Response(r.chave));}catch(e){}}
   return !!(r&&r.ok);
 }
 function pushIniciar(){

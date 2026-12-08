@@ -169,7 +169,7 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': okOrigem ? origem : ORIGENS[0],
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-push-chave',
       'Access-Control-Max-Age': '86400',
       'Content-Type': 'application/json; charset=utf-8',
       'Vary': 'Origin',
@@ -188,7 +188,8 @@ export default {
     {
       const caminho = new URL(req.url).pathname;
       const modoAuth = env.MODO_AUTH === 'obrigatorio' ? 'obrigatorio' : 'aviso';
-      const L = await conferirLogin(req);
+      // /push/ultimos é chamado pelo service worker (sem login): confere a chave do navegador na própria rota
+      const L = caminho === '/push/ultimos' ? { papel: 'push' } : await conferirLogin(req);
       const ehAdmin = ROTAS_ADMIN.includes(caminho);
       const falta = !L.papel ? L.motivo : (ehAdmin && L.papel !== 'admin' ? 'rota só de administrador' : '');
       if (falta) {
@@ -394,9 +395,11 @@ export default {
         const sub = b.sub || {};
         if (!/^https:\/\//.test(String(sub.endpoint || ''))) return resp({ ok: false, erro: 'Inscrição inválida' }, 400);
         const subs = ((await env.BLING_KV.get('push:subs', 'json')) || []).filter(x => x.endpoint !== sub.endpoint);
-        subs.push({ endpoint: sub.endpoint, usuario: String(b.usuario || '').slice(0, 60), aparelho: String(b.aparelho || '').slice(0, 80), desde: Date.now() });
+        // chave própria deste navegador: o service worker manda no x-push-chave para buscar os avisos (só o hash fica guardado)
+        const chave = [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
+        subs.push({ endpoint: sub.endpoint, usuario: String(b.usuario || '').slice(0, 60), aparelho: String(b.aparelho || '').slice(0, 80), desde: Date.now(), ch: await sha256hex(chave) });
         await env.BLING_KV.put('push:subs', JSON.stringify(subs.slice(-300)));
-        return resp({ ok: true });
+        return resp({ ok: true, chave });
       }
       if (url.pathname === '/push/sair' && req.method === 'POST') {
         const b = (await req.json().catch(() => ({}))) || {};
@@ -406,7 +409,15 @@ export default {
       }
       if (url.pathname === '/push/ultimos') {
         const fila = (await env.BLING_KV.get('push:fila', 'json')) || [];
-        const u = String(url.searchParams.get('u') || '');
+        const pch = String(req.headers.get('x-push-chave') || '');
+        const dono = /^[0-9a-f]{64}$/.test(pch) ? await (async () => { const h = await sha256hex(pch); return ((await env.BLING_KV.get('push:subs', 'json')) || []).find(x => x.ch === h); })() : null;
+        if (!dono) {
+          const modoAuth = env.MODO_AUTH === 'obrigatorio' ? 'obrigatorio' : 'aviso';
+          const item = { em: new Date().toISOString(), rota: 'GET /push/ultimos', motivo: pch ? 'chave de push inválida' : 'sem chave de push', modo: modoAuth, quem: String(url.searchParams.get('u') || ''), ip: req.headers.get('CF-Connecting-IP') || '', pais: (req.cf && req.cf.country) || '', ua: String(req.headers.get('User-Agent') || '').slice(0, 80) };
+          ctx.waitUntil(registrarSemAcesso(env, item));
+          if (modoAuth === 'obrigatorio') return resp({ ok: false, erro: 'Chave de aviso inválida. Abra o app para renovar.' }, 401);
+        }
+        const u = dono ? dono.usuario : String(url.searchParams.get('u') || '');   // com chave: só as mensagens do dono do navegador
         const chat = u ? ((await env.BLING_KV.get('push:chat', 'json')) || []).filter(a => a.para === u && Date.now() - a.quando < 2 * 86400e3).slice(0, 5) : [];
         return resp({ ok: true, avisos: fila.filter(a => Date.now() - a.quando < 30 * 60e3).slice(0, 5), chat });
       }

@@ -29,6 +29,9 @@ self.addEventListener('fetch', function(e) {
 async function pushServidor() {
   try { var c = await caches.open('push-cfg'); var r = await c.match('./push-cfg'); return r ? (await r.text()).replace(/\/+$/, '') : ''; } catch (e) { return ''; }
 }
+async function pushChave() {
+  try { var c = await caches.open('push-cfg'); var r = await c.match('./push-chave'); return r ? (await r.text()) : ''; } catch (e) { return ''; }
+}
 async function pushUsuario() {
   try { var c = await caches.open('push-cfg'); var r = await c.match('./push-usuario'); return r ? (await r.text()) : ''; } catch (e) { return ''; }
 }
@@ -40,8 +43,8 @@ self.addEventListener('push', function(e) {
   e.waitUntil((async function() {
     var avisos = [], chat = [], mostrou = 0;
     try {
-      var u = await pushServidor(), eu = await pushUsuario();
-      if (u) { var r = await fetch(u + '/push/ultimos' + (eu ? '?u=' + encodeURIComponent(eu) : ''), { cache: 'no-store' }); var j = await r.json(); avisos = (j && j.avisos) || []; chat = (j && j.chat) || []; }
+      var u = await pushServidor(), eu = await pushUsuario(), ch = await pushChave();
+      if (u) { var r = await fetch(u + '/push/ultimos' + (eu ? '?u=' + encodeURIComponent(eu) : ''), { cache: 'no-store', headers: ch ? { 'x-push-chave': ch } : {} }); var j = await r.json(); avisos = (j && j.avisos) || []; chat = (j && j.chat) || []; }
     } catch (err) {}
     var vistos = await vistosLer();
     // Mensagens do Chat (só as deste usuário; o servidor já filtra)
