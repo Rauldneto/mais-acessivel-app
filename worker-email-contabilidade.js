@@ -17,13 +17,74 @@ const ORIGENS = ['https://rauldneto.github.io', 'https://maisacessivelapp.pages.
 const FIREBASE = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const GIF = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), c => c.charCodeAt(0));
 
+// ── Login do app (dez/2026): o Origin sozinho não protege — qualquer script forja esse cabeçalho.
+// Agora o pedido precisa levar  Authorization: Bearer <token do Firebase>  de um usuário da lista "acl".
+// Variável MODO_AUTH (Text): (vazia)/'aviso' = aceita sem login mas registra no log  ·  'obrigatorio' = recusa (401/403)
+const FB_PROJETO = 'maisacessivel-1d0ad';
+const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
+const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+let FB_CHAVES = null, FB_CHAVES_ATE = 0;
+const FB_ACL = new Map();
+function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+async function fbChaves(forcar) {
+  if (!forcar && FB_CHAVES && Date.now() < FB_CHAVES_ATE) return FB_CHAVES;
+  const r = await fetch(FB_JWK);
+  if (!r.ok) throw new Error('chaves do Google ' + r.status);
+  const j = await r.json(), novas = {};
+  for (const k of j.keys) novas[k.kid] = await crypto.subtle.importKey('jwk', k, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const m = /max-age=(\d+)/.exec(r.headers.get('Cache-Control') || '');
+  FB_CHAVES = novas; FB_CHAVES_ATE = Date.now() + (m ? parseInt(m[1], 10) : 3600) * 1000;
+  return FB_CHAVES;
+}
+async function fbConferirToken(token) {
+  const p = String(token || '').split('.');
+  if (p.length !== 3) return null;
+  let h, c;
+  try { h = JSON.parse(new TextDecoder().decode(b64urlBytes(p[0]))); c = JSON.parse(new TextDecoder().decode(b64urlBytes(p[1]))); } catch (e) { return null; }
+  if (h.alg !== 'RS256' || !h.kid) return null;
+  const agora = Math.floor(Date.now() / 1000);
+  if (c.aud !== FB_PROJETO || c.iss !== 'https://securetoken.google.com/' + FB_PROJETO) return null;
+  if (!c.sub || !(c.exp > agora) || (c.iat && c.iat > agora + 300)) return null;
+  let ks = await fbChaves();
+  if (!ks[h.kid]) ks = await fbChaves(true);
+  if (!ks[h.kid]) return null;
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', ks[h.kid], b64urlBytes(p[2]), new TextEncoder().encode(p[0] + '.' + p[1]));
+  return ok ? { uid: c.sub, email: c.email || '' } : null;
+}
+async function fbPapel(uid, token) {
+  const x = FB_ACL.get(uid);
+  if (x && Date.now() < x.ate) return x.papel;
+  const r = await fetch(FB_DB + '/acl/' + encodeURIComponent(uid) + '.json?auth=' + encodeURIComponent(token));
+  const v = r.ok ? await r.json().catch(() => null) : null;
+  const papel = v === 'admin' ? 'admin' : (v === 'user' ? 'user' : null);
+  FB_ACL.set(uid, { papel, ate: Date.now() + 300000 });
+  return papel;
+}
+// Devolve null se pode seguir; senão a Response de recusa (só no modo 'obrigatorio')
+async function exigirLogin(req, env, resp, soAdmin) {
+  const modo = env.MODO_AUTH === 'obrigatorio' ? 'obrigatorio' : 'aviso';
+  const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get('Authorization') || '');
+  let motivo = 'sem login', quem = null, papel = null;
+  if (m) {
+    try {
+      quem = await fbConferirToken(m[1]);
+      if (!quem) motivo = 'token inválido ou vencido';
+      else { papel = await fbPapel(quem.uid, m[1]); motivo = !papel ? 'usuário fora da lista do app' : (soAdmin && papel !== 'admin' ? 'só administrador' : ''); }
+    } catch (e) { motivo = 'erro ao conferir: ' + (e.message || e); }
+  }
+  if (!motivo) return null;
+  console.log(JSON.stringify({ seg: 'SEM ACESSO', motivo, modo, rota: req.method + ' ' + new URL(req.url).pathname, quem: quem && (quem.email || quem.uid), ip: req.headers.get('CF-Connecting-IP') || '' }));
+  if (modo !== 'obrigatorio') return null;
+  return resp({ ok: false, erro: 'Entre no app Mais Acessível para usar esta função (' + motivo + ').', login: true }, quem ? 403 : 401);
+}
+
 export default {
   async fetch(req, env) {
     const origem = req.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ORIGENS.includes(origem) ? origem : ORIGENS[0],
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Content-Type': 'application/json; charset=utf-8',
     };
     const resp = (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: cors });
@@ -42,6 +103,7 @@ export default {
       return new Response(GIF, { headers: { 'Content-Type': 'image/gif', 'Cache-Control': 'no-store, no-cache, must-revalidate', 'Pragma': 'no-cache' } });
     }
     if (origem && !ORIGENS.includes(origem)) return resp({ ok: false, erro: 'origem não permitida' }, 403);
+    { const negado = await exigirLogin(req, env, resp, false); if (negado) return negado; }
     if (req.method === 'GET') return resp({ ok: true, pronto: !!(env.SMTP_USER && env.SMTP_PASS && env.DESTINOS), de: env.SMTP_USER || '' });
     if (req.method !== 'POST') return resp({ ok: false, erro: 'use POST' }, 405);
     if (!env.SMTP_USER || !env.SMTP_PASS) return resp({ ok: false, erro: 'SMTP_USER/SMTP_PASS não configurados no Worker' }, 500);

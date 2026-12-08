@@ -42,8 +42,87 @@
 //   ECONF: GET /econf/pendentes|painel|diag|xml?k=, POST /econf/enviar|auto|certificado|registrar → evento de conciliação à Sefaz
 // Gatilho (Settings → Trigger Events → Cron): */5 * * * *  (PIX a cada 5 min; boletos a cada 30 min)
 // Modo: KV "modo" = "simulacao" (padrão: só anota o que faria) ou "real" (executa no Bling).
+//
+// SEGURANÇA (dez/2026): o Origin NÃO é proteção (qualquer script forja esse cabeçalho). Agora toda rota,
+// menos a página pública de pagamento /p/*, exige o login do app: Authorization: Bearer <token do Firebase>.
+// O Worker confere a assinatura do token (chaves públicas do Google), o projeto, a validade e se o usuário
+// está na lista "acl" do app. Rotas de administrador (ROTAS_ADMIN) exigem acl = 'admin'.
+//   Variável MODO_AUTH (Text):  (vazia)/'aviso' = aceita sem login mas registra em /seguranca/log  ·  'obrigatorio' = recusa (401/403)
+// Ponte Sicoob: cada pedido vai ASSINADO (HMAC-SHA256 com SICOOB_PONTE_CHAVE sobre horário+método+url+corpo).
 
 const ORIGENS = ['https://rauldneto.github.io', 'https://maisacessivelapp.pages.dev', 'http://localhost:8080', 'http://127.0.0.1:8080'];
+
+// ── Login do app (Firebase) ──────────────────────────────────────────────
+const FB_PROJETO = 'maisacessivel-1d0ad';
+const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
+const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+// Rotas que só o administrador pode chamar
+const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag'];
+let FB_CHAVES = null, FB_CHAVES_ATE = 0;
+const FB_ACL = new Map();
+function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+async function fbChaves(forcar) {
+  if (!forcar && FB_CHAVES && Date.now() < FB_CHAVES_ATE) return FB_CHAVES;
+  const r = await fetch(FB_JWK);
+  if (!r.ok) throw new Error('chaves do Google ' + r.status);
+  const j = await r.json(), novas = {};
+  for (const k of j.keys) novas[k.kid] = await crypto.subtle.importKey('jwk', k, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const m = /max-age=(\d+)/.exec(r.headers.get('Cache-Control') || '');
+  FB_CHAVES = novas; FB_CHAVES_ATE = Date.now() + (m ? parseInt(m[1], 10) : 3600) * 1000;
+  return FB_CHAVES;
+}
+// Devolve {uid, email} se o token for válido; senão null
+async function fbConferirToken(token) {
+  const p = String(token || '').split('.');
+  if (p.length !== 3) return null;
+  let h, c;
+  try { h = JSON.parse(new TextDecoder().decode(b64urlBytes(p[0]))); c = JSON.parse(new TextDecoder().decode(b64urlBytes(p[1]))); } catch (e) { return null; }
+  if (h.alg !== 'RS256' || !h.kid) return null;
+  const agora = Math.floor(Date.now() / 1000);
+  if (c.aud !== FB_PROJETO || c.iss !== 'https://securetoken.google.com/' + FB_PROJETO) return null;
+  if (!c.sub || !(c.exp > agora) || (c.iat && c.iat > agora + 300)) return null;
+  let ks = await fbChaves();
+  if (!ks[h.kid]) ks = await fbChaves(true);   // o Google troca as chaves de tempos em tempos
+  if (!ks[h.kid]) return null;
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', ks[h.kid], b64urlBytes(p[2]), new TextEncoder().encode(p[0] + '.' + p[1]));
+  return ok ? { uid: c.sub, email: c.email || '' } : null;
+}
+// Papel do usuário na lista do app (acl): 'admin', 'user' ou null. Guardado 5 min.
+async function fbPapel(uid, token) {
+  const x = FB_ACL.get(uid);
+  if (x && Date.now() < x.ate) return x.papel;
+  const r = await fetch(FB_DB + '/acl/' + encodeURIComponent(uid) + '.json?auth=' + encodeURIComponent(token));
+  const v = r.ok ? await r.json().catch(() => null) : null;
+  const papel = v === 'admin' ? 'admin' : (v === 'user' ? 'user' : null);
+  FB_ACL.set(uid, { papel, ate: Date.now() + 300000 });
+  return papel;
+}
+// Confere o pedido. Devolve { quem, papel } ou { motivo }
+async function conferirLogin(req) {
+  const m = /^Bearer\s+(\S+)$/i.exec(req.headers.get('Authorization') || '');
+  if (!m) return { motivo: 'sem login' };
+  try {
+    const q = await fbConferirToken(m[1]);
+    if (!q) return { motivo: 'token inválido ou vencido' };
+    const papel = await fbPapel(q.uid, m[1]);
+    if (!papel) return { motivo: 'usuário fora da lista do app', quem: q };
+    return { quem: q, papel };
+  } catch (e) { return { motivo: 'erro ao conferir: ' + (e.message || e) }; }
+}
+async function registrarSemAcesso(env, item) {
+  try {
+    const l = (await env.BLING_KV.get('seg:semacesso', 'json')) || [];
+    l.unshift(item);
+    await env.BLING_KV.put('seg:semacesso', JSON.stringify(l.slice(0, 100)), { expirationTtl: 30 * 86400 });
+  } catch (e) {}
+}
+// Assinatura dos pedidos à ponte Sicoob (mesma regra da ponte: "<ms>\n<MÉTODO>\n<url>\n<sha256 do corpo>")
+async function hexDe(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function assinarPonte(chave, ts, metodo, url, corpo) {
+  const hc = await hexDe(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(corpo || ''))));
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(chave), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hexDe(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(ts + '\n' + String(metodo || 'GET').toUpperCase() + '\n' + url + '\n' + hc)));
+}
 const API = 'https://api.bling.com.br/Api/v3';
 const TOKEN_URL = 'https://www.bling.com.br/Api/v3/oauth/token';
 const AUTH_URL = 'https://www.bling.com.br/Api/v3/oauth/authorize';
@@ -90,7 +169,8 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': okOrigem ? origem : ORIGENS[0],
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Max-Age': '86400',
       'Content-Type': 'application/json; charset=utf-8',
       'Vary': 'Origin',
     };
@@ -104,6 +184,25 @@ export default {
       return new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
     } }
     if (!okOrigem) return resp({ ok: false, erro: 'Origem não autorizada' }, 403);
+    // Login obrigatório (o Origin sozinho não protege nada)
+    {
+      const caminho = new URL(req.url).pathname;
+      const modoAuth = env.MODO_AUTH === 'obrigatorio' ? 'obrigatorio' : 'aviso';
+      const L = await conferirLogin(req);
+      const ehAdmin = ROTAS_ADMIN.includes(caminho);
+      const falta = !L.papel ? L.motivo : (ehAdmin && L.papel !== 'admin' ? 'rota só de administrador' : '');
+      if (falta) {
+        const item = { em: new Date().toISOString(), rota: req.method + ' ' + caminho, motivo: falta, modo: modoAuth,
+          quem: (L.quem && (L.quem.email || L.quem.uid)) || '', ip: req.headers.get('CF-Connecting-IP') || '', pais: (req.cf && req.cf.country) || '', ua: String(req.headers.get('User-Agent') || '').slice(0, 80) };
+        console.log(JSON.stringify({ seg: 'SEM ACESSO', ...item }));
+        ctx.waitUntil(registrarSemAcesso(env, item));
+        if (modoAuth === 'obrigatorio') return resp({ ok: false, erro: 'Entre no app Mais Acessível para usar esta função (' + falta + ').', login: true }, (L.papel || L.quem) ? 403 : 401);
+      }
+      if (caminho === '/seguranca/log') {
+        if (L.papel !== 'admin') return resp({ ok: false, erro: 'Só o administrador.' }, 403);
+        return resp({ ok: true, modo: modoAuth, semAcesso: (await env.BLING_KV.get('seg:semacesso', 'json')) || [] });
+      }
+    }
     if (!env.BLING_KV || !env.BLING_CLIENT_ID || !env.BLING_CLIENT_SECRET)
       return resp({ ok: false, erro: 'Worker sem configuração (BLING_KV, BLING_CLIENT_ID, BLING_CLIENT_SECRET).' }, 500);
 
@@ -1009,8 +1108,11 @@ async function sicoobFetch(env, url, init) {
   const h = {};
   const hh = init.headers || {};
   if (hh instanceof Headers) hh.forEach((v, k) => { h[k] = v; }); else Object.assign(h, hh);
-  const r = await fetch(PONTE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ponte-chave': String(env.SICOOB_PONTE_CHAVE || '').trim() },
-    body: JSON.stringify({ url, metodo: init.method || 'GET', headers: h, corpo: typeof init.body === 'string' ? init.body : '' }) });
+  const metodo = String(init.method || 'GET').toUpperCase(), corpo = typeof init.body === 'string' ? init.body : '';
+  const ts = String(Date.now());
+  const assinatura = await assinarPonte(String(env.SICOOB_PONTE_CHAVE || '').trim(), ts, metodo, url, corpo);
+  const r = await fetch(PONTE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ponte-ts': ts, 'x-ponte-assinatura': assinatura },
+    body: JSON.stringify({ url, metodo, headers: h, corpo }) });
   const j = await r.json().catch(() => null);
   if (!j || j.status == null) throw new Error('Ponte do Sicoob falhou (' + r.status + '): ' + ((j && j.erro) || 'sem resposta'));
   return new Response(j.corpo || '', { status: j.status, headers: { 'Content-Type': (j.headers && j.headers['content-type']) || 'application/json', server: 'ponte/' + ((j.headers && j.headers.server) || '') } });

@@ -1,10 +1,46 @@
 // Ponte Sicoob (Vercel, São Paulo): repassa ao Sicoob, com o certificado A1 da JDFER (mTLS),
-// as chamadas do servidor do app (Cloudflare). Só aceita quem tem a PONTE_CHAVE e só fala com o Sicoob.
-// Variáveis no Vercel: SICOOB_PFX_B64 (arquivo .pfx em base64), SICOOB_PFX_SENHA, PONTE_CHAVE.
+// as chamadas do servidor do app (Cloudflare). O Sicoob passou a recusar chamadas vindas da Cloudflare em 05/12/2026.
+//
+// Variáveis no Vercel (marcar SÓ "Production"):
+//   SICOOB_PFX_B64    arquivo .pfx em base64
+//   SICOOB_PFX_SENHA  senha do .pfx
+//   PONTE_CHAVE       segredo compartilhado com o Worker (mesmo valor de SICOOB_PONTE_CHAVE no Cloudflare)
+//   PONTE_SO_ASSINADO 'sim' = recusa o modo antigo (chave no header). Ligar depois que o Worker novo estiver no ar.
+//
+// SEGURANÇA (dez/2026):
+//   • Cada pedido vem ASSINADO (HMAC-SHA256 com a PONTE_CHAVE) sobre horário + método + endereço + corpo.
+//     A chave nunca trafega; um pedido capturado não serve para outra coisa e vence em 2 minutos.
+//   • A chave NÃO é aceita na URL (?chave=) — ela iria parar nos logs.
+//   • Só fala com o Sicoob, e só nas rotas que o app usa (lista PERMITIDO abaixo).
+//   • Registra no log de cada chamada só método, rota e status (nunca corpo, token ou chave).
 const https = require('https');
 const crypto = require('crypto');
-const forge = require('node-forge');   // lê qualquer .pfx (inclusive os exportados pelo Windows com criptografia antiga)
-const PERMITIDOS = ['auth.sicoob.com.br', 'api.sicoob.com.br'];
+const forge = require('node-forge');   // lê o .pfx exportado pelo Windows (criptografia antiga que o Node não abre)
+
+// host → rotas permitidas (método + começo do caminho)
+const PERMITIDO = {
+  'auth.sicoob.com.br': [['POST', '/auth/realms/cooperado/protocol/openid-connect/token']],
+  'api.sicoob.com.br': [
+    ['*', '/pix/api/v2/'],
+    ['*', '/cobranca-bancaria/v3/'],
+    ['GET', '/conta-corrente/v4/'],
+    ['GET', '/conta-corrente/v3/'],
+    ['GET', '/pagamentos/v3/'],
+    ['POST', '/pagamentos/v3/boletos/pagamentos/'],
+  ],
+};
+const JANELA_MS = 120000;   // assinatura vale 2 minutos
+const vistos = new Map();   // assinaturas já usadas (impede repetir o mesmo pedido)
+
+function rotaPermitida(u, metodo) {
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) return false;
+  const regras = PERMITIDO[u.hostname];
+  if (!regras) return false;
+  const p = u.pathname;
+  if (p.includes('..') || p.includes('//') || /%2e|%2f|%5c/i.test(p)) return false;
+  return regras.some(([m, pre]) => (m === '*' || m === metodo) && p.startsWith(pre));
+}
+
 let AGENTE = null;
 function agente() {
   if (AGENTE) return AGENTE;
@@ -21,11 +57,14 @@ function agente() {
   AGENTE = new https.Agent({ key: forge.pki.privateKeyToPem(chaves[0].key), cert: pem, keepAlive: true });
   return AGENTE;
 }
+
 function chamar(url, metodo, headers, corpo) {
   return new Promise((ok, erro) => {
-    const u = new URL(url);
-    if (u.protocol !== 'https:' || !PERMITIDOS.includes(u.hostname)) return erro(new Error('Endereço não permitido: ' + u.hostname));
-    const r = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: metodo || 'GET', headers: headers || {}, agent: agente(), timeout: 25000 }, res => {
+    let u;
+    try { u = new URL(url); } catch (e) { return erro(new Error('Endereço inválido.')); }
+    metodo = String(metodo || 'GET').toUpperCase();
+    if (!rotaPermitida(u, metodo)) return erro(new Error('Rota não permitida: ' + metodo + ' ' + u.hostname + u.pathname));
+    const r = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: metodo, headers: headers || {}, agent: agente(), timeout: 25000 }, res => {
       const b = [];
       res.on('data', c => b.push(c));
       res.on('end', () => ok({ status: res.statusCode, headers: { 'content-type': res.headers['content-type'] || '', server: res.headers.server || '' }, corpo: Buffer.concat(b).toString('utf8') }));
@@ -36,31 +75,61 @@ function chamar(url, metodo, headers, corpo) {
     r.end();
   });
 }
-function chaveOk(req) {
-  const a = Buffer.from(String(req.headers['x-ponte-chave'] || req.query.chave || '').trim());
-  const b = Buffer.from(String(process.env.PONTE_CHAVE || '').trim());
-  return b.length >= 24 && a.length === b.length && crypto.timingSafeEqual(a, b);
+
+function segredo() { return String(process.env.PONTE_CHAVE || '').trim(); }
+function iguais(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
-module.exports = async (req, res) => {
-  if (!chaveOk(req)) return res.status(401).json({ erro: 'Chave da ponte inválida.' + (String(process.env.PONTE_CHAVE || '').trim().length < 24 ? ' (PONTE_CHAVE não configurada no Vercel)' : '') });
-  try {
-    if (req.method === 'GET') {   // teste: login + PIX da última hora
-      const cid = String(req.query.cid || '');
-      const t = await chamar('https://auth.sicoob.com.br/auth/realms/cooperado/protocol/openid-connect/token', 'POST', { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        'grant_type=client_credentials&client_id=' + encodeURIComponent(cid) + '&scope=' + encodeURIComponent('cob.write cob.read pix.read'));
-      let tok = ''; try { tok = JSON.parse(t.corpo).access_token || ''; } catch (e) {}
-      const out = { token: tok ? 'ok' : { status: t.status, corpo: t.corpo.slice(0, 400) } };
-      if (tok) {
-        const fim = new Date(), ini = new Date(Date.now() - 3600e3), f = d => d.toISOString().replace(/\.\d+Z$/, 'Z');
-        const p = await chamar('https://api.sicoob.com.br/pix/api/v2/pix?inicio=' + encodeURIComponent(f(ini)) + '&fim=' + encodeURIComponent(f(fim)), 'GET', { Authorization: 'Bearer ' + tok, client_id: cid, Accept: 'application/json' });
-        out.pix = { status: p.status, server: p.headers.server, corpo: p.corpo.slice(0, 400) };
-      }
-      return res.status(200).json(Object.assign({ ok: true, regiao: process.env.VERCEL_REGION || '' }, out));
-    }
-    const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const r = await chamar(b.url, b.metodo, b.headers, b.corpo);
-    return res.status(200).json(r);
-  } catch (e) {
-    return res.status(200).json({ erro: String((e && e.message) || e) });
+// Texto assinado: "<ms>\n<MÉTODO>\n<url>\n<sha256 hex do corpo>"  (mesma regra no Worker)
+function textoAssinado(ts, metodo, url, corpo) {
+  return ts + '\n' + String(metodo || 'GET').toUpperCase() + '\n' + String(url || '') + '\n' + crypto.createHash('sha256').update(String(corpo || ''), 'utf8').digest('hex');
+}
+function assinar(chave, texto) { return crypto.createHmac('sha256', chave).update(texto, 'utf8').digest('hex'); }
+
+// Devolve null se o pedido está autorizado, ou o motivo da recusa
+function conferir(req, b) {
+  const k = segredo();
+  if (k.length < 32) return 'ponte sem configuração';
+  const ts = String(req.headers['x-ponte-ts'] || ''), sig = String(req.headers['x-ponte-assinatura'] || '').toLowerCase();
+  if (ts || sig) {
+    const n = Number(ts);
+    if (!/^\d{13}$/.test(ts) || Math.abs(Date.now() - n) > JANELA_MS) return 'horário fora da janela';
+    if (!/^[0-9a-f]{64}$/.test(sig) || !iguais(sig, assinar(k, textoAssinado(ts, b.metodo, b.url, b.corpo)))) return 'assinatura inválida';
+    const agora = Date.now();
+    for (const [s, ate] of vistos) if (ate < agora) vistos.delete(s);
+    if (vistos.has(sig)) return 'pedido repetido';
+    vistos.set(sig, agora + JANELA_MS);
+    return null;
   }
-};
+  // modo antigo (só a chave no header) — aceito na transição até PONTE_SO_ASSINADO=sim
+  if (String(process.env.PONTE_SO_ASSINADO || '').trim().toLowerCase() === 'sim') return 'pedido sem assinatura';
+  return iguais(String(req.headers['x-ponte-chave'] || '').trim(), k) ? null : 'chave inválida';
+}
+
+function lerCorpo(req) {
+  if (req.body && typeof req.body === 'object') return req.body;
+  try { return JSON.parse(typeof req.body === 'string' ? req.body : '{}') || {}; } catch (e) { return null; }
+}
+
+function handler(req, res) {
+  const t0 = Date.now();
+  const fim = (st, obj, nota) => {
+    console.log(JSON.stringify({ ponte: nota || '', st, ms: Date.now() - t0 }));
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(st).json(obj);
+  };
+  if (req.method !== 'POST') return fim(405, { erro: 'Use POST.' }, 'metodo ' + req.method);
+  const b = lerCorpo(req);
+  if (!b || typeof b.url !== 'string') return fim(400, { erro: 'Pedido inválido.' }, 'corpo invalido');
+  const recusa = conferir(req, b);
+  let rota = '';
+  try { const u = new URL(b.url); rota = String(b.metodo || 'GET').toUpperCase() + ' ' + u.hostname + u.pathname; } catch (e) {}
+  if (recusa) return fim(401, { erro: 'Não autorizado.' }, 'RECUSADO: ' + recusa + ' ' + rota);
+  return chamar(b.url, b.metodo, b.headers, b.corpo)
+    .then(r => fim(200, r, rota + ' -> ' + r.status))
+    .catch(e => fim(200, { erro: String((e && e.message) || e) }, rota + ' -> erro'));
+}
+
+module.exports = handler;
+module.exports._teste = { rotaPermitida, textoAssinado, assinar, conferir, vistos };
