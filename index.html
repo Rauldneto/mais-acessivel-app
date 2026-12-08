@@ -9090,9 +9090,10 @@ function fpPlanPlano(linhas,arq,aba){
     vistos[c]=l.linha;
     var k=idx[c]||idxAnt[c];
     if(!k){pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Código não encontrado no sistema (Bling)'});return;}
-    if(!(l.total>0))pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Sem preço de venda (Total) na planilha',k:k,aviso:1});
     var p=pr[k];
-    if(sim(l.nome,p.nome)<0.34)pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Nome bem diferente do sistema: "'+p.nome+'". Confira se é o mesmo produto.',k:k,aviso:1});
+    // nome muito diferente: o código provavelmente aponta para outro produto. Não importa (iria preço para o produto errado).
+    if(sim(l.nome,p.nome)<0.34){pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'O código '+l.cod+' no sistema é outro produto: "'+p.nome+'". Corrija o código na planilha ou no Bling.'});return;}
+    if(!(l.total>0))pend.push({linha:l.linha,cod:l.cod,nome:l.nome,motivo:'Sem preço de venda (Total) na planilha: importei custo, IPI e frete; o preço segue o cálculo da tabela',k:k,aviso:1});
     ok.push({k:k,l:l,viaAnt:!idx[c]});
   });
   return {arq:arq,aba:aba,total:linhas.length,ok:ok,pend:pend};
