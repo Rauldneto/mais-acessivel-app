@@ -4246,6 +4246,7 @@ async function finBlingOp(env, op, d) {
     if (op === 'lancar') return await finSrvLancar(env, d);
     if (op === 'baixar') return await finSrvBaixar(env, d);
     if (op === 'atualizar') return await finSrvAtualizar(env, d);
+    if (op === 'excluir') return await finSrvExcluir(env, d);
     if (op === 'listas') return await finSrvListas(env);
     return { ok: false, erro: 'Operação desconhecida' };
   } catch (e) { return { ok: false, erro: String(e.message || e) }; }
@@ -4325,6 +4326,28 @@ async function finSrvLancar(env, d) {
   if (!id) return { ok: false, erro: 'O Bling não confirmou o lançamento. Confira no Contas a Pagar antes de tentar de novo.' };
   await logAcao(env, { origem: 'despesa', acao: 'lancar_celular', contaId: id, valor: d.valor });
   return { ok: true, id };
+}
+// Desfazer lançamento (aba Lançados): exclui do Contas a Pagar as contas lançadas pelo app.
+// Confere TODAS antes de excluir qualquer uma: conta paga (ou paga em parte) não é excluída.
+async function finSrvExcluir(env, d) {
+  const ids = [...new Set((Array.isArray(d.ids) ? d.ids : [d.id]).map(dig).filter(Boolean))];
+  if (!ids.length) return { ok: false, erro: 'Lançamento sem ID do Bling' };
+  const existem = [], sumiram = [];
+  for (const id of ids) {
+    let c = null;
+    try { c = ((await bling(env, '/contas/pagar/' + id)) || {}).data; }
+    catch (e) { if (/Bling 404/.test(String(e.message))) { sumiram.push(id); continue; } throw e; }
+    if (!c) { sumiram.push(id); continue; }
+    const s = Number(c.situacao);
+    if (s === 2 || s === 3) return { ok: false, erro: 'A conta ' + id + ' já está paga' + (s === 3 ? ' em parte' : '') + ' no Bling. Estorne a baixa no Bling (Contas a Pagar › abrir a conta › Estornar) e tente de novo.' };
+    existem.push(id);
+  }
+  for (const id of existem) {
+    try { await blingEnviar(env, 'DELETE', '/contas/pagar/' + id); }
+    catch (e) { if (!/Bling 404/.test(String(e.message))) return { ok: false, erro: 'Não consegui excluir a conta ' + id + ' no Bling (' + e.message + ').' + (existem.indexOf(id) > 0 ? ' Já excluí: ' + existem.slice(0, existem.indexOf(id)).join(', ') + '.' : '') }; }
+  }
+  await logAcao(env, { origem: String(d.origem || 'despesa').slice(0, 20), acao: 'desfazer_lancamento', contaId: ids.join(','), por: String(d.usuario || '').slice(0, 60) });
+  return { ok: true, excluidas: existem, jaNaoExistiam: sumiram };
 }
 async function finSrvBaixar(env, d) {
   const id = dig(d.id); if (!id) return { ok: false, erro: 'Conta sem ID do Bling' };

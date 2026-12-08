@@ -6479,7 +6479,7 @@ async function dspLancar(){
     var r=await dspLancarCore(id,f,function(t){if(b)b.textContent=t;});
     DSP.msg='Lançado no Contas a Pagar do Bling (ID '+(r.blingId||'?')+')'+(r.baixa===true?' e baixado (pago).':r.baixa===false?'. ⚠️ A baixa não foi feita: '+r.baixaErro+' Use "Dar baixa" na aba Lançados.':'.')+(r.pend.length?' Ficou pendente: '+r.pend.join(', ')+'. Fica na aba Lançados para você completar.':'');if(f._semContab)DSP.msg+=' Não enviado à contabilidade (você desmarcou).';else if(r.email===true)DSP.msg+=' 📧 Enviado à contabilidade.';else if(r.email===null&&dspPrecisaNfe(DSP.desp[id])&&dspEmailPronto())DSP.msg+=' O e-mail à contabilidade sai quando você anexar a NF-e 55 (aba Lançados).';else if(r.email===false)DSP.msg+=' ⚠️ Não enviei à contabilidade: '+r.emailErro+' Use "📧 Enviar" na aba Lançados.';
     DSP.msgTipo=(r.pend.length||r.baixa===false||r.email===false)?'warn':'ok';
-    var prox=dspLista('pend').filter(function(x){return x.id!==id&&x.status!=='lancado';})[0];DSP.sel=prox?prox.id:null;DSP.form=null;DSP.revisao=null;dspDraw();
+    DSP.sel=null;DSP.form=null;DSP.revisao=null;dspDraw(); // tela em branco: o próximo só abre quando você clicar nele
   }catch(e){DSP.msg='Não lancei: '+e.message+' A despesa continua em Pendentes.';DSP.msgTipo='err';DSP.revisao=null;dspDraw();}
 }
 // ---------- conferência no Bling: roda ao abrir o Financeiro no PC (uma vez) e ao clicar em Conferir ----------
@@ -6870,8 +6870,8 @@ function dspHtmlLancTabela(){
   var Lt=dspLancFiltrados(),tot=Lt.length,lim=(DSP.lf&&DSP.lf.q)?300:60,L=Lt.slice(0,lim);
   if(!L.length)return '<div class="fin-empty"><b>Nada encontrado</b>Nenhuma despesa lançada com “'+dspEsc(DSP.lf.q)+'”.</div>';
   var ne=dspEmailPronto()?L.filter(function(d){return !d.emailEm&&d.nFotos&&!d.semContab;}).length:0;
-  return '<p class="fin-mu" style="margin:0 0 6px">'+(tot>L.length?'Mostrando '+L.length+' de '+tot+'. Use a busca para achar as mais antigas.':tot+' despesa(s)')+'</p>'+(ne?'<div class="fin-msg warn">📧 '+ne+(ne>1?' despesas lançadas ainda não foram enviadas':' despesa lançada ainda não foi enviada')+' à contabilidade. Use o botão 📧 Enviar na linha.</div>':'')+'<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>Lançado em</th><th>Compra</th><th>Fornecedor</th><th>Nº doc.</th><th>Forma</th><th>Vencimento</th><th style="text-align:right">Valor</th><th>ID Bling</th><th>Pago</th><th>Contabilidade</th><th>Pendência</th></tr>'+
-    L.map(function(d){var p=dspLancadoPend(d);return '<tr'+(p?' data-lp="'+dspEsc(d.id)+'" style="cursor:pointer" title="Abrir para completar"':'')+'><td>'+new Date(d.lancadoEm).toLocaleDateString('pt-BR')+'</td><td>'+dspBr(d.emissao)+'</td><td>'+dspEsc((d.contato&&d.contato.nome)||'')+'</td><td>'+dspEsc(d.numeroDocumento||'')+'</td><td>'+dspEsc(dspFormaNome(d.formaId))+'</td><td>'+dspBr(d.vencimento)+'</td><td class="n">'+dspMoney(d.valor)+'</td><td>'+dspEsc((d.blingIds&&d.blingIds.length>1)?d.blingIds.join(', '):(d.blingId||''))+'</td><td>'+(d.baixadoEm?'<span class="fin-chip ok">pago '+dspBr(d.baixaData)+'</span>':(d.parcelas>1?'<span class="fin-mu">parcelado</span>':'<button type="button" class="fin-btn sm" data-bx="'+dspEsc(d.id)+'"'+(dspExtBaixaOk()?'':' disabled title="Atualize a extensão para 2.1.2"')+'>💲 Dar baixa</button>'))+'</td><td>'+dspEmailChip(d)+'</td><td>'+(p?'<span class="fin-chip warn">falta: '+dspEsc(d.pendencias.join(', '))+'</span> <button type="button" class="fin-btn sm">Completar</button>':'<span class="fin-chip ok">ok</span>')+'</td></tr>';}).join('')+'</table></div>'+dspHtmlIgnoradas(false);
+  return '<p class="fin-mu" style="margin:0 0 6px">'+(tot>L.length?'Mostrando '+L.length+' de '+tot+'. Use a busca para achar as mais antigas.':tot+' despesa(s)')+'</p>'+(ne?'<div class="fin-msg warn">📧 '+ne+(ne>1?' despesas lançadas ainda não foram enviadas':' despesa lançada ainda não foi enviada')+' à contabilidade. Use o botão 📧 Enviar na linha.</div>':'')+'<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>Lançado em</th><th>Compra</th><th>Fornecedor</th><th>Nº doc.</th><th>Forma</th><th>Vencimento</th><th style="text-align:right">Valor</th><th>ID Bling</th><th>Pago</th><th>Contabilidade</th><th>Pendência</th><th></th></tr>'+
+    L.map(function(d){var p=dspLancadoPend(d);return '<tr'+(p?' data-lp="'+dspEsc(d.id)+'" style="cursor:pointer" title="Abrir para completar"':'')+'><td>'+new Date(d.lancadoEm).toLocaleDateString('pt-BR')+'</td><td>'+dspBr(d.emissao)+'</td><td>'+dspEsc((d.contato&&d.contato.nome)||'')+'</td><td>'+dspEsc(d.numeroDocumento||'')+'</td><td>'+dspEsc(dspFormaNome(d.formaId))+'</td><td>'+dspBr(d.vencimento)+'</td><td class="n">'+dspMoney(d.valor)+'</td><td>'+dspEsc((d.blingIds&&d.blingIds.length>1)?d.blingIds.join(', '):(d.blingId||''))+'</td><td>'+(d.baixadoEm?'<span class="fin-chip ok">pago '+dspBr(d.baixaData)+'</span>':(d.parcelas>1?'<span class="fin-mu">parcelado</span>':'<button type="button" class="fin-btn sm" data-bx="'+dspEsc(d.id)+'"'+(dspExtBaixaOk()?'':' disabled title="Atualize a extensão para 2.1.2"')+'>💲 Dar baixa</button>'))+'</td><td>'+dspEmailChip(d)+'</td><td>'+(p?'<span class="fin-chip warn">falta: '+dspEsc(d.pendencias.join(', '))+'</span> <button type="button" class="fin-btn sm">Completar</button>':'<span class="fin-chip ok">ok</span>')+'</td><td>'+finDesfazerBtn('dsp',d)+'</td></tr>';}).join('')+'</table></div>'+dspHtmlIgnoradas(false);
 }
 function dspBindLancados(){
   dspBindLancBarra(function(){var tb=dspEl('lfTab');if(tb){tb.innerHTML=dspHtmlLancTabela();dspBindLancados();}});
@@ -7098,7 +7098,7 @@ function dspMobLista(L,vazioT,vazioD,lanc){
     var cls=lendo?'lendo':(pend.length||!(d.valor>0)?'falta':'pronto');var abre=!lanc||pend.length;
     return (abre?'<button type="button" data-id="'+d.id+'"':'<div')+' class="dm-card '+cls+'"><div class="l1"><span class="n">'+dspEsc(nome)+'</span><span class="v">'+(d.valor>0?'R$ '+dspMoney(d.valor):'—')+'</span></div>'+
       '<div class="m">'+dspEsc(dspBr(d.status==='lancado'?d.vencimento:d.emissao))+(d.status==='lancado'?' (venc.)':'')+(d.numeroDocumento?' · '+dspEsc(d.numeroDocumento):'')+(d.formaId?' · '+dspEsc(dspFormaNome(d.formaId)):'')+'</div><div class="c">'+dspChips(d)+'</div>'+(abre?'</button>':'</div>')+
-      (lanc&&dspEmailPronto()?'<div class="c" style="margin:-6px 4px 0;align-items:center">'+dspEmailChip(d)+'</div>':'');
+      (lanc&&(dspEmailPronto()||finDesfazerBtn('dsp',d))?'<div class="c" style="margin:-6px 4px 0;align-items:center">'+(dspEmailPronto()?dspEmailChip(d):'')+' '+finDesfazerBtn('dsp',d)+'</div>':'');
   }).join('');
 }
 // Celular: confere se o fornecedor está no Bling e deixa cadastrar na hora (pelo servidor do Bling).
@@ -7127,6 +7127,33 @@ function dspMobItem(){
   if(!f)return '<div class="fin-empty"><b>Despesa não encontrada</b>Volte para a lista de pendentes.</div>';
   return '<div id="dspForm">'+dspHtmlFormCard(f,true,false)+'</div>'+(dspMobPodeDireto(DSP.desp[DSP.sel])?'<div style="height:86px"></div>':'');
 }
+
+// ---------- Desfazer lançamento (aba Lançados): exclui a conta no Contas a Pagar do Bling e volta para Pendentes ----------
+// Sempre pelo servidor (API oficial do Bling), no PC e no celular. Conta paga no Bling não é excluída.
+function finDesfazerM(p){return p==='frt'?{S:FRT,fb:frtFb,col:'fretes',art:'o frete',nome:'frete',money:frtMoney,draw:frtDraw}:{S:DSP,fb:dspFb,col:'despesas',art:'a despesa',nome:'despesa',money:dspMoney,draw:dspDraw};}
+function finDesfazerBtn(p,d){return d&&d.status==='lancado'&&d.blingId?'<button type="button" class="fin-btn sm" data-desf="'+p+'|'+d.id+'" title="Exclui a conta no Bling e volta para Pendentes" style="color:#b42318;border-color:#fecaca">↩ Desfazer</button>':'';}
+async function finDesfazer(p,id,btn){
+  var M=finDesfazerM(p),d=M.S.desp[id];if(!d||d.status!=='lancado')return;
+  var ids=[d.blingId].concat(d.blingIdsParc||[]).map(function(x){return String(x||'');}).filter(function(x,i,a){return x&&a.indexOf(x)===i;});
+  var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'';
+  if(d.baixadoEm){M.S.msg='Este lançamento já está pago (baixado) no Bling. Estorne a baixa no Bling primeiro (Contas a Pagar › abrir a conta › Estornar) e depois use ↩ Desfazer.';M.S.msgTipo='warn';M.draw();window.scrollTo(0,0);return;}
+  if(!confirm('Desfazer o lançamento?\n\n'+nome+' — R$ '+M.money(d.valor)+'\nConta'+(ids.length>1?'s':'')+' no Bling: '+ids.join(', ')+
+    '\n\nA conta será EXCLUÍDA do Contas a Pagar do Bling e '+M.art+' volta para Pendentes, para corrigir e lançar de novo.'+
+    (d.emailEm?'\n\n📧 O e-mail à contabilidade já foi enviado e não tem como recolher.':'')))return;
+  if(btn){btn.disabled=true;btn.textContent='Desfazendo…';}
+  try{
+    var r;try{r=await dspBlingServidor('excluir',{ids:ids,origem:M.nome,usuario:STATE.usuarioLogado||''});}
+    catch(e){if(/Operação desconhecida/i.test(e.message))throw new Error('o servidor do Bling ainda não tem o Desfazer. Atualize o Worker "bling" na Cloudflare com o arquivo worker-bling.js do GitHub.');throw e;}
+    var up={status:'pendente',blingId:null,blingIdsParc:null,lancadoEm:null,lancadoPor:null,pendencias:null,precisaAtualizar:null,baixadoEm:null,baixaData:null,baixaErro:null,lancando:null,autoErro:null,
+      desfeitoEm:Date.now(),desfeitoPor:STATE.usuarioLogado||'',desfeitoBling:ids};
+    await M.fb(M.col+'/'+id,{method:'PATCH',body:up});
+    Object.keys(up).forEach(function(k){if(up[k]===null)delete d[k];else d[k]=up[k];});
+    M.S.msg='↩ Lançamento desfeito: conta '+ids.join(', ')+' excluída do Bling'+((r.jaNaoExistiam||[]).length?' (a '+r.jaNaoExistiam.join(', ')+' já não existia lá)':'')+'. '+(p==='frt'?'O frete':'A despesa')+' voltou para Pendentes.';M.S.msgTipo='ok';
+  }catch(e){M.S.msg='Não desfiz: '+e.message;M.S.msgTipo='err';}
+  M.draw();window.scrollTo(0,0);
+}
+document.addEventListener('click',function(ev){var b=ev.target&&ev.target.closest&&ev.target.closest('[data-desf]');if(!b)return;ev.preventDefault();ev.stopPropagation();
+  var v=b.getAttribute('data-desf').split('|');finDesfazer(v[0],v[1],b);},true);
 
 // ===================== MÓDULO LANÇAMENTO DE FRETE (mod16) — cópia do Lançamento de despesas =====================
 // Foto do CT-e/DACTE ou comprovante de frete -> recorte do documento no próprio aparelho -> leitura pela IA ->
@@ -7233,7 +7260,7 @@ function frtDataVal(id){var el=frtEl(id);if(!el)return '';var m=String(el.value|
 document.addEventListener('input',function(ev){var t=ev.target;if(!t||!t.dataset||!t.dataset.data)return;var d=t.value.replace(/\D/g,'').slice(0,8);
   t.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;
   t.style.borderColor=(d.length===8&&!frtDataVal(t.id))?'#c0392b':'';});
-function frtFaltas(d){var f=[];if(!(d&&d.valor>0))f.push('Valor');if(!(d&&d.vencimento))f.push('Vencimento');if(!(d&&(d.nFotos>0||d.status==='lancado')))f.push('Imagem do documento');return f;}
+function frtFaltas(d){var f=[];if(!(d&&d.valor>0))f.push('Valor');if(!(d&&d.vencimento))f.push('Vencimento');if(!(d&&(d.nFotos>0||d.status==='lancado'||d.emailEm)))f.push('Imagem do documento');return f;}
 var FRT_SEM_FORN='TRANSPORTADORA A IDENTIFICAR';
 function frtPendencias(d){var p=[];if(!d)return p;var fn=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'';
   if(d.fornCand&&d.fornCand.length&&!d.contato)p.push('Escolher fornecedor no Bling');
@@ -7996,7 +8023,8 @@ async function frtLancarCore2(id,f,passo){
   var novos=dups.filter(function(x){return lib.indexOf(x.blingId)<0;});
   if(novos.length)throw new Error('Já existe conta no Bling (em aberto ou paga) com o mesmo valor e data próxima (ID '+novos.map(function(x){return x.blingId;}).join(', ')+'). Se for outra compra, clique em "Não é duplicado" e lance de novo.');
   passo('Conferindo a imagem do documento…');
-  var fts=await frtFb('fretesFotos/'+id);if(!fts||!fts.length)throw new Error('Sem a imagem do documento não dá para lançar: ela vai para a contabilidade. Anexe o CT-e/fatura de novo.');
+  var fts=await frtFb('fretesFotos/'+id);var jaContab=!!(FRT.desp[id]&&FRT.desp[id].emailEm); // desfeito e relançado: o documento já está com a contabilidade
+  if((!fts||!fts.length)&&!jaContab)throw new Error('Sem a imagem do documento não dá para lançar: ela vai para a contabilidade. Anexe o CT-e/fatura de novo.');
   var cz=frtCruzados(id);if(cz.length)throw new Error('Este documento cobre CT-e que já está em outro lançamento ('+cz.map(function(x){return x.desc;}).join('; ')+'). Confira para não pagar duas vezes. Se estiver certo, clique em "Não é o mesmo".');
   var semVenc=!f.vencimento;
   if(!f.vencimento)f.vencimento=f.emissao||frtHoje();
@@ -8018,7 +8046,7 @@ async function frtLancarCore2(id,f,passo){
     passo('Dando baixa no Bling…');
     try{await frtBaixarCore(id,f._baixa.data);}catch(e){pend=FRT.desp[id].pendencias||pend;upd.baixaErro=e.message;}
   }else if(f.formaId&&f._baixaOff){var cfn=frtCfg();cfn.baixaPorForma=cfn.baixaPorForma||{};if(cfn.baixaPorForma[f.formaId]!==false){cfn.baixaPorForma[f.formaId]=false;FRT.cfg=cfn;frtSalvarCfg().catch(function(){});}}
-  var em=null,emErro='';if(frtEmailAuto()){passo('Enviando à contabilidade…');try{await frtEnviarEmail(id);em=true;}catch(e){em=false;emErro=e.message;}}
+  var em=null,emErro='';if(frtEmailAuto()&&!(jaContab&&!(fts&&fts.length))){passo('Enviando à contabilidade…');try{await frtEnviarEmail(id);em=true;}catch(e){em=false;emErro=e.message;}}
   return {blingId:upd.blingId,pend:(FRT.desp[id]&&FRT.desp[id].pendencias)||pend,baixa:f._baixa?!upd.baixaErro:null,baixaErro:upd.baixaErro,email:em,emailErro:emErro};
 }
 // Dá baixa (marca como paga) numa despesa já lançada no Bling.
@@ -8049,7 +8077,7 @@ async function frtLancar(){
   try{
     var r=await frtLancarCore(id,f,function(t){if(b)b.textContent=t;});
     FRT.msg='Lançado no Contas a Pagar do Bling (ID '+(r.blingId||'?')+')'+(r.baixa===true?' e baixado (pago).':r.baixa===false?'. ⚠️ A baixa não foi feita: '+r.baixaErro+' Use "Dar baixa" na aba Lançados.':'.')+(r.email===true?' 📧 Enviado à contabilidade.':r.email===false?' ⚠️ Não enviei à contabilidade: '+r.emailErro+' Use "📧 Enviar" na aba Lançados.':' Envie à contabilidade pela aba Lançados.')+(r.pend.length?' Ficou pendente: '+r.pend.join(', ')+'. Fica na aba Lançados para você completar.':'');FRT.msgTipo=(r.pend.length||r.baixa===false||r.email===false)?'warn':'ok';
-    var prox=frtLista('pend').filter(function(x){return x.id!==id&&x.status!=='lancado';})[0];FRT.sel=prox?prox.id:null;FRT.form=null;FRT.revisao=null;frtDraw();
+    FRT.sel=null;FRT.form=null;FRT.revisao=null;frtDraw(); // tela em branco: o próximo só abre quando você clicar nele
   }catch(e){FRT.msg='Não lancei: '+e.message+' O frete continua em Pendentes.';FRT.msgTipo='err';FRT.revisao=null;frtDraw();}
 }
 // ---------- conferência no Bling: roda ao abrir o Financeiro no PC (uma vez) e ao clicar em Conferir ----------
@@ -8387,8 +8415,8 @@ function frtHtmlLancados(){
   var L=frtLista('lancado').slice(0,50);
   if(!L.length)return '<div class="fin-empty"><b>Nada lançado ainda</b>Os fretes enviados ao Bling ficam listados aqui.</div>';
   var ne=frtLista('lancado').filter(function(d){return !d.emailEm;}).length;
-  return (ne?'<div class="fin-msg warn" style="justify-content:space-between;align-items:center"><span>📧 '+ne+(ne>1?' fretes lançados ainda não foram enviados':' frete lançado ainda não foi enviado')+' à contabilidade.</span><button type="button" class="fin-btn sm pri" id="frtEmTodos"'+(frtEmailPronto()?'':' disabled title="Configure o envio em Configurações"')+'>Enviar todos</button></div>':'')+'<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>Lançado em</th><th>Transportadora</th><th>Forma</th><th>Vencimento</th><th style="text-align:right">Valor</th><th>ID Bling</th><th>Pago</th><th>Contabilidade</th><th>Pendência</th></tr>'+
-    L.map(function(d){var p=frtLancadoPend(d);return '<tr'+(p?' data-lp="'+frtEsc(d.id)+'" style="cursor:pointer" title="Abrir para completar"':'')+'><td>'+new Date(d.lancadoEm).toLocaleDateString('pt-BR')+'</td><td>'+frtEsc((d.contato&&d.contato.nome)||'')+'</td><td>'+frtEsc(frtFormaNome(d.formaId))+'</td><td>'+frtBr(d.vencimento)+'</td><td class="n">'+frtMoney(d.valor)+'</td><td>'+frtEsc(d.blingId||'')+'</td><td>'+(d.baixadoEm?'<span class="fin-chip ok">pago '+frtBr(d.baixaData)+'</span>':(d.parcelas>1?'<span class="fin-mu">parcelado</span>':'<button type="button" class="fin-btn sm" data-bx="'+frtEsc(d.id)+'"'+(frtExtBaixaOk()?'':' disabled title="Atualize a extensão para 2.1.2"')+'>💲 Dar baixa</button>'))+'</td><td>'+frtEmailChip(d)+'</td><td>'+(p?'<span class="fin-chip warn">falta: '+frtEsc(d.pendencias.join(', '))+'</span> <button type="button" class="fin-btn sm">Completar</button>':'<span class="fin-chip ok">ok</span>')+'</td></tr>';}).join('')+'</table></div>';
+  return (ne?'<div class="fin-msg warn" style="justify-content:space-between;align-items:center"><span>📧 '+ne+(ne>1?' fretes lançados ainda não foram enviados':' frete lançado ainda não foi enviado')+' à contabilidade.</span><button type="button" class="fin-btn sm pri" id="frtEmTodos"'+(frtEmailPronto()?'':' disabled title="Configure o envio em Configurações"')+'>Enviar todos</button></div>':'')+'<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>Lançado em</th><th>Transportadora</th><th>Forma</th><th>Vencimento</th><th style="text-align:right">Valor</th><th>ID Bling</th><th>Pago</th><th>Contabilidade</th><th>Pendência</th><th></th></tr>'+
+    L.map(function(d){var p=frtLancadoPend(d);return '<tr'+(p?' data-lp="'+frtEsc(d.id)+'" style="cursor:pointer" title="Abrir para completar"':'')+'><td>'+new Date(d.lancadoEm).toLocaleDateString('pt-BR')+'</td><td>'+frtEsc((d.contato&&d.contato.nome)||'')+'</td><td>'+frtEsc(frtFormaNome(d.formaId))+'</td><td>'+frtBr(d.vencimento)+'</td><td class="n">'+frtMoney(d.valor)+'</td><td>'+frtEsc(d.blingId||'')+'</td><td>'+(d.baixadoEm?'<span class="fin-chip ok">pago '+frtBr(d.baixaData)+'</span>':(d.parcelas>1?'<span class="fin-mu">parcelado</span>':'<button type="button" class="fin-btn sm" data-bx="'+frtEsc(d.id)+'"'+(frtExtBaixaOk()?'':' disabled title="Atualize a extensão para 2.1.2"')+'>💲 Dar baixa</button>'))+'</td><td>'+frtEmailChip(d)+'</td><td>'+(p?'<span class="fin-chip warn">falta: '+frtEsc(d.pendencias.join(', '))+'</span> <button type="button" class="fin-btn sm">Completar</button>':'<span class="fin-chip ok">ok</span>')+'</td><td>'+finDesfazerBtn('frt',d)+'</td></tr>';}).join('')+'</table></div>';
 }
 function frtBindLancados(){
   FRT.root.querySelectorAll('[data-bx]').forEach(function(b){b.onclick=async function(ev){ev.stopPropagation();var id=b.getAttribute('data-bx'),d=FRT.desp[id];if(!d)return;
@@ -8618,7 +8646,7 @@ function frtMobLista(L,vazioT,vazioD,lanc){
     var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||(lendo?'Lendo documento…':'Transportadora não identificada');
     var cls=lendo?'lendo':(pend.length||!(d.valor>0)?'falta':'pronto');var abre=!lanc||pend.length;
     return (abre?'<button type="button" data-id="'+d.id+'"':'<div')+' class="dm-card '+cls+'"><div class="l1"><span class="n">'+frtEsc(nome)+'</span><span class="v">'+(d.valor>0?'R$ '+frtMoney(d.valor):'—')+'</span></div>'+
-      '<div class="m">'+frtEsc(frtBr(d.status==='lancado'?d.vencimento:d.emissao))+(d.status==='lancado'?' (venc.)':'')+(d.formaId?' · '+frtEsc(frtFormaNome(d.formaId)):'')+'</div><div class="c">'+frtChips(d)+'</div>'+(abre?'</button>':'</div>');
+      '<div class="m">'+frtEsc(frtBr(d.status==='lancado'?d.vencimento:d.emissao))+(d.status==='lancado'?' (venc.)':'')+(d.formaId?' · '+frtEsc(frtFormaNome(d.formaId)):'')+'</div><div class="c">'+frtChips(d)+'</div>'+(abre?'</button>':'</div>')+(lanc&&finDesfazerBtn('frt',d)?'<div class="c" style="margin:-6px 4px 0;align-items:center">'+finDesfazerBtn('frt',d)+'</div>':'');
   }).join('');
 }
 // Celular: confere se o fornecedor está no Bling e deixa cadastrar na hora (pelo servidor do Bling).
