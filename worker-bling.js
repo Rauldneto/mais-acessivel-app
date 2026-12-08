@@ -615,7 +615,7 @@ export default {
         if (cache) return resp({ ok: true, cache: true, ...cache });
         const lista = await paginas(env, '/produtos?criterio=2&tipo=P', 40);
         const produtos = lista.filter(x => x && x.id && x.nome).map(x => ({
-          id: x.id, cod: String(x.codigo || '').trim(), nome: String(x.nome || '').trim(),
+          id: x.id, cod: String(x.codigo || '').trim(), nome: String(x.nome || '').trim(), estoque: Number((x.estoque && x.estoque.saldoVirtualTotal) || 0),
           preco: Number(x.preco || 0), custo: Number(x.precoCusto || 0), un: x.unidade || '', pai: x.idProdutoPai || 0, formato: x.formato || '',
         }));
         // preço de compra (valor da NF) e preço de custo (com frete por fora/impostos das "informações de preço" da nota de entrada)
@@ -625,10 +625,20 @@ export default {
         for (const f of forn) {
           const pid = f && f.produto && f.produto.id; if (!pid) continue;
           const atual = pf[pid];
-          if (!atual || (f.padrao && !atual.padrao)) pf[pid] = { padrao: !!f.padrao, compra: Number(f.precoCompra || 0), custo: Number(f.precoCusto || 0), fornId: (f.fornecedor && f.fornecedor.id) || 0 };
+          if (!atual || (f.padrao && !atual.padrao)) pf[pid] = { padrao: !!f.padrao, compra: Number(f.precoCompra || 0), custo: Number(f.precoCusto || 0), fornId: (f.fornecedor && f.fornecedor.id) || 0, codForn: f.codigo || '' };
         }
-        produtos.forEach(p => { const f = pf[p.id]; p.compra = f ? f.compra : 0; p.custoBling = f && f.custo ? f.custo : p.custo; p.fornId = f ? f.fornId : 0; });
-        const out = { em: new Date().toISOString(), total: produtos.length, produtos };
+        // fornecedores cadastrados (tipo de contato "Fornecedor"): nome e CNPJ
+        let fornecedores = {};
+        try {
+          const tipos = (await bling(env, '/contatos/tipos')).data || [];
+          const t = tipos.find(x => /fornecedor/i.test(x.descricao || ''));
+          if (t) for (const c of await paginas(env, '/contatos?idTipoContato=' + t.id, 20)) fornecedores[c.id] = { nome: c.nome || '', cnpj: c.numeroDocumento || '' };
+        } catch (e) { /* segue sem a lista de fornecedores */ }
+        produtos.forEach(p => {
+          const f = pf[p.id]; p.compra = f ? f.compra : 0; p.custoBling = f && f.custo ? f.custo : p.custo; p.fornId = f ? f.fornId : 0; p.codForn = f ? f.codForn : '';
+          const c = p.fornId && fornecedores[p.fornId]; p.forn = c ? c.nome : ''; p.fornCnpj = c ? c.cnpj : '';
+        });
+        const out = { em: new Date().toISOString(), total: produtos.length, produtos, fornecedores };
         await env.BLING_KV.put('prod:lista', JSON.stringify(out), { expirationTtl: 600 });
         return resp({ ok: true, ...out });
       }
