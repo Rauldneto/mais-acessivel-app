@@ -9082,7 +9082,7 @@ function fpPlanLer(file){
       var custo=num(x[4]),total=num(x[15]);
       if(cod==null&&!nome)continue;
       if(!nome&&custo==null&&total==null)continue;
-      linhas.push({linha:r+1,cod:cod==null?'':String(cod).trim(),nome:nome,compra:num(x[2]),custo:custo,st:num(x[5]),ipi:num(x[7]),totNF:num(x[9]),frete:num(x[10]),bruto:num(x[12]),markup:num(x[13]),total:total});
+      linhas.push({linha:r+1,cod:cod==null?'':String(cod).trim(),nome:nome,compra:num(x[2]),custo:custo,st:num(x[5]),stVal:num(x[6]),ipi:num(x[7]),ipiVal:num(x[8]),totNF:num(x[9]),frete:num(x[10]),bruto:num(x[12]),markup:num(x[13]),total:total});
     }
     FP.plan=fpPlanPlano(linhas,file.name,nomeAba);fpDrawPlan();
   }).catch(function(e){FP.plan={erro:'Não foi possível ler a planilha: '+(e&&e.message||e)};fpDrawPlan();});
@@ -9116,7 +9116,7 @@ function fpDrawPlan(){
   var pr=FP.dados.produtos,bloq=S.pend.filter(function(x){return !x.aviso;});
   var lin=S.ok.slice(0,250).map(function(o){var l=o.l,p=pr[o.k],pl=p.pl||{};
     var cel=function(a,b,f){return (a!=null&&b!=null&&Math.abs(a-b)<0.005)?'<span class="fp-mu">'+f(b)+'</span>':'<span class="fp-so">'+(a!=null?f(a):'—')+'</span> → <b>'+(b!=null?f(b):'—')+'</b>';};
-    return '<tr><td>'+fpEsc(l.cod)+'</td><td class="l" style="max-width:300px;white-space:normal">'+fpEsc(p.nome)+'</td><td>'+cel(+pl.custo||0,l.custo,fpR)+'</td><td>'+cel(+pl.ipi||0,(l.ipi||0)*100,function(v){return fpN(v,2)+'%';})+'</td>'+
+    return '<tr><td>'+fpEsc(l.cod)+'</td><td class="l" style="max-width:300px;white-space:normal">'+fpEsc(p.nome)+'</td><td>'+cel(+pl.custo||0,l.custo,fpR)+'</td><td>'+cel(+pl.ipi||0,(+l.ipiVal>0&&+l.custo>0)?l.ipiVal/l.custo*100:(l.ipi||0)*100,function(v){return fpN(v,2)+'%';})+'</td>'+
       '<td>'+cel(+pl.frete||0,l.frete||0,fpR)+'</td><td>'+cel(+pl.precoPlan||null,l.total,fpR)+'</td></tr>';}).join('');
   el.innerHTML='<div class="fp-card fp-sync">'+
     '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px"><b style="font-size:15px">📥 Importar planilha de preços</b><span class="fp-mu">'+fpEsc(S.arq)+' · aba "'+fpEsc(S.aba)+'"</span><span style="flex:1"></span><button type="button" class="fp-btn" data-pl="fechar">Cancelar</button></div>'+
@@ -9136,8 +9136,10 @@ function fpPlanAplicar(){
   S.ok.forEach(function(o){var l=o.l,k=o.k;
     if(l.custo!=null)set(k,'custo',+l.custo);
     if(l.compra!=null)set(k,'compraPlan',+l.compra);
-    set(k,'ipi',Math.round((+l.ipi||0)*1e6)/1e4);
-    set(k,'st',Math.round((+l.st||0)*1e6)/1e4);
+    // IPI/ST: a planilha às vezes tem o valor em R$ (coluna "Valor") e o % zerado; nesse caso converte o valor em % do custo
+    var pctDe=function(frac,val){return (+val>0&&+l.custo>0)?Math.round(+val/+l.custo*1e6)/1e4:Math.round((+frac||0)*1e6)/1e4;};
+    set(k,'ipi',pctDe(l.ipi,l.ipiVal));
+    set(k,'st',pctDe(l.st,l.stVal));
     set(k,'frete',+l.frete||0);set(k,'totNF',+l.totNF||0);
     if(l.markup!=null)set(k,'markupPlan',Math.round(+l.markup*1e4)/100);
     if(l.total>0){set(k,'precoPlan',Math.round(+l.total*100)/100);}
