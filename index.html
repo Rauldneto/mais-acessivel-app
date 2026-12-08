@@ -345,11 +345,19 @@ var FBA = (function(){
   function ehBanco(url){ return typeof url === 'string' && url.indexOf(FB_DB_URL) === 0; }
   // Worker da IA (soft-limit-b3a1): exige o token do login para não gastarem os créditos da Anthropic
   function ehIA(url){ return typeof url === 'string' && url.indexOf('https://soft-limit-b3a1.rauldias.workers.dev') === 0; }
+  // Demais Workers do app (bling, corrigir-chamado, e-mail, saldo): também exigem o login (dez/2026).
+  // A página pública de pagamento do cliente (/p/...) fica de fora.
+  function ehWorker(url){
+    if(typeof url !== 'string') return false;
+    var m = /^https:\/\/([a-z0-9-]+\.rauldias\.workers\.dev)(?=[\/?#]|$)(\/[^?#]*)?/i.exec(url);
+    if(!m) return false;
+    return !/^\/p\//.test(m[2] || '/');
+  }
   function comCracha(init, t){ var o = Object.assign({}, init || {}); var h = new Headers(o.headers || {}); h.set('Authorization', 'Bearer ' + t); o.headers = h; return o; }
 
   // Todo fetch ao banco ganha o token automaticamente
   window.fetch = async function(input, init){
-    if(ativo() && st && ehIA(input)){
+    if(ativo() && st && (ehIA(input) || ehWorker(input))){
       var ti = await token();
       if(ti){
         var ri = await _fetch(input, comCracha(init, ti));
