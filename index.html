@@ -1,5 +1,5 @@
 <!-- v5.4-1785154153 -->
-<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite -->
+<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite -->
 <!-- ANTES DE PUBLICAR QUALQUER MUDANCA NESTE ARQUIVO: busque a versao atual em producao via GitHub API,
      confirme que os marcadores acima (nomes de funcao) ainda existem, e aplique a mudanca por cima dela -
      NUNCA sobrescreva com uma copia local antiga. Um commit em 21/08/2026 (f0ebfff) reverteu por engano
@@ -1573,7 +1573,9 @@ var ACESSO_ABAS=[
     {id:'mod19',n:'Relatório de despesas',admin:true},
     {id:'mod23',n:'Conciliação contas a Pagar',admin:true},
     {id:'mod27',n:'Baixa Contas a Pagar',admin:true},
-    {id:'mod14',n:'Lançamento de despesas',admin:true}]},
+    {id:'mod14',n:'Lançamento de despesas',admin:true},
+    {sub:'🧾 Impostos'},
+    {id:'mod31',n:'Impostos Vendas (DIFAL)'}]},
   {g:'T.I.',e:'💻',c:'#5856d6',itens:[
     {id:'mod3',n:'Ace IA'},
     {id:'ext',n:'Botão Extensão'},
@@ -1760,7 +1762,7 @@ function renderAdmin(){
     '<div id="extBotTbl" style="font-size:13px;color:#999">Carregando...</div>';
   wrap.appendChild(secB);
   (async function(){
-    var BOT=[['frete','🚛 Cotação de Frete'],['avulsa','🧾 Cotação avulsa'],['check','✅ Check Proposta'],['app','🪟 Abrir app'],['whats','💬 Sincronizar WhatsApp']];
+    var BOT=[['frete','🚛 Cotação de Frete'],['avulsa','🧾 Cotação avulsa'],['check','✅ Check Proposta'],['impostos','🧾 Impostos Vendas'],['app','🪟 Abrir app'],['whats','💬 Sincronizar WhatsApp']];
     var res=await Promise.all([fbGetUsers(),fetch(FIREBASE_DB+'/extBotoes.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})]);
     var users=res[0]||{},cfg=res[1]||{};cfg.padrao=cfg.padrao||{};cfg.usuarios=cfg.usuarios||{};
     var el=secB.querySelector('#extBotTbl');
@@ -3612,7 +3614,7 @@ function iniEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){re
 function iniAdmin(){return STATE.roleLogado==='admin';}
 // Mesma regra do menu (renderModuloNav): quais abas este usuário enxerga
 function iniModulos(){
-  var todos=['frete','mod10','mod2','mod7','mod8','mod9','mod26','mod29','mod30','mod3','mod4','mod11','mod12','mod13','mod20','mod14','mod16','mod19','mod23','mod27','mod17','mod22','mod5','mod15','mod28'];
+  var todos=['frete','mod10','mod2','mod7','mod8','mod9','mod26','mod29','mod30','mod3','mod4','mod11','mod12','mod13','mod20','mod14','mod16','mod19','mod23','mod27','mod17','mod22','mod31','mod5','mod15','mod28'];
   if(iniAdmin())return todos;
   var ids=todos;
   if(STATE.abasPermitidas&&STATE.abasPermitidas.length){
@@ -3962,6 +3964,7 @@ function renderModuloNav(){
     {id:'mod27', icon:'💳', label:'Baixa Contas a Pagar'},
     {id:'mod17', icon:'🏦', label:'Baixa Contas a Receber'},
     {id:'mod22', icon:'💳', label:'Pagamentos'},
+    {id:'mod31', icon:'🧾', label:'Impostos Vendas'},
     {id:'mod5',  icon:'🧪', label:'Modelo em Teste'},
     {id:'mod15', icon:'📊', label:'Controle'},
     {id:'mod18', icon:'🛠️', label:'Reportar Problema'},
@@ -3969,7 +3972,7 @@ function renderModuloNav(){
     {id:'mod28', icon:'🛡️', label:'Firewall de Domínios'}
   ];
   // Mapeamento id antigo -> novo
-  var MAPA_IDS={'mod1':'frete','frete':'frete','mod2':'mod2','mod3':'mod3','mod4':'mod4','mod5':'mod5','mod6':'mod6','mod7':'mod7','mod8':'mod8','mod9':'mod9','mod10':'mod10','mod11':'mod11','mod12':'mod12','mod13':'mod13','mod14':'mod14','mod15':'mod15','mod16':'mod16','mod17':'mod17','mod22':'mod22','mod18':'mod18','mod19':'mod19','mod20':'mod20','mod21':'mod17','mod23':'mod23','mod24':'mod24','mod25':'mod25','mod27':'mod27','mod28':'mod28'};
+  var MAPA_IDS={'mod1':'frete','frete':'frete','mod2':'mod2','mod3':'mod3','mod4':'mod4','mod5':'mod5','mod6':'mod6','mod7':'mod7','mod8':'mod8','mod9':'mod9','mod10':'mod10','mod11':'mod11','mod12':'mod12','mod13':'mod13','mod14':'mod14','mod15':'mod15','mod16':'mod16','mod17':'mod17','mod22':'mod22','mod31':'mod31','mod18':'mod18','mod19':'mod19','mod20':'mod20','mod21':'mod17','mod23':'mod23','mod24':'mod24','mod25':'mod25','mod27':'mod27','mod28':'mod28'};
   // Admin ve tudo; outros so veem abas permitidas
   var MODULOS=TODOS_MODULOS;
   if(STATE.roleLogado!=='admin' && STATE.abasPermitidas && STATE.abasPermitidas.length>0){
@@ -3995,12 +3998,12 @@ function renderModuloNav(){
     {n:'Vendas',i:'ti-shopping-bag',c:'#ff9500',ids:['frete','mod10','mod2','mod7','mod8','mod4','mod5']},
     {n:'Lead',i:'ti-target-arrow',c:'#007aff',ids:['mod9','mod26','mod29','mod30']},
     {n:'Compras',i:'ti-shopping-cart',c:'#34c759',ids:['mod13','mod20','mod24']},
-    {n:'Financeiro',i:'ti-cash',c:'#0a7d6b',ids:['mod16','mod19','mod23','mod27','mod14','mod17','mod22'],
-     sub:[{n:'Contas a pagar',i:'ti-arrow-up-right',e:'📤',ids:['mod27','mod23','mod16','mod19','mod14']},{n:'Contas a receber',i:'ti-arrow-down-left',e:'📥',ids:['mod17','mod22']}]},
+    {n:'Financeiro',i:'ti-cash',c:'#0a7d6b',ids:['mod16','mod19','mod23','mod27','mod14','mod17','mod22','mod31'],
+     sub:[{n:'Contas a pagar',i:'ti-arrow-up-right',e:'📤',ids:['mod27','mod23','mod16','mod19','mod14']},{n:'Contas a receber',i:'ti-arrow-down-left',e:'📥',ids:['mod17','mod22']},{n:'Impostos',i:'ti-receipt-tax',e:'🧾',ids:['mod31']}]},
     {n:'T.I.',i:'ti-cpu',c:'#5856d6',ids:['mod3','mod15','mod28','mod18','mod25']},
     {n:'Particular',i:'ti-home',c:'#af52de',ids:['mod12','mod11']}
   ];
-  var ICONES={frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod15:'ti-gauge',mod18:'ti-bug',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
+  var ICONES={mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod15:'ti-gauge',mod18:'ti-bug',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
   if(!document.getElementById('navIosCss')){
     var lk=document.createElement('link');lk.rel='stylesheet';lk.href='https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css';lk.onload=function(){document.documentElement.classList.add('ti-ok');};document.head.appendChild(lk);
     var st=document.createElement('style');st.id='navIosCss';
@@ -4592,7 +4595,7 @@ var RPP_SUPORTE=[['sup_email','📧 E-mail'],['sup_windows','🪟 Windows'],['su
 function rppEhSuporte(id){return /^sup_/.test(String(id||''));}
 function rppNomeTela(id){
   if(rppEhSuporte(id)){var x=RPP_SUPORTE.filter(function(s){return s[0]===id;})[0];return x?x[1].replace(/^\S+\s/,'Suporte › '):'Suporte técnico';}
-  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod28:'Firewall de Domínios',ext:'Extensão do Chrome',outro:'Outra / não sei'};
+  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod28:'Firewall de Domínios',ext:'Extensão do Chrome',outro:'Outra / não sei'};
   return nomes[id]||id||'?';
 }
 
@@ -4684,7 +4687,7 @@ async function rppAnalisar(c,fotos,anteriores){
 // ---- Envio do chamado ----
 // ---- Correção automática (robô no GitHub: .github/workflows/corrigir-chamado.yml, disparado pelo Worker corrigir-chamado) ----
 // Firebase chamadosConfig = {autoUrl, autoLigado}. Resultado do robô: chamados-auto/<autoId>.json, publicado junto com o app.
-var RPP_AUTO_TELAS_FORA=['mod2','mod13','mod20','mod14','mod15','mod16','mod17','mod22','mod23','mod27']; // crédito e financeiro: nunca disparam sozinhos
+var RPP_AUTO_TELAS_FORA=['mod31','mod2','mod13','mod20','mod14','mod15','mod16','mod17','mod22','mod23','mod27']; // crédito e financeiro: nunca disparam sozinhos
 var RPP_AUTO_PARECER='Erro confirmado! A correção automática já está sendo aplicada. Em alguns minutos a resposta aparece aqui em Meus chamados.';
 async function rppCfg(forcar){
   if(RPP.cfg&&!forcar)return RPP.cfg;
@@ -5175,7 +5178,7 @@ function rppHtmlNovo(){
     '<p style="color:#6b7280;margin:0 0 16px">'+(RPP.ok.resolvido?'Se o erro continuar, abra <b>Meus chamados</b> e clique em <b>🔁 Reabrir</b>.':'O T.I. já foi avisado. Você acompanha a situação em <b>Meus chamados</b>.')+'</p>'+
     '<button class="rpp-btn" data-a="outro">Reportar outro problema</button> <button class="rpp-btn sec" data-a="voltar">Voltar ao que eu estava fazendo</button></div>';
   // Só as abas que este colaborador enxerga no menu (mesma regra do menu), mais o Início e a extensão (se liberada)
-  var telas=['inicio','frete','mod10','mod2','mod4','mod8','mod9','mod26','mod29','mod30','mod7','mod3','mod17','mod22','mod14','mod16','mod23','mod27','mod13','mod20','mod15','mod5','mod11','mod12'];
+  var telas=['inicio','frete','mod10','mod2','mod4','mod8','mod9','mod26','mod29','mod30','mod7','mod3','mod17','mod22','mod31','mod14','mod16','mod23','mod27','mod13','mod20','mod15','mod5','mod11','mod12'];
   var pode=telas;try{if(typeof iniModulos==='function')pode=iniModulos();}catch(e){}
   telas=telas.filter(function(t){return t==='inicio'||pode.indexOf(t)>=0;});
   if(rppAdmin()||(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf('ext')>=0))telas.push('ext');
@@ -5435,7 +5438,7 @@ var CTL_PRECOS=[
   {p:'claude-sonnet',in:3,out:15},
   {p:'claude-opus-4-5',in:5,out:25},{p:'claude-opus-4-6',in:5,out:25},{p:'claude-opus',in:15,out:75}
 ];
-var CTL_AREAS={mod18:'Reportar Problema',frete:'Frete',mod10:'Cotações (dicas/mensagens)',mod2:'Análise de crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Despesas (comprovantes)',mod16:'Lançamento de frete (CT-e)',mod23:'Conciliação contas a Pagar (extrato Sicoob × Bling)',mod27:'Baixa Contas a Pagar (DDA: pagar e baixar)',mod17:'Baixa Contas a Receber (PIX, boletos e crédito)',mod22:'Pagamentos (gerar PIX / link de crédito)',mod15:'Controle'};
+var CTL_AREAS={mod18:'Reportar Problema',frete:'Frete',mod10:'Cotações (dicas/mensagens)',mod2:'Análise de crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Despesas (comprovantes)',mod16:'Lançamento de frete (CT-e)',mod23:'Conciliação contas a Pagar (extrato Sicoob × Bling)',mod27:'Baixa Contas a Pagar (DDA: pagar e baixar)',mod17:'Baixa Contas a Receber (PIX, boletos e crédito)',mod22:'Pagamentos (gerar PIX / link de crédito)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle'};
 var CTL={cfg:null,ia:null,carregando:false,erro:'',dolar:null,root:null};
 
 function ctlPreco(model){model=model||'';for(var k=0;k<CTL_PRECOS.length;k++){if(model.indexOf(CTL_PRECOS[k].p)===0)return CTL_PRECOS[k];}return {in:3,out:15};}
@@ -19004,6 +19007,232 @@ function ccrExcel(){
   var aEl=document.createElement('a');aEl.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));aEl.download='simulacao-boletos-sicoob-'+CCR.f.de+'-a-'+CCR.f.ate+'.csv';aEl.click();
 }
 
+// ===================== MÓDULO IMPOSTOS VENDAS / DIFAL (mod31) =====================
+// Financeiro › Impostos › Impostos Vendas. Aberto pelo botão "🧾 Impostos Vendas (DIFAL)" da extensão (#impostos=<id da proposta>)
+// ou buscando o nº da proposta aqui. A extensão lê a proposta SALVA no Bling (op finBling 'difalProposta'): cliente, UF,
+// contribuinte ou não, itens e origem de cada produto. Aqui decide quem paga e calcula o DIFAL (+ FCP) e o repasse no preço.
+// Regra (EC 87/2015, LC 190/2022): venda para outro estado a consumidor final NÃO contribuinte (CPF, "não contribuinte" ou
+// "isento" de IE) → o DIFAL é NOSSO. Cliente contribuinte (IE ativa) → se for uso/consumo, quem recolhe é ele; revenda não tem DIFAL.
+// Alíquotas por estado ficam em Firebase impostosVendas/config (só o administrador edita, na própria aba).
+var IMP={root:null,dados:null,carregando:false,erro:'',num:'',cfg:null,cfgCarr:false,cfgAberto:false,autoId:'',msg:''};
+(function(){var m=(location.hash||'').match(/^#impostos(?:=(\d+))?$/);if(m){STATE.modulo='mod31';IMP.autoId=m[1]||'';}})();
+var IMP_UFS={AC:[19,0],AL:[19,1],AP:[18,0],AM:[20,0],BA:[20.5,0],CE:[20,0],DF:[20,0],ES:[17,0],GO:[19,0],MA:[23,0],MT:[17,0],MS:[17,0],MG:[18,0],PA:[19,0],
+  PB:[20,0],PR:[19.5,0],PE:[20.5,0],PI:[22.5,0],RJ:[20,2],RN:[20,0],RS:[17,0],RO:[19.5,0],RR:[20,0],SC:[17,0],SP:[18,0],SE:[19,1],TO:[20,0]};
+function impCfgPadrao(){var u={};Object.keys(IMP_UFS).forEach(function(k){u[k]={a:IMP_UFS[k][0],f:IMP_UFS[k][1],b:'dupla'};});return {ufOrigem:'GO',ufs:u,ref:'Tabela padrão 2026 (alíquota modal + FCP). Confira com a contabilidade.'};}
+function impEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function impR(v){return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function impP(v,c){return (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:c==null?2:c,maximumFractionDigits:c==null?2:c})+'%';}
+function impDoc(d){d=String(d||'');return d.length===14?d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):d.length===11?d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4'):d;}
+function impAdmin(){return STATE.roleLogado==='admin';}
+
+// ---- ponte com a extensão (mesma usada pelo Financeiro) ----
+var IMP_PEND={};
+window.addEventListener('message',function(e){var m=e.data;if(e.source!==window||!m||m.source!=='ma-ext')return;
+  if(m.type==='finResp'&&IMP_PEND[m.reqId]){var p=IMP_PEND[m.reqId];delete IMP_PEND[m.reqId];clearTimeout(p.tm);p.res(m);}});
+function impBling(op,dados){
+  return new Promise(function(res,rej){
+    var id='imp'+Date.now()+Math.random().toString(36).slice(2,7);
+    IMP_PEND[id]={res:function(m){if(m.ok)res(m);else rej(new Error(m.erro==='SESSAO'?'Você não está logado no Bling neste computador. Abra o Bling, faça login e tente de novo.':(m.erro||'O Bling recusou a leitura')));},
+      tm:setTimeout(function(){if(IMP_PEND[id]){delete IMP_PEND[id];rej(new Error('A extensão não respondeu. Confira se a extensão Mais Acessível está instalada (versão 2.9.0 ou mais nova), recarregue a aba do Bling (F5) e este app, e tente de novo.'));}},90000)};
+    window.postMessage({source:'ma-app',type:'finBling',reqId:id,op:op,dados:dados||{}},'*');
+  });
+}
+
+// ---- configuração (alíquotas por estado) ----
+function impCarregarCfg(){
+  if(IMP.cfgCarr)return Promise.resolve(IMP.cfg);
+  return fetch(FIREBASE_DB+'/impostosVendas/config.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}).then(function(c){
+    var p=impCfgPadrao();
+    if(c&&c.ufs){Object.keys(p.ufs).forEach(function(k){if(c.ufs[k])p.ufs[k]=Object.assign({},p.ufs[k],c.ufs[k]);});p.ufOrigem=c.ufOrigem||'GO';p.ref=c.ref||p.ref;p.em=c.em||0;p.por=c.por||'';p.salvo=true;}
+    IMP.cfg=p;IMP.cfgCarr=true;return p;});
+}
+function impSalvarCfg(){
+  var c=IMP.cfg,body={ufOrigem:c.ufOrigem,ufs:c.ufs,ref:c.ref||'',em:Date.now(),por:STATE.usuarioLogado||''};
+  return fetch(FIREBASE_DB+'/impostosVendas/config.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(function(r){if(!r.ok)throw new Error('Firebase '+r.status);c.em=body.em;c.por=body.por;c.salvo=true;});
+}
+
+// ---- regras ----
+var IMP_SSE=['SP','RJ','MG','PR','SC','RS'];
+function impImportado(o){return o===1||o===2||o===3||o===8;}
+function impInter(ufO,ufD,origem){
+  if(impImportado(origem))return 4; // Resolução do Senado 13/2012
+  if(IMP_SSE.indexOf(ufO)>=0&&IMP_SSE.indexOf(ufD)<0)return 7;
+  return 12;
+}
+var IMP_ORIG={0:'Nacional',1:'Importado (direta)',2:'Importado (mercado interno)',3:'Nacional c/ import. > 40%',4:'Nacional (PPB)',5:'Nacional c/ import. ≤ 40%',6:'Importado sem similar (direta)',7:'Importado sem similar (interno)',8:'Nacional c/ import. > 70%'};
+// quem paga: 'nosso' | 'cliente' | 'interna' | 'exterior' | 'semuf'
+function impResp(d,cfg){
+  var c=d.cliente||{},ufO=cfg.ufOrigem||'GO';
+  var ufE=d.entrega&&d.entrega.uf?d.entrega.uf:'',ufD=ufE||c.uf||'';
+  var r={ufD:ufD,ufO:ufO,avisos:[]};
+  if(ufE&&c.uf&&ufE!==c.uf)r.avisos.push('Entrega em '+ufE+' (cadastro do cliente em '+c.uf+'). O DIFAL vai para o estado onde a mercadoria é entregue: '+ufE+'.');
+  var ind=String(c.indIe||'').replace(/\D/g,''),pf=c.tipo==='F'||String(c.doc||'').length===11;
+  r.contrib=pf?'Pessoa física (CPF) — não contribuinte':ind==='1'?'Contribuinte do ICMS (IE '+(c.ie||'informada')+')':ind==='2'?'Contribuinte isento de IE':ind==='9'?'Não contribuinte':(c.ie?'Sem indicador no cadastro (tem IE '+c.ie+')':'Sem indicador no cadastro');
+  if(c.tipo==='E'){r.st='exterior';return r;}
+  if(!ufD){r.st='semuf';return r;}
+  if(ufD===ufO){r.st='interna';return r;}
+  if(pf||ind==='9'){r.st='nosso';return r;}
+  if(ind==='2'){r.st='nosso';r.avisos.push('Cliente "isento de IE": para o DIFAL ele é tratado como não contribuinte, então o imposto é nosso. Se ele tiver IE ativa, corrija o cadastro no Bling.');return r;}
+  if(ind==='1'){r.st='cliente';return r;}
+  if(c.ie){r.st='cliente';r.avisos.push('O cadastro tem IE mas não diz se é contribuinte. Considerei contribuinte: confira e marque "Contribuinte ICMS" no cadastro do Bling.');return r;}
+  r.st='nosso';r.avisos.push('O cadastro não diz se o cliente é contribuinte e não tem IE: considerei NÃO contribuinte (o imposto fica conosco). Confira o cadastro no Bling.');
+  return r;
+}
+function impCalcular(d,cfg){
+  var resp=impResp(d,cfg),ufD=resp.ufD,u=(cfg.ufs||{})[ufD]||{a:0,f:0,b:'dupla'};
+  var a=+u.a||0,f=+u.f||0,dupla=u.b!=='unica';
+  var itens=(d.itens||[]).map(function(i){return Object.assign({},i,{bruto:(+i.qtd||0)*(+i.valor||0)*(1-(+i.descPct||0)/100)});});
+  var somaItens=itens.reduce(function(s,i){return s+i.bruto;},0);
+  var total=+d.total>0?+d.total:somaItens+(+d.frete||0)+(+d.outras||0)-(+d.desconto||0);
+  var tDifal=0,tFcp=0,semCad=0;
+  itens.forEach(function(i){
+    i.base=somaItens>0?total*i.bruto/somaItens:0;
+    i.semCad=!i.achou||i.origem==null;if(i.semCad)semCad++;
+    i.inter=impInter(resp.ufO,ufD,i.semCad?0:i.origem);
+    i.difal=0;i.fcp=0;
+    if(resp.st==='nosso'&&a>0){
+      if(dupla){var bd=i.base*(1-i.inter/100)/(1-(a+f)/100);i.difal=Math.max(0,bd*a/100-i.base*i.inter/100);i.fcp=bd*f/100;}
+      else{i.difal=Math.max(0,i.base*(a-i.inter)/100);i.fcp=i.base*f/100;}
+    }
+    tDifal+=i.difal;tFcp+=i.fcp;
+  });
+  var imp=tDifal+tFcp,pct=total>0?imp/total:0;
+  var acresc=pct<1?pct*total/(1-pct):0;            // quanto subir no total para o imposto novo também ficar coberto
+  var fator=somaItens>0?1+acresc/somaItens:1;       // o acréscimo vai só nos produtos (o frete não muda)
+  itens.forEach(function(i){i.novoUnit=Math.ceil((+i.valor||0)*fator*100)/100;});
+  return {resp:resp,a:a,f:f,dupla:dupla,itens:itens,total:total,somaItens:somaItens,difal:tDifal,fcp:tFcp,imp:imp,pct:pct*100,acresc:acresc,pctPreco:(fator-1)*100,novoTotal:total+acresc,semCad:semCad,cfgSalvo:!!cfg.salvo};
+}
+
+// ---- tela ----
+function impCss(){
+  if(document.getElementById('impCss'))return;
+  var st=document.createElement('style');st.id='impCss';
+  st.textContent=
+  '.imp{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;color:#0f172a;max-width:1100px;margin:0 auto;padding-bottom:80px}.imp *{box-sizing:border-box}'+
+  '.imp-hero{background:linear-gradient(135deg,#0a7d6b 0%,#0e9f87 50%,#0369a1 100%);color:#fff;border-radius:20px;padding:18px;box-shadow:0 10px 30px rgba(14,159,135,.25);margin-bottom:14px}'+
+  '.imp-hero h2{margin:0;font-size:21px;font-weight:800}.imp-hero .s{opacity:.92;font-size:13px;margin-top:3px}'+
+  '.imp-busca{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}.imp-busca input{flex:1 1 160px;border:none;border-radius:12px;padding:11px 13px;font:inherit;font-size:15px}'+
+  '.imp-b{border:none;border-radius:12px;padding:11px 16px;font:inherit;font-weight:800;font-size:14px;cursor:pointer;background:#fff;color:#0a7d6b}.imp-b.sec{background:#f1f5f9;color:#0f172a}.imp-b:disabled{opacity:.6;cursor:default}'+
+  '.imp-card{background:#fff;border-radius:16px;box-shadow:0 4px 16px rgba(15,23,42,.07);border:1px solid #eef2f7;padding:14px 16px;margin-bottom:12px}'+
+  '.imp-card h3{margin:0 0 8px;font-size:14px;font-weight:800;color:#334155}'+
+  '.imp-ban{border-radius:18px;padding:16px 18px;color:#fff;margin-bottom:12px;box-shadow:0 6px 18px rgba(0,0,0,.14)}'+
+  '.imp-ban .t{font-size:19px;font-weight:900;line-height:1.2}.imp-ban .s{font-size:13px;opacity:.95;margin-top:4px}'+
+  '.imp-ban.nosso{background:linear-gradient(135deg,#ea580c,#c2410c)}.imp-ban.ok{background:linear-gradient(135deg,#16a34a,#15803d)}.imp-ban.cli{background:linear-gradient(135deg,#2563eb,#1d4ed8)}.imp-ban.bad{background:linear-gradient(135deg,#dc2626,#b91c1c)}'+
+  '.imp-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px;margin-top:12px}'+
+  '.imp-k{background:rgba(255,255,255,.16);border-radius:12px;padding:9px 11px}.imp-k .l{font-size:11px;font-weight:700;opacity:.9;text-transform:uppercase;letter-spacing:.4px}.imp-k .v{font-size:20px;font-weight:900;margin-top:2px}'+
+  '.imp-k.big{background:#fff;color:#c2410c}.imp-k.big .l{opacity:1}'+
+  '.imp-lin{display:flex;gap:8px;font-size:13px;padding:3px 0}.imp-lin span:first-child{color:#64748b;width:120px;flex-shrink:0}'+
+  '.imp-av{background:#fef3c7;color:#92400e;border-radius:12px;padding:9px 12px;font-size:13px;margin-bottom:8px;font-weight:600}'+
+  '.imp-er{background:#fee2e2;color:#991b1b;border-radius:12px;padding:10px 13px;font-size:13.5px;margin-bottom:12px;font-weight:600}'+
+  '.imp-tb{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}.imp-tb th{background:#f8fafc;color:#475569;font-weight:800;text-align:center;padding:8px 7px;border-bottom:1px solid #e2e8f0;white-space:nowrap}'+
+  '.imp-tb td{padding:7px;border-bottom:1px solid #f1f5f9;text-align:right;white-space:nowrap}.imp-tb td.l{text-align:left;white-space:normal;min-width:200px}.imp-tb tr.sc td{background:#fffbeb}'+
+  '.imp-tb th:first-child{border-top-left-radius:10px}.imp-tb th:last-child{border-top-right-radius:10px}.imp-tb td.novo{font-weight:800;color:#c2410c}'+
+  '.imp-wrap{overflow-x:auto;border:1px solid #eef2f7;border-radius:12px}'+
+  '.imp-cfg td,.imp-cfg th{padding:4px 6px;text-align:center}.imp-cfg input{width:66px;padding:5px;border:1px solid #cbd5e1;border-radius:7px;font:inherit;text-align:right}.imp-cfg select{padding:5px;border:1px solid #cbd5e1;border-radius:7px;font:inherit}'+
+  '.imp-nota{font-size:11.5px;color:#64748b;margin-top:8px;line-height:1.45}';
+  document.head.appendChild(st);
+}
+function renderImpostosVendas(){
+  impCss();
+  var w=document.createElement('div');w.className='imp';IMP.root=w;
+  setTimeout(function(){impCarregarCfg().then(function(){impDraw();if(IMP.autoId){var id=IMP.autoId;IMP.autoId='';try{history.replaceState(null,'',location.pathname+location.search+'#impostos');}catch(e){}impBuscar({id:id});}});},0);
+  impDraw();
+  return w;
+}
+function impBuscar(q){
+  if(IMP.carregando)return;IMP.carregando=true;IMP.erro='';IMP.msg='';impDraw();
+  impBling('difalProposta',q).then(function(r){IMP.carregando=false;IMP.dados=r.dados;IMP.num=r.dados.numero||IMP.num;impDraw();})
+    .catch(function(e){IMP.carregando=false;IMP.erro=e.message||String(e);impDraw();});
+}
+function impDraw(){
+  var w=IMP.root;if(!w||!document.body.contains(w)&&w.parentNode)return;
+  var h='<div class="imp-hero"><h2>🧾 Impostos Vendas · DIFAL</h2><div class="s">Mostra se o imposto da venda para outro estado é nosso e quanto subir no preço para repassar ao cliente.</div>'+
+    '<div class="imp-busca"><input id="impNum" inputmode="numeric" placeholder="Nº da proposta (ex.: 7324)" value="'+impEsc(IMP.num)+'">'+
+    '<button class="imp-b" id="impBtn"'+(IMP.carregando?' disabled':'')+'>'+(IMP.carregando?'⏳ Lendo o Bling...':'🔎 Calcular')+'</button></div>'+
+    '<div class="s" style="margin-top:8px;font-size:12px">Dica: com a proposta aberta no Bling, clique no botão <b>🧾 Impostos Vendas (DIFAL)</b> da extensão. O cálculo usa o que está <b>salvo</b> na proposta.</div></div>';
+  if(IMP.erro)h+='<div class="imp-er">⚠️ '+impEsc(IMP.erro)+'</div>';
+  if(IMP.carregando&&!IMP.dados)h+='<div class="imp-card" style="text-align:center;color:#64748b">⏳ Lendo cliente, itens e origem dos produtos no Bling...</div>';
+  if(IMP.dados&&IMP.cfg)h+=impHtmlResultado(impCalcular(IMP.dados,IMP.cfg),IMP.dados);
+  if(impAdmin()&&IMP.cfg)h+=impHtmlCfg();
+  w.innerHTML=h;
+  var inp=w.querySelector('#impNum'),bt=w.querySelector('#impBtn');
+  var go=function(){var n=String(inp.value||'').replace(/\D/g,'');if(!n){IMP.erro='Digite o número da proposta.';impDraw();return;}IMP.num=n;impBuscar({numero:n});};
+  bt.onclick=go;inp.onkeydown=function(e){if(e.key==='Enter')go();};
+  var cp=w.querySelector('#impCopiar');if(cp)cp.onclick=function(){var t=cp.getAttribute('data-t');navigator.clipboard.writeText(t).then(function(){cp.textContent='✅ Copiado';setTimeout(function(){cp.textContent='📋 Copiar resumo';},1800);});};
+  var rc=w.querySelector('#impRecalc');if(rc)rc.onclick=function(){impBuscar({id:IMP.dados.id});};
+  impBindCfg(w);
+}
+function impHtmlResultado(c,d){
+  var r=c.resp,cl=d.cliente||{},h='';
+  var tit=d.numero?'Proposta Nº '+impEsc(d.numero):'Proposta';
+  if(r.st==='nosso'){
+    h+='<div class="imp-ban nosso"><div class="t">⚠️ O imposto é NOSSO — DIFAL para '+impEsc(r.ufD)+'</div>'+
+      '<div class="s">'+tit+' · venda para consumidor final não contribuinte em outro estado. Depois da venda nós recolhemos este valor ao estado '+impEsc(r.ufD)+'.</div>'+
+      '<div class="imp-kpis"><div class="imp-k"><div class="l">Imposto a pagar</div><div class="v">'+impR(c.imp)+'</div></div>'+
+      '<div class="imp-k"><div class="l">% sobre a venda</div><div class="v">'+impP(c.pct)+'</div></div>'+
+      '<div class="imp-k big"><div class="l">Aumente os produtos em</div><div class="v">'+impP(c.pctPreco)+'</div></div>'+
+      '<div class="imp-k"><div class="l">Total novo da proposta</div><div class="v">'+impR(c.novoTotal)+'</div></div></div></div>';
+  }else if(r.st==='cliente'){
+    h+='<div class="imp-ban cli"><div class="t">✔ Não é nosso: cliente contribuinte do ICMS</div><div class="s">'+tit+' · se ele comprar para uso/consumo, o DIFAL é recolhido por ele. Se for para revenda, não há DIFAL. Não precisa mexer no preço por causa disso.</div></div>';
+  }else if(r.st==='interna'){
+    h+='<div class="imp-ban ok"><div class="t">✔ Venda dentro de '+impEsc(r.ufO)+': não tem DIFAL</div><div class="s">'+tit+' · o imposto da venda já está no preço normal. Não precisa mexer no preço.</div></div>';
+  }else if(r.st==='exterior'){
+    h+='<div class="imp-ban ok"><div class="t">✔ Cliente do exterior: não tem DIFAL</div></div>';
+  }else{
+    h+='<div class="imp-ban bad"><div class="t">✖ Não sei para qual estado vai</div><div class="s">O cadastro do cliente está sem UF. Corrija o endereço no Bling, salve e calcule de novo.</div></div>';
+  }
+  (r.avisos||[]).forEach(function(a){h+='<div class="imp-av">⚠️ '+impEsc(a)+'</div>';});
+  if(r.st==='nosso'&&c.semCad)h+='<div class="imp-av">⚠️ '+c.semCad+' item(ns) sem cadastro de produto no Bling (ou sem origem): considerei produto <b>nacional</b> (12%). Se for importado, o imposto é maior.</div>';
+  if(r.st==='nosso'&&!c.a)h+='<div class="imp-av">⚠️ Sem alíquota cadastrada para '+impEsc(r.ufD)+'. Peça ao administrador para preencher em "Alíquotas por estado".</div>';
+  h+='<div class="imp-card"><h3>👤 Cliente</h3>'+
+    '<div class="imp-lin"><span>Nome</span><b>'+impEsc(cl.nome||'—')+'</b></div>'+
+    '<div class="imp-lin"><span>CPF/CNPJ</span><span>'+impEsc(impDoc(cl.doc)||'—')+'</span></div>'+
+    '<div class="imp-lin"><span>Situação ICMS</span><b>'+impEsc(r.contrib)+'</b></div>'+
+    '<div class="imp-lin"><span>Estado</span><span>'+impEsc((cl.municipio?cl.municipio+' / ':'')+(cl.uf||'—'))+(d.entrega&&d.entrega.uf?' · entrega: '+impEsc((d.entrega.municipio?d.entrega.municipio+' / ':'')+d.entrega.uf):'')+'</span></div>'+
+    (d.vendedor?'<div class="imp-lin"><span>Vendedor</span><span>'+impEsc(d.vendedor)+'</span></div>':'')+
+    '<div class="imp-lin"><span>Total da proposta</span><b>'+impR(c.total)+'</b>'+(d.frete?' <span style="color:#64748b">(frete '+impR(d.frete)+')</span>':'')+'</div></div>';
+  if(r.st==='nosso'){
+    h+='<div class="imp-card"><h3>📦 Itens · DIFAL '+impEsc(r.ufD)+' '+impP(c.a,c.a%1?1:0)+(c.f?' + FCP '+impP(c.f,c.f%1?1:0):'')+' · '+(c.dupla?'base dupla':'base única')+'</h3><div class="imp-wrap"><table class="imp-tb"><thead><tr>'+
+      '<th>Código</th><th style="text-align:left">Produto</th><th>Qtd</th><th>Origem</th><th>Interest.</th><th>Base</th><th>DIFAL</th>'+(c.f?'<th>FCP</th>':'')+'<th>Preço atual</th><th>Preço sugerido</th></tr></thead><tbody>'+
+      c.itens.map(function(i){return '<tr'+(i.semCad?' class="sc"':'')+'><td>'+impEsc(i.codigo)+'</td><td class="l">'+impEsc(i.descricao)+'</td><td>'+(+i.qtd||0).toLocaleString('pt-BR')+'</td>'+
+        '<td>'+(i.semCad?'⚠️ sem cadastro':impEsc(IMP_ORIG[i.origem]||('Origem '+i.origem)))+'</td><td>'+i.inter+'%</td><td>'+impR(i.base)+'</td><td>'+impR(i.difal)+'</td>'+(c.f?'<td>'+impR(i.fcp)+'</td>':'')+
+        '<td>'+impR(i.valor)+'</td><td class="novo">'+impR(i.novoUnit)+'</td></tr>';}).join('')+
+      '<tr><td></td><td class="l"><b>Total</b></td><td></td><td></td><td></td><td><b>'+impR(c.total)+'</b></td><td><b>'+impR(c.difal)+'</b></td>'+(c.f?'<td><b>'+impR(c.fcp)+'</b></td>':'')+'<td></td><td></td></tr>'+
+      '</tbody></table></div>'+
+      '<div class="imp-nota">Como repassar: suba o preço unitário de cada produto para o <b>preço sugerido</b> (+'+impP(c.pctPreco)+'). O aumento já cobre o imposto sobre o próprio aumento, e o frete não muda. '+
+      'Base = valor de cada item na nota (com rateio de frete, despesas e descontos). DIFAL = alíquota interna do destino − interestadual (12% nacional, 4% importado).'+(c.cfgSalvo?'':' <b>Alíquotas: tabela padrão 2026 — ainda não conferida pelo administrador.</b>')+'</div></div>';
+    var txt='Proposta Nº '+(d.numero||'')+' — '+(cl.nome||'')+' ('+r.ufD+')\nDIFAL nosso: '+impR(c.imp)+' ('+impP(c.pct)+' da venda)\nAumentar os produtos em '+impP(c.pctPreco)+' → total novo '+impR(c.novoTotal)+'\n'+
+      c.itens.map(function(i){return '• '+i.codigo+' '+i.descricao+': '+impR(i.valor)+' → '+impR(i.novoUnit);}).join('\n');
+    h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
+  }else{
+    h+='<div style="margin-bottom:12px"><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo</button></div>';
+  }
+  return h;
+}
+function impHtmlCfg(){
+  var c=IMP.cfg;
+  var h='<div class="imp-card"><h3 style="display:flex;align-items:center;gap:8px;cursor:pointer" id="impCfgTg">⚙️ Alíquotas por estado <span style="font-weight:600;color:#64748b;font-size:12px">(só administrador · '+(c.salvo?'salvo'+(c.por?' por '+impEsc(c.por):'')+(c.em?' em '+new Date(c.em).toLocaleDateString('pt-BR'):''):'tabela padrão, ainda não salva')+')</span><span style="margin-left:auto">'+(IMP.cfgAberto?'▲':'▼')+'</span></h3>';
+  if(IMP.cfgAberto){
+    h+='<div class="imp-nota" style="margin:0 0 8px">Alíquota interna geral (modal) de cada estado, FCP e forma de cálculo. <b>Base dupla</b> ("por dentro") dá um valor um pouco maior que a <b>base única</b>; cada estado define a sua — confirme com a contabilidade e ajuste aqui. Produtos com alíquota especial no destino não estão cobertos.</div>'+
+      '<div class="imp-wrap"><table class="imp-tb imp-cfg"><thead><tr><th>UF</th><th>Alíq. interna %</th><th>FCP %</th><th>Base</th></tr></thead><tbody>'+
+      Object.keys(c.ufs).sort().map(function(k){var u=c.ufs[k];return '<tr><td><b>'+k+'</b>'+(k===c.ufOrigem?' <span style="color:#64748b">(nós)</span>':'')+'</td>'+
+        '<td><input data-uf="'+k+'" data-c="a" value="'+String(u.a).replace('.',',')+'"></td><td><input data-uf="'+k+'" data-c="f" value="'+String(u.f||0).replace('.',',')+'"></td>'+
+        '<td><select data-uf="'+k+'" data-c="b"><option value="dupla"'+(u.b!=='unica'?' selected':'')+'>dupla</option><option value="unica"'+(u.b==='unica'?' selected':'')+'>única</option></select></td></tr>';}).join('')+
+      '</tbody></table></div><div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap"><button class="imp-b" style="background:#0a7d6b;color:#fff" id="impCfgSalvar">💾 Salvar alíquotas</button><span id="impCfgMsg" style="font-size:12.5px"></span></div>';
+  }
+  return h+'</div>';
+}
+function impBindCfg(w){
+  var tg=w.querySelector('#impCfgTg');if(tg)tg.onclick=function(){IMP.cfgAberto=!IMP.cfgAberto;impDraw();};
+  var sv=w.querySelector('#impCfgSalvar');if(!sv)return;
+  w.querySelectorAll('.imp-cfg [data-uf]').forEach(function(el){el.onchange=function(){var u=IMP.cfg.ufs[el.getAttribute('data-uf')],k=el.getAttribute('data-c');
+    u[k]=k==='b'?el.value:(parseFloat(String(el.value).replace(',','.'))||0);};});
+  sv.onclick=function(){var m=w.querySelector('#impCfgMsg');sv.disabled=true;m.textContent='Salvando...';m.style.color='#64748b';
+    impSalvarCfg().then(function(){sv.disabled=false;impDraw();var m2=IMP.root.querySelector('#impCfgMsg');if(m2){m2.textContent='✓ Salvo. Vale para todos na hora.';m2.style.color='#15803d';}})
+      .catch(function(e){sv.disabled=false;m.textContent='Não consegui salvar ('+e.message+').';m.style.color='#b91c1c';});};
+}
+
 // ===================== MÓDULO CONCILIAÇÃO DDA (mod27) =====================
 // Financeiro › Contas a pagar › Baixa Contas a Pagar (antiga Conciliação DDA; só admin; feita para celular e tablet; abre direto em #dda).
 // DDA do dia (Sicoob) à esquerda × contas a pagar em aberto do Bling à direita. Fornecedor (CNPJ) e valor batem → verde:
@@ -23192,6 +23421,8 @@ function renderApp(){
     main.appendChild(renderBling('conc'));
   } else if(STATE.modulo==='mod22'){
     main.appendChild(renderBling('pag'));
+  } else if(STATE.modulo==='mod31'){
+    main.appendChild(renderImpostosVendas());
   } else if(STATE.modulo==='mod18'){
     main.appendChild(renderReportarProblema());
   } else if(STATE.modulo==='mod25'){

@@ -302,6 +302,7 @@ function mostrarProposta(tabId,dados){
     '<button class="btn btn-ok" id="btnImp">🚛 Cotação de Frete</button>'+
     '<button class="btn btn-sec" id="btnImpAvulsa">🧾 Cotação avulsa (Baruc)</button>'+
     '<button class="btn btn-check" id="btnCheck">✅ Check Proposta</button>'+
+    '<button class="btn" id="btnImpostos" style="background:#0a7d6b;color:#fff">🧾 Impostos Vendas (DIFAL)</button>'+
     '<hr class="sep">';
 
   // Cotação de frete: confere antes; se faltar algo, mostra o check e deixa seguir mesmo assim
@@ -316,6 +317,15 @@ function mostrarProposta(tabId,dados){
   document.getElementById('btnCheck').onclick=function(){
     pedirCheck(tabId,function(res){mostrarCheck(res,tabId,dados,null);});
   };
+  // Impostos Vendas: abre o app em Financeiro › Impostos › Impostos Vendas com esta proposta (lê o que está SALVO no Bling)
+  document.getElementById('btnImpostos').onclick=function(){
+    if(!dados.idProposta){
+      dynamicWrap.innerHTML='<div class="erro">💾 Salve a proposta no Bling primeiro. O cálculo do imposto usa o que está salvo (cliente, itens e valores).</div><button class="btn btn-sec" id="btnVoltarImp">← Voltar</button>';
+      document.getElementById('btnVoltarImp').onclick=function(){mostrarProposta(tabId,dados);};
+      return;
+    }
+    chrome.tabs.create({url:APP+'#impostos='+encodeURIComponent(dados.idProposta)});window.close();
+  };
 }
 
 // Estrutura fixa: área dinâmica + botão "Abrir app" sempre visível
@@ -325,7 +335,7 @@ body.appendChild(montarBotaoAbrirAppFixo());
 body.appendChild(montarBotaoChat());
 body.appendChild(montarBlocoWhatsApp());
 
-var AVISO_SEM_PROPOSTA='<p class="status">Abra uma <b>proposta comercial</b> no Bling para usar Cotação de Frete, Cotação avulsa e Check Proposta.</p>';
+var AVISO_SEM_PROPOSTA='<p class="status">Abra uma <b>proposta comercial</b> no Bling para usar Cotação de Frete, Cotação avulsa, Check Proposta e Impostos Vendas.</p>';
 
 // Pedido de venda ou NF aberto no Bling: botão para ir direto ao Pagamentos do app com ele já buscado
 function montarBotaoPagamento(tipo,id){
@@ -403,7 +413,7 @@ function montarBlocoWhatsApp(){
 
 // ====================== BOTÕES QUE CADA PESSOA VÊ (configurado pelo administrador no app) ======================
 var FB_POP='https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
-var BOTOES_CSS={frete:'#btnImp,#btnSeguir',avulsa:'#btnImpAvulsa',check:'#btnCheck',app:'#btnAbrirAppFixo',whats:'#waSyncBox'};
+var BOTOES_CSS={frete:'#btnImp,#btnSeguir',avulsa:'#btnImpAvulsa',check:'#btnCheck',impostos:'#btnImpostos',app:'#btnAbrirAppFixo',whats:'#waSyncBox'};
 function aplicarBotoes(cfg,usuario,role,waSync){
   var o={};
   if(role!=='admin'&&cfg){o=(cfg.usuarios&&usuario&&cfg.usuarios[usuario])||cfg.padrao||{};}

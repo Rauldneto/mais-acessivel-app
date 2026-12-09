@@ -990,7 +990,84 @@ async function finBling(op, d) {
   if (op === 'lancar') return finLancar(d);
   if (op === 'baixar') return finBaixar(d);
   if (op === 'listas') return finListas();
+  if (op === 'difalProposta') return difalProposta(d);
   return { ok: false, erro: 'Operação desconhecida' };
+}
+
+// ====================== IMPOSTOS VENDAS / DIFAL (Financeiro › Impostos do app) — v2.9.0 ======================
+// Lê a proposta SALVA no Bling: cliente (UF, contribuinte ou não, CPF/CNPJ), UF de entrega, itens e a origem
+// de cada produto (0 nacional = 12%; 1/2/3/8 importado = 4%). O cálculo do DIFAL é feito no app.
+async function difalGet(path) { var r = await finJson(path); return r.ok ? r.json : null; }
+// primeiro valor simples cuja chave bate com a regra (o formato da API interna muda de vez em quando)
+function difalAcha(o, re, prof) {
+  if (!o || typeof o !== 'object' || (prof || 0) > 3) return undefined;
+  var ks = Object.keys(o);
+  for (var i = 0; i < ks.length; i++) { var v = o[ks[i]]; if (re.test(ks[i]) && (v === null || typeof v !== 'object') && v !== '' && v != null) return v; }
+  for (var j = 0; j < ks.length; j++) { var w = o[ks[j]]; if (w && typeof w === 'object') { var x = difalAcha(w, re, (prof || 0) + 1); if (x !== undefined) return x; } }
+  return undefined;
+}
+function difalNum(s) { if (typeof s === 'number') return s; var t = String(s == null ? '' : s).trim(); return /^-?\d+(\.\d+)?$/.test(t) ? parseFloat(t) : (parseFloat(t.replace(/\./g, '').replace(',', '.')) || 0); }
+async function difalIdPorNumero(num) {
+  num = String(num || '').replace(/\D/g, ''); if (!num) return '';
+  function br(d) { return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
+  var fim = new Date(), ini = new Date(); ini.setFullYear(ini.getFullYear() - 2);
+  var url = '/Api/v3/propostas-comerciais/list?pesquisa=' + num + '&unidadesNegocioSelect=0&idPsqCidade=0&psqCidade=&psqEmailCliente=' +
+    '&idPsqProduto=0&psqProduto=&idPsqVendedor=0&psqVendedor=&lojasVinculadas=todas&criterioPeriod=' + encodeURIComponent('Período customizado') +
+    '&dataOpc=periodo&idLoja=todas&idConfUnidadeNegocio=0&situacaoPesq=sit-&dataIni=' + encodeURIComponent(br(ini)) + '&dataFim=' + encodeURIComponent(br(fim)) + '&pagina=1';
+  var j = await difalGet(url);
+  var achou = ((j && j.data) || []).filter(function(p) { return String(p.numeroProposta || p.numero || '').trim() === num; })[0];
+  return achou ? String(achou.id) : '';
+}
+async function difalProduto(it) {
+  var pid = it.produto && it.produto.id && String(it.produto.id) !== '0' ? String(it.produto.id) : '';
+  var cod = String(it.codigo || (it.produto && it.produto.codigo) || '').trim();
+  if (!pid && cod) {
+    var l = await difalGet('/Api/v3/produtos?limite=10&pesquisa=' + encodeURIComponent(cod));
+    var m = ((l && l.data) || []).filter(function(p) { return String(p.codigo || '').trim() === cod; })[0];
+    if (!m) { l = await difalGet('/Api/v3/produtos?codigos[]=' + encodeURIComponent(cod)); m = ((l && l.data) || []).filter(function(p) { return String(p.codigo || '').trim() === cod; })[0]; }
+    if (m) pid = String(m.id);
+  }
+  if (!pid) return { achou: false };
+  var pj = await difalGet('/Api/v3/produtos/' + pid); var p = pj && pj.data;
+  if (!p) return { achou: false };
+  var o = difalAcha(p.tributacao || p, /^origem$/i);
+  return { achou: true, origem: o === undefined ? null : parseInt(o, 10), ncm: String(difalAcha(p.tributacao || p, /^ncm$|^classFiscal$/i) || '') };
+}
+async function difalProposta(d) {
+  var id = String(d.id || '').replace(/\D/g, '');
+  if (!id && d.numero) { id = await difalIdPorNumero(d.numero); if (!id) return { ok: false, erro: 'Não achei a proposta Nº ' + d.numero + ' no Bling (últimos 2 anos).' }; }
+  if (!id) return { ok: false, erro: 'Informe o número da proposta.' };
+  var pj = await difalGet('/Api/v3/propostas-comerciais/' + id); var p = pj && pj.data;
+  if (!p) return { ok: false, erro: 'Não consegui abrir a proposta no Bling. Ela já foi salva?' };
+  var c = p.contato || {}, cid = c.id ? String(c.id) : '';
+  var cad = {}, cad2 = {};
+  if (cid) {
+    var r1 = await difalGet('/Api/v3/contatos/' + cid); cad = (r1 && r1.data) || {};
+    var r2 = await difalGet('/Api/v3/contatos/listagem/' + cid); cad2 = (r2 && r2.data) || {};
+  }
+  var g = (cad.endereco && cad.endereco.geral) || {};
+  var doc = String(cad.numeroDocumento || cad.cpf_cnpj || cad2.cnpj || cad2.cpf_cnpj || c.cnpj || c.cpf_cnpj || '').replace(/\D/g, '');
+  var ind = cad.indicadorIe; if (ind == null || ind === '') ind = difalAcha(cad2, /^(indicadorIe|indicador_ie|indIEDest|contribuinte)$/i); if (ind == null || ind === '') ind = difalAcha(cad, /^(indicadorIe|indicador_ie|indIEDest|contribuinte)$/i);
+  var tx = p.transporte || {}, et = tx.etiqueta || null;
+  var itens = (p.itens || []).map(function(it) {
+    return { codigo: String(it.codigo || (it.produto && it.produto.codigo) || ''), descricao: it.descricao || (it.produto && it.produto.descricao) || '',
+      qtd: difalNum(it.quantidade), valor: difalNum(it.valor), descPct: difalNum(it.desconto), produto: it.produto || null };
+  });
+  // origem/NCM de cada produto (4 por vez)
+  var fila = itens.slice(), cache = {};
+  async function w() { while (fila.length) { var it = fila.shift(); var k = it.codigo || ('#' + Math.random()); if (!cache[k]) { try { cache[k] = await difalProduto(it); } catch (e) { if (e.message === 'SESSAO') throw e; cache[k] = { achou: false }; } } Object.assign(it, cache[k]); delete it.produto; } }
+  await Promise.all([w(), w(), w(), w()]);
+  var vend = p.vendedor || {};
+  return { ok: true, dados: {
+    id: id, numero: String(p.numero || p.numeroProposta || ''), data: p.data || '', situacao: p.situacao || '',
+    vendedor: p.nomeVendedor || vend.nome || '',
+    cliente: { id: cid, nome: c.nome || cad.nome || cad2.nome || '', doc: doc, tipo: String(cad.tipo || cad2.tipo || cad2.tipoPessoa || (doc.length === 11 ? 'F' : doc.length === 14 ? 'J' : '')).toUpperCase(),
+      indIe: ind == null ? '' : String(ind), ie: String(cad.ie || cad2.ie || cad2.ie_rg || cad2.inscricaoEstadual || ''),
+      uf: String(g.uf || cad2.uf || c.uf || '').toUpperCase(), municipio: g.municipio || cad2.cidade || c.cidade || '' },
+    entrega: et ? { uf: String(et.uf || '').toUpperCase(), municipio: et.municipio || '' } : null,
+    total: difalNum(p.total), totalProdutos: difalNum(p.totalProdutos), frete: difalNum(tx.frete), outras: difalNum(p.outrasDespesas), desconto: difalNum(p.desconto),
+    itens: itens, lidoEm: Date.now()
+  } };
 }
 
 
