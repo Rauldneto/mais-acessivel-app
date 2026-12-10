@@ -437,3 +437,25 @@ chrome.storage.local.get(['appUsuario','appRole','extBotoesCache','waSync'],func
     aplicarBotoes(cfg,c.appUsuario,c.appRole,c.waSync);
   }).catch(function(){});
 });
+
+// ====================== FAIXA "EXTENSÃO DESATUALIZADA" (v2.9.1) ======================
+(function(){
+  function faixa(i){
+    var old=document.getElementById('verFaixa');if(old)old.remove();
+    if(!i||!i.atrasada)return;
+    var d=document.createElement('div');d.id='verFaixa';
+    d.style.cssText='background:#dc2626;color:#fff;padding:10px 12px;font-size:12px;line-height:1.4';
+    d.innerHTML='<b style="font-size:13px">⚠️ Extensão desatualizada</b><br>Instalada: <b>'+i.instalada+'</b> · Nova: <b>'+i.nova+'</b>. '+
+      'Cálculos (DIFAL, cotação) podem sair errados até atualizar.'+
+      (i.loja?'<button id="verAtualizar" style="margin-top:7px;width:100%;padding:8px;border:none;border-radius:6px;font-weight:700;cursor:pointer;background:#fff;color:#b91c1c">🔄 Atualizar agora</button><div id="verMsg" style="margin-top:4px"></div>'
+        :'<div style="margin-top:6px">Esta instalação é do modo desenvolvedor e <b>não atualiza sozinha</b>: copie os arquivos novos para a pasta dela e clique em ↻ em chrome://extensions. O ideal é usar a versão da loja (atualiza sozinha).</div>');
+    var h=document.querySelector('.header');(h&&h.parentNode?h.parentNode.insertBefore(d,h.nextSibling):document.body.prepend(d));
+    var b=document.getElementById('verAtualizar');
+    if(b)b.onclick=function(){var m=document.getElementById('verMsg');b.disabled=true;b.textContent='Procurando atualização...';
+      chrome.runtime.sendMessage({action:'verAtualizarLoja'},function(r){var s=r&&r.status;
+        if(s==='update_available'){m.textContent='Baixada! A extensão vai reiniciar em instantes.';}
+        else{b.disabled=false;b.textContent='🔄 Tentar de novo';m.textContent='A loja do Chrome ainda não liberou a '+i.nova+' (pode estar em revisão do Google). Assim que liberar, ela entra sozinha.';}});};
+  }
+  try{chrome.storage.local.get('verInfo',function(s){faixa(s&&s.verInfo);});}catch(e){}
+  try{chrome.runtime.sendMessage({action:'verVersao'},function(i){if(!chrome.runtime.lastError)faixa(i);});}catch(e){}
+})();

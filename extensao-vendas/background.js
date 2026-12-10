@@ -1772,3 +1772,55 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   (async function() { try { var A = await waAbaLogada(); if (!A.tab) { responder({ ok: false, erro: A.erro }); return; } responder((await waRodar(A.tab, waDiagMAIN, [msg.padrao || ''])) || { ok: false }); } catch (e) { responder({ ok: false, msg: String(e) }); } })();
   return true;
 });
+
+// ====================== AVISO DE VERSÃO NOVA (v2.9.1) ======================
+// Compara a versão instalada com a do GitHub (extensao-vendas/manifest.json da branch main).
+// Se a instalada estiver atrasada: guarda em storage (o popup mostra a faixa vermelha), avisa por notificação
+// uma vez por versão e, se for a instalação da loja, já pede a atualização ao Chrome e recarrega quando chegar.
+var VER_URLS = [
+  'https://raw.githubusercontent.com/rauldneto/mais-acessivel-app/main/extensao-vendas/manifest.json',
+  'https://rauldneto.github.io/mais-acessivel-app/extensao-vendas/manifest.json'
+];
+function verCmp(a, b) {
+  var x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+  for (var i = 0; i < Math.max(x.length, y.length); i++) { var d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+}
+async function verVersaoNova() {
+  var instalada = chrome.runtime.getManifest().version, nova = '';
+  for (var i = 0; i < VER_URLS.length && !nova; i++) {
+    try { var r = await fetch(VER_URLS[i] + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) nova = (await r.json()).version || ''; } catch (e) {}
+  }
+  if (!nova) return null;
+  var atrasada = verCmp(nova, instalada) > 0, loja = chrome.runtime.id === LOJA_ID;
+  var info = { instalada: instalada, nova: nova, atrasada: atrasada, loja: loja, em: Date.now() };
+  var st = await chrome.storage.local.get('verAvisada');
+  await chrome.storage.local.set({ verInfo: info });
+  if (atrasada) {
+    if (loja) { try { chrome.runtime.requestUpdateCheck(function() {}); } catch (e) {} }
+    if (st.verAvisada !== nova) {
+      try {
+        chrome.notifications.create('verNova', { type: 'basic', iconUrl: 'icons/icon128.png', priority: 2, requireInteraction: true,
+          title: '⚠️ Extensão Mais Acessível desatualizada',
+          message: 'Instalada: ' + instalada + ' · Nova: ' + nova + '. ' + (loja ? 'O Chrome vai atualizar sozinho; se demorar, clique no ícone da extensão.' : 'Clique no ícone da extensão para ver como atualizar.') });
+      } catch (e) {}
+      await chrome.storage.local.set({ verAvisada: nova });
+    }
+  }
+  return info;
+}
+// Loja: quando o Chrome baixar a versão nova, recarrega na hora (sem esperar fechar o navegador).
+chrome.runtime.onUpdateAvailable.addListener(function() { try { chrome.runtime.reload(); } catch (e) {} });
+alarme('verVersao', 60);
+chrome.alarms.onAlarm.addListener(function(a) { if (a.name === 'verVersao') verVersaoNova().catch(function() {}); });
+chrome.runtime.onStartup.addListener(function() { verVersaoNova().catch(function() {}); });
+chrome.runtime.onInstalled.addListener(function() { chrome.storage.local.set({ verAvisada: '' }); verVersaoNova().catch(function() {}); });
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (msg && msg.action === 'verVersao') { verVersaoNova().then(function(i) { responder(i); }, function() { responder(null); }); return true; }
+  if (msg && msg.action === 'verAtualizarLoja') {
+    try { chrome.runtime.requestUpdateCheck(function(status) { responder({ status: status }); if (status === 'update_available') setTimeout(function() { chrome.runtime.reload(); }, 1500); }); } catch (e) { responder({ status: 'erro' }); }
+    return true;
+  }
+  return false;
+});
+chrome.notifications.onClicked.addListener(function(id) { if (id === 'verNova') { chrome.notifications.clear(id); } });
