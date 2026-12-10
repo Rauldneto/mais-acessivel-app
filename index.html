@@ -19151,8 +19151,9 @@ function renderImpostosVendas(){
   return w;
 }
 function impBuscar(q){
-  if(IMP.carregando)return;IMP.carregando=true;IMP.erro='';IMP.msg='';impDraw();
-  impBling('difalProposta',q).then(function(r){IMP.carregando=false;IMP.dados=r.dados;IMP.num=r.dados.numero||IMP.num;impDraw();})
+  if(IMP.carregando)return;IMP.carregando=true;IMP.erro='';IMP.msg='';IMP.aplicado=null;impDraw();
+  impBling('difalProposta',q).then(function(r){IMP.dados=r.dados;IMP.num=r.dados.numero||IMP.num;return impLerAplicado(r.dados.id);})
+    .then(function(ap){IMP.carregando=false;IMP.aplicado=ap;impDraw();})
     .catch(function(e){IMP.carregando=false;IMP.erro=e.message||String(e);impDraw();});
 }
 function impDraw(){
@@ -19162,6 +19163,7 @@ function impDraw(){
     '<button class="imp-b" id="impBtn"'+(IMP.carregando?' disabled':'')+'>'+(IMP.carregando?'⏳ Lendo o Bling...':'🔎 Calcular')+'</button></div>'+
     '<div class="s" style="margin-top:8px;font-size:12px">Dica: com a proposta aberta no Bling, clique no botão <b>🧾 Impostos Vendas (DIFAL)</b> da extensão. O cálculo usa o que está <b>salvo</b> na proposta.</div></div>';
   if(IMP.erro)h+='<div class="imp-er">⚠️ '+impEsc(IMP.erro)+'</div>';
+  if(IMP.msg)h+='<div class="imp-av" style="'+(/^✅/.test(IMP.msg)?'background:#dcfce7;color:#166534':'')+'">'+impEsc(IMP.msg)+'</div>';
   if(IMP.carregando&&!IMP.dados)h+='<div class="imp-card" style="text-align:center;color:#64748b">⏳ Lendo cliente, itens e origem dos produtos no Bling...</div>';
   if(IMP.dados&&IMP.cfg)h+=impHtmlResultado(impCalcular(IMP.dados,IMP.cfg),IMP.dados);
   if(impAdmin()&&IMP.cfg)h+=impHtmlCfg();
@@ -19170,8 +19172,40 @@ function impDraw(){
   var go=function(){var n=String(inp.value||'').replace(/\D/g,'');if(!n){IMP.erro='Digite o número da proposta.';impDraw();return;}IMP.num=n;impBuscar({numero:n});};
   bt.onclick=go;inp.onkeydown=function(e){if(e.key==='Enter')go();};
   var cp=w.querySelector('#impCopiar');if(cp)cp.onclick=function(){var t=cp.getAttribute('data-t');navigator.clipboard.writeText(t).then(function(){cp.textContent='✅ Copiado';setTimeout(function(){cp.textContent='📋 Copiar resumo';},1800);});};
+  var ap=w.querySelector('#impAplicar');if(ap)ap.onclick=function(){var a=IMP.aplicado,c0=IMP.dados&&IMP.cfg?impCalcular(IMP.dados,IMP.cfg):null;
+    if(a&&c0&&Math.abs((+a.totalDepois||0)-c0.total)<0.05&&!confirm('O DIFAL JÁ foi aplicado nesta proposta e os preços atuais já o incluem.\nAplicar de novo vai cobrar o imposto DUAS vezes do cliente.\n\nTem certeza?'))return;impAplicar();};
   var rc=w.querySelector('#impRecalc');if(rc)rc.onclick=function(){impBuscar({id:IMP.dados.id});};
   impBindCfg(w);
+}
+// ---- Aplicar preços na proposta (Worker bling: POST /proposta/precos — troca só o valor unitário, recalcula parcelas e confere) ----
+function impLerAplicado(id){if(!id)return Promise.resolve(null);
+  return fetch(FIREBASE_DB+'/impostosVendas/aplicados/'+id+'.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
+function impAplicar(){
+  if(IMP.aplicando||!IMP.dados)return;
+  IMP.aplicando=true;IMP.erro='';IMP.msg='⏳ Relendo a proposta no Bling para usar os preços de agora…';impDraw();
+  var id=IMP.dados.id,ok=function(m){IMP.aplicando=false;IMP.msg='';IMP.erro=m;impDraw();};
+  // relê na hora: o % vai em cima do preço que está na proposta agora (com a lista de preço à vista/boleto já aplicada)
+  impBling('difalProposta',{id:id}).then(function(r){
+    IMP.dados=r.dados;var c=impCalcular(r.dados,IMP.cfg);
+    if(c.resp.st!=='nosso'){IMP.aplicando=false;IMP.msg='';impDraw();alert('Nesta proposta o DIFAL não é nosso. Nada para aplicar.');return;}
+    var L=c.itens.map(function(i,k){return {i:k,codigo:i.codigo,antes:+i.valor||0,valor:i.novoUnit,desc:i.descricao};}).filter(function(x){return x.valor>x.antes;});
+    if(!L.length){ok('Não há preço para aumentar.');return;}
+    var txt='Aplicar o DIFAL de '+c.resp.ufD+' na proposta Nº '+(r.dados.numero||'')+' no Bling?\n\nCada preço sobe '+impP(c.pctPreco)+':\n'+
+      L.map(function(x){return '• '+String(x.desc||x.codigo).slice(0,40)+': '+impR(x.antes)+' → '+impR(x.valor);}).join('\n')+
+      '\n\nTotal: '+impR(c.total)+' → '+impR(c.novoTotal)+'\nGuia do DIFAL'+(c.fcp?' + FCP':'')+': '+impR(c.acresc)+'\nO frete não muda. As parcelas são recalculadas.';
+    if(!confirm(txt)){IMP.aplicando=false;IMP.msg='';impDraw();return;}
+    IMP.msg='⏳ Gravando os preços no Bling…';impDraw();
+    var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
+    return cfg.then(function(){return blgApi('/proposta/precos',{method:'POST',body:{id:Number(id)||0,numero:r.dados.numero,usuario:(STATE.usuarioLogado||''),
+        itens:L.map(function(x){return {i:x.i,produtoId:'',codigo:x.codigo,valor:x.valor};})}});})
+    .then(function(w){
+      if(!w||!w.ok){ok('Não consegui gravar no Bling: '+((w&&w.erro)||'falhou'));return;}
+      var marca={em:Date.now(),por:STATE.usuarioLogado||'',uf:c.resp.ufD,pct:Math.round(c.pctPreco*100)/100,guia:Math.round(c.acresc*100)/100,totalAntes:w.totalAntes,totalDepois:w.totalDepois,itens:(w.itens||[]).length};
+      return fetch(FIREBASE_DB+'/impostosVendas/aplicados/'+id+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(marca)}).catch(function(){})
+        .then(function(){IMP.aplicado=marca;IMP.aplicando=false;IMP.erro='';
+          IMP.msg='✅ Preços com DIFAL gravados na proposta Nº '+(r.dados.numero||'')+': total '+impR(w.totalAntes)+' → '+impR(w.totalDepois)+'. Recarregue a proposta no Bling (F5) para ver.';impDraw();});
+    });
+  }).catch(function(e){ok(e.message||String(e));});
 }
 function impHtmlResultado(c,d){
   var r=c.resp,cl=d.cliente||{},h='';
@@ -19224,7 +19258,10 @@ function impHtmlResultado(c,d){
       'Base = valor de cada item na nota (com rateio de frete, despesas e descontos). DIFAL = alíquota interna do destino − interestadual (12% nacional, 4% importado).'+(c.cfgSalvo?'':' Alíquotas: tabela da Apoio Contabilidade (dez/2026).')+'</div></div>';
     var txt='Proposta Nº '+(d.numero||'')+' — '+(cl.nome||'')+' ('+r.ufD+')\nGuia DIFAL'+(c.fcp?' + FCP':'')+' (com o preço novo): '+impR(c.acresc)+' ('+impP(c.pct)+' da venda)\nAumentar os produtos em '+impP(c.pctPreco)+' → total novo '+impR(c.novoTotal)+(c.impN?'\nImportados: '+c.impN+' item(ns), '+impR(c.impBase)+' — DIFAL deles '+impR(c.impTx)+' ('+impR(c.impExtra)+' a mais que se fossem nacionais)':'')+'\n'+
       c.itens.map(function(i){return '• '+i.codigo+' '+i.descricao+': '+impR(i.valor)+' → '+impR(i.novoUnit);}).join('\n');
-    h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
+    var ap=IMP.aplicado&&IMP.dados&&IMP.aplicado.totalDepois!=null?IMP.aplicado:null;
+    if(ap)h+='<div class="imp-av" style="background:#dcfce7;color:#166534">✅ O DIFAL de '+impEsc(ap.uf||'')+' já foi aplicado nesta proposta em '+new Date(ap.em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(ap.por?' por '+impEsc(ap.por):'')+' (+'+impP(ap.pct)+', total '+impR(ap.totalAntes)+' → '+impR(ap.totalDepois)+'). '+
+      (Math.abs((+ap.totalDepois||0)-c.total)<0.05?'<b>Os preços atuais já incluem o DIFAL — não aplique de novo.</b>':'O total mudou depois disso; se alguém trocou os preços, confira antes de aplicar de novo.')+'</div>';
+    h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b" id="impAplicar" style="background:#c2410c;color:#fff"'+(IMP.aplicando?' disabled':'')+'>'+(IMP.aplicando?'⏳ Aplicando…':(ap?'⚠️ Aplicar de novo':'✍️ Aplicar preços na proposta'))+'</button><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
   }else{
     h+='<div style="margin-bottom:12px"><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo</button></div>';
   }
