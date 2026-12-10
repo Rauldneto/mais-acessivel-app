@@ -324,7 +324,14 @@ function mostrarProposta(tabId,dados){
       document.getElementById('btnVoltarImp').onclick=function(){mostrarProposta(tabId,dados);};
       return;
     }
-    chrome.tabs.create({url:APP+'#impostos='+encodeURIComponent(dados.idProposta)});window.close();
+    var bt=this;bt.disabled=true;bt.textContent='⏳ Verificando quem paga o imposto...';
+    var abrir=function(){chrome.tabs.create({url:APP+'#impostos='+encodeURIComponent(dados.idProposta)});window.close();};
+    chrome.tabs.sendMessage(tabId,{action:'difalResp',id:dados.idProposta},function(r){
+      if(chrome.runtime.lastError||!r||!r.ok||!r.dados){abrir();return;} // sem resposta: abre o app, que mostra tudo
+      var v=difalQuemPaga(r.dados);
+      if(v.st==='nosso'||v.st==='semuf'){abrir();return;}
+      mostrarDifalCliente(v,r.dados,tabId,dados,abrir);
+    });
   };
 }
 
@@ -459,3 +466,32 @@ chrome.storage.local.get(['appUsuario','appRole','extBotoesCache','waSync'],func
   try{chrome.storage.local.get('verInfo',function(s){faixa(s&&s.verInfo);});}catch(e){}
   try{chrome.runtime.sendMessage({action:'verVersao'},function(i){if(!chrome.runtime.lastError)faixa(i);});}catch(e){}
 })();
+
+
+// ====================== DIFAL: QUEM PAGA (v2.9.2) ======================
+// Mesma regra do app (Financeiro › Impostos Vendas): venda de GO para outro estado a consumidor final NÃO contribuinte
+// (CPF, "não contribuinte" ou "isento de IE") → DIFAL é NOSSO (abre o app). Contribuinte, venda dentro de GO ou exterior → só o aviso aqui.
+function difalQuemPaga(d){
+  var c=d.cliente||{},ufO='GO',ufE=d.entrega&&d.entrega.uf?d.entrega.uf:'',ufD=ufE||c.uf||'';
+  var ind=String(c.indIe||'').replace(/\D/g,''),pf=c.tipo==='F'||String(c.doc||'').length===11,r={ufD:ufD,ufO:ufO,aviso:''};
+  if(c.tipo==='E'){r.st='exterior';return r;}
+  if(!ufD){r.st='semuf';return r;}
+  if(ufD===ufO){r.st='interna';return r;}
+  if(pf||ind==='9'||ind==='2'){r.st='nosso';return r;}
+  if(ind==='1'){r.st='cliente';r.contrib='Contribuinte do ICMS'+(c.ie?' (IE '+c.ie+')':'');return r;}
+  if(c.ie){r.st='cliente';r.contrib='Tem IE '+c.ie;r.aviso='O cadastro tem IE mas não diz se é contribuinte. Marque "Contribuinte ICMS" no cadastro do Bling para confirmar.';return r;}
+  r.st='nosso';return r;
+}
+function mostrarDifalCliente(v,d,tabId,dados,abrir){
+  var c=d.cliente||{},cor,tit,txt;
+  if(v.st==='cliente'){cor='#16a34a';tit='✔ Imposto do CLIENTE';txt='Venda para '+esc(v.ufD)+' a contribuinte do ICMS ('+esc(v.contrib)+'). Se ele comprar para uso/consumo, o DIFAL é recolhido por ele; se for revenda, não há DIFAL.<br><b>Não precisa mexer no preço.</b>';}
+  else if(v.st==='interna'){cor='#16a34a';tit='✔ Sem DIFAL';txt='Entrega dentro de '+esc(v.ufO)+'. O imposto da venda já está no preço normal.<br><b>Não precisa mexer no preço.</b>';}
+  else{cor='#16a34a';tit='✔ Sem DIFAL';txt='Cliente do exterior.<br><b>Não precisa mexer no preço.</b>';}
+  dynamicWrap.innerHTML='<div class="ck-res" style="background:'+cor+'"><div><div class="ck-tit">'+tit+'</div><div class="ck-sub">Proposta Nº '+esc(d.numero||dados.numeroProposta||'')+'</div></div></div>'+
+    '<div class="info"><div class="det">👤 <b>'+esc(c.nome||'')+'</b></div><div class="det">📍 '+esc((c.municipio||'')+(c.uf?' / '+c.uf:''))+(d.entrega&&d.entrega.uf&&d.entrega.uf!==c.uf?' · entrega em '+esc(d.entrega.uf):'')+'</div>'+
+    '<div class="det" style="margin-top:8px;font-size:12.5px;color:#333">'+txt+'</div></div>'+
+    (v.aviso?'<div class="erro">⚠️ '+esc(v.aviso)+'</div>':'')+
+    '<button class="btn btn-sec" id="btnDifalApp">Ver detalhes no app mesmo assim</button><button class="btn btn-sec" id="btnVoltarImp">← Voltar</button>';
+  document.getElementById('btnDifalApp').onclick=abrir;
+  document.getElementById('btnVoltarImp').onclick=function(){mostrarProposta(tabId,dados);};
+}

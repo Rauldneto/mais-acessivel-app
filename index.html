@@ -19221,6 +19221,8 @@ function impDraw(){
   var rc=w.querySelector('#impRecalc');if(rc)rc.onclick=function(){impBuscar({id:IMP.dados.id});};
   impBindCfg(w);
 }
+// Texto padrão que vai nas Observações da proposta quando o DIFAL é nosso e foi embutido no preço (o Worker troca o anterior, não duplica)
+function impTextoObs(uf){return 'ICMS-DIFAL: Os preços desta proposta já incluem o Diferencial de Alíquota do ICMS (DIFAL) devido ao Estado de destino ('+uf+'), conforme EC nº 87/2015 e LC nº 190/2022, por se tratar de venda interestadual a consumidor final não contribuinte do ICMS. Caso o comprador seja contribuinte do ICMS (Inscrição Estadual ativa), favor informar antes da aprovação para revisão dos valores. Em caso de dúvidas sobre o enquadramento tributário, recomendamos consultar o seu departamento contábil ou escritório de contabilidade.';}
 // ---- Aplicar preços na proposta (Worker bling: POST /proposta/precos — troca só o valor unitário, recalcula parcelas e confere) ----
 function impLerAplicado(id){if(!id)return Promise.resolve(null);
   return fetch(FIREBASE_DB+'/impostosVendas/aplicados/'+id+'.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
@@ -19241,7 +19243,7 @@ function impAplicar(){
     IMP.msg='⏳ Gravando os preços no Bling…';impDraw();
     var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
     return cfg.then(function(){return blgApi('/proposta/precos',{method:'POST',body:{id:Number(id)||0,numero:r.dados.numero,usuario:(STATE.usuarioLogado||''),
-        itens:L.map(function(x){return {i:x.i,produtoId:'',codigo:x.codigo,valor:x.valor};})}});})
+        itens:L.map(function(x){return {i:x.i,produtoId:'',codigo:x.codigo,valor:x.valor};}),obsDifal:impTextoObs(c.resp.ufD)}});})
     .then(function(w){
       if(!w||!w.ok){ok('Não consegui gravar no Bling: '+((w&&w.erro)||'falhou'));return;}
       var marca={em:Date.now(),por:STATE.usuarioLogado||'',uf:c.resp.ufD,pct:Math.round(c.pctPreco*100)/100,guia:Math.round(c.acresc*100)/100,totalAntes:w.totalAntes,totalDepois:w.totalDepois,itens:(w.itens||[]).length};

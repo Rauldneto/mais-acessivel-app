@@ -2046,6 +2046,13 @@ async function compraCriar(env, b) {
 // Grava preços de venda nos itens da proposta comercial. Corpo: { id, numero, itens:[{ i, produtoId, codigo, valor }], usuario }
 // Busca a proposta inteira, troca só o valor unitário dos itens pedidos (conferindo índice + produto), recalcula as parcelas
 // na mesma proporção, envia de volta (PUT) e confere lendo de novo.
+// Observações + texto padrão do DIFAL (Impostos Vendas): tira o parágrafo "ICMS-DIFAL:" anterior e põe o novo no fim — nunca duplica.
+function obsComDifal(obs, txt) {
+  const base = String(obs || '');
+  if (!txt) return base;
+  const limpo = base.split(/\r?\n/).filter(l => !/^ICMS-DIFAL:/.test(l.trim())).join('\r\n').replace(/(\r?\n)+$/, '');
+  return (limpo ? limpo + '\r\n\r\n' : '') + String(txt).slice(0, 800);
+}
 async function propostaPrecos(env, b) {
   const id = Number(b.id) || await acharProposta(env, String(b.numero || '').replace(/\D/g, ''));
   if (!id || id.procurando) return { ok: false, erro: 'Proposta não encontrada no Bling. Clique em Atualizar do Bling e tente de novo.' };
@@ -2072,7 +2079,7 @@ async function propostaPrecos(env, b) {
     contato: pr.contato && { id: pr.contato.id }, vendedor: pr.vendedor && pr.vendedor.id ? { id: pr.vendedor.id } : undefined,
     loja: pr.loja && pr.loja.id ? { id: pr.loja.id } : undefined,
     desconto: pr.desconto, outrasDespesas: pr.outrasDespesas, garantia: pr.garantia, prazoEntrega: pr.prazoEntrega,
-    introducao: pr.introducao, observacoes: pr.observacoes, observacaoInterna: pr.observacaoInterna, aosCuidadosDe: pr.aosCuidadosDe,
+    introducao: pr.introducao, observacoes: obsComDifal(pr.observacoes, b.obsDifal), observacaoInterna: pr.observacaoInterna, aosCuidadosDe: pr.aosCuidadosDe,
     itens: itens.map((it, k) => ({
       produto: it.produto && it.produto.id ? { id: it.produto.id } : undefined, codigo: it.codigo,
       descricao: (it.produto && it.produto.descricao) || it.descricao, descricaoDetalhada: k in novoDet ? novoDet[k] : it.descricaoDetalhada,

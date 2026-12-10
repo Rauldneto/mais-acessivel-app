@@ -689,6 +689,11 @@ chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
     return true; // resposta assíncrona
   }
   if (request.action === 'ping') { sendResponse({ ok: true }); return true; }
+  // v2.9.2: o popup decide se o DIFAL é nosso (abre o app) ou do cliente (mostra só um aviso)
+  if (request.action === 'difalResp') {
+    difalProposta({ id: request.id, leve: true }).then(sendResponse, function(e) { sendResponse({ ok: false, erro: e.message === 'SESSAO' ? 'Você não está logado no Bling.' : String(e.message || e) }); });
+    return true;
+  }
   if (request.action === 'docTitulos') {
     (async function() {
       var out = [];
@@ -1053,8 +1058,8 @@ async function difalProposta(d) {
     return { codigo: String(it.codigo || (it.produto && it.produto.codigo) || ''), descricao: it.descricao || (it.produto && it.produto.descricao) || '',
       qtd: difalNum(it.quantidade), valor: difalNum(it.valor), descPct: difalNum(it.desconto), produto: it.produto || null };
   });
-  // origem/NCM de cada produto (4 por vez)
-  var fila = itens.slice(), cache = {};
+  // origem/NCM de cada produto (4 por vez). Modo leve (popup da extensão): só cliente e entrega, sem consultar produtos.
+  var fila = d.leve ? [] : itens.slice(), cache = {};
   async function w() { while (fila.length) { var it = fila.shift(); var k = it.codigo || ('#' + Math.random()); if (!cache[k]) { try { cache[k] = await difalProduto(it); } catch (e) { if (e.message === 'SESSAO') throw e; cache[k] = { achou: false }; } } Object.assign(it, cache[k]); delete it.produto; } }
   await Promise.all([w(), w(), w(), w()]);
   var vend = p.vendedor || {};
