@@ -19092,7 +19092,7 @@ function impCalcular(d,cfg){
   var itens=(d.itens||[]).map(function(i){return Object.assign({},i,{bruto:(+i.qtd||0)*(+i.valor||0)*(1-(+i.descPct||0)/100)});});
   var somaItens=itens.reduce(function(s,i){return s+i.bruto;},0);
   var total=+d.total>0?+d.total:somaItens+(+d.frete||0)+(+d.outras||0)-(+d.desconto||0);
-  var tDifal=0,tFcp=0,semCad=0;
+  var tDifal=0,tFcp=0,semCad=0,impN=0,impQ=0,impBase=0,impTx=0,impExtra=0;
   itens.forEach(function(i){
     i.base=somaItens>0?total*i.bruto/somaItens:0;
     i.semCad=!i.achou||i.origem==null;if(i.semCad)semCad++;
@@ -19103,12 +19103,15 @@ function impCalcular(d,cfg){
       else{i.difal=Math.max(0,i.base*(a-i.inter)/100);i.fcp=i.base*f/100;}
     }
     tDifal+=i.difal;tFcp+=i.fcp;
+    i.importado=!i.semCad&&impImportado(i.origem);
+    if(i.importado){impN++;impQ+=(+i.qtd||0);impBase+=i.base;impTx+=i.difal+i.fcp;
+      if(resp.st==='nosso'&&a>0){var n12=dupla?(function(){var bd=i.base*(1-0.12)/(1-(a+f)/100);return Math.max(0,bd*a/100-i.base*0.12)+bd*f/100;})():Math.max(0,i.base*(a-12)/100)+i.base*f/100;impExtra+=i.difal+i.fcp-n12;}}
   });
   var imp=tDifal+tFcp,pct=total>0?imp/total:0;
   var acresc=pct<1?pct*total/(1-pct):0;            // quanto subir no total para o imposto novo também ficar coberto
   var fator=somaItens>0?1+acresc/somaItens:1;       // o acréscimo vai só nos produtos (o frete não muda)
   itens.forEach(function(i){i.novoUnit=Math.ceil((+i.valor||0)*fator*100)/100;});
-  return {resp:resp,a:a,f:f,dupla:dupla,itens:itens,total:total,somaItens:somaItens,difal:tDifal,fcp:tFcp,imp:imp,pct:pct*100,acresc:acresc,pctPreco:(fator-1)*100,novoTotal:total+acresc,semCad:semCad,cfgSalvo:!!cfg.salvo};
+  return {impN:impN,impQ:impQ,impBase:impBase,impTx:impTx,impExtra:impExtra,resp:resp,a:a,f:f,dupla:dupla,itens:itens,total:total,somaItens:somaItens,difal:tDifal,fcp:tFcp,imp:imp,pct:pct*100,acresc:acresc,pctPreco:(fator-1)*100,novoTotal:total+acresc,semCad:semCad,cfgSalvo:!!cfg.salvo};
 }
 
 // ---- tela ----
@@ -19190,6 +19193,15 @@ function impHtmlResultado(c,d){
     h+='<div class="imp-ban bad"><div class="t">✖ Não sei para qual estado vai</div><div class="s">O cadastro do cliente está sem UF. Corrija o endereço no Bling, salve e calcule de novo.</div></div>';
   }
   (r.avisos||[]).forEach(function(a){h+='<div class="imp-av">⚠️ '+impEsc(a)+'</div>';});
+  if(c.impN){
+    var tot=c.itens.length;
+    h+='<div class="imp-card" style="border-left:5px solid #7c3aed"><h3>🌎 Produtos importados nesta proposta: '+c.impN+' de '+tot+' ite'+(tot>1?'ns':'m')+'</h3>'+
+      '<div class="imp-lin"><span>Valor importado</span><b>'+impR(c.impBase)+'</b>&nbsp;<span style="color:#64748b">('+impP(c.total>0?c.impBase/c.total*100:0)+' da proposta)</span></div>'+
+      (r.st==='nosso'?'<div class="imp-lin"><span>DIFAL deles</span><b>'+impR(c.impTx)+'</b></div>'+
+        '<div class="imp-lin"><span>A mais por serem importados</span><b style="color:#7c3aed">'+impR(c.impExtra)+'</b>&nbsp;<span style="color:#64748b">(interestadual 4% em vez de 12%)</span></div>'
+       :'<div class="imp-nota" style="margin-top:2px">Nesta venda o DIFAL não é nosso, então a origem não muda o preço.</div>')+
+      '<div class="imp-nota">Itens marcados com 🌎 na tabela. Valores sobre o preço atual.</div></div>';
+  }
   if(r.st==='nosso'&&c.semCad)h+='<div class="imp-av">⚠️ '+c.semCad+' item(ns) sem cadastro de produto no Bling (ou sem origem): considerei produto <b>nacional</b> (12%). Se for importado, o imposto é maior.</div>';
   if(r.st==='nosso'&&!c.a)h+='<div class="imp-av">⚠️ Sem alíquota cadastrada para '+impEsc(r.ufD)+'. Peça ao administrador para preencher em "Alíquotas por estado".</div>';
   h+='<div class="imp-card"><h3>👤 Cliente</h3>'+
@@ -19203,14 +19215,14 @@ function impHtmlResultado(c,d){
     h+='<div class="imp-card"><h3>📦 Itens · DIFAL '+impEsc(r.ufD)+' '+impP(c.a,c.a%1?1:0)+(c.f?' + FCP '+impP(c.f,c.f%1?1:0):'')+' · '+(c.dupla?'base dupla':'base única')+'</h3><div class="imp-wrap"><table class="imp-tb"><thead><tr>'+
       '<th>Código</th><th style="text-align:left">Produto</th><th>Qtd</th><th>Origem</th><th>Interest.</th><th>Base</th><th>DIFAL*</th>'+(c.f?'<th>FCP*</th>':'')+'<th>Preço atual</th><th>Preço sugerido</th></tr></thead><tbody>'+
       c.itens.map(function(i){return '<tr'+(i.semCad?' class="sc"':'')+'><td>'+impEsc(i.codigo)+'</td><td class="l">'+impEsc(i.descricao)+'</td><td>'+(+i.qtd||0).toLocaleString('pt-BR')+'</td>'+
-        '<td>'+(i.semCad?'⚠️ sem cadastro':impEsc(IMP_ORIG[i.origem]||('Origem '+i.origem)))+'</td><td>'+i.inter+'%</td><td>'+impR(i.base)+'</td><td>'+impR(i.difal)+'</td>'+(c.f?'<td>'+impR(i.fcp)+'</td>':'')+
+        '<td>'+(i.semCad?'⚠️ sem cadastro':(i.importado?'<b style="color:#7c3aed">🌎 ':'')+impEsc(IMP_ORIG[i.origem]||('Origem '+i.origem))+(i.importado?'</b>':''))+'</td><td>'+i.inter+'%</td><td>'+impR(i.base)+'</td><td>'+impR(i.difal)+'</td>'+(c.f?'<td>'+impR(i.fcp)+'</td>':'')+
         '<td>'+impR(i.valor)+'</td><td class="novo">'+impR(i.novoUnit)+'</td></tr>';}).join('')+
       '<tr><td></td><td class="l"><b>Total</b></td><td></td><td></td><td></td><td><b>'+impR(c.total)+'</b></td><td><b>'+impR(c.difal)+'</b></td>'+(c.f?'<td><b>'+impR(c.fcp)+'</b></td>':'')+'<td></td><td></td></tr>'+
       '</tbody></table></div>'+
       (IMP_UFS[r.ufD]&&IMP_UFS[r.ufD][3]?'<div class="imp-nota">Regra de '+impEsc(r.ufD)+': '+(c.dupla?'base dupla':'base única')+' — '+impEsc(IMP_UFS[r.ufD][3])+'.'+(IMP_DIVERGE[r.ufD]?' <b>⚠ As fontes divergem ('+impEsc(IMP_DIVERGE[r.ufD])+'). Confirme com a contabilidade.</b>':'')+'</div>':'')+
       '<div class="imp-nota">* DIFAL e FCP calculados sobre o preço atual. Com o preço sugerido, a guia passa a ser '+impR(c.acresc)+' — exatamente o valor do aumento.</div><div class="imp-nota">Como repassar: suba o preço unitário de cada produto para o <b>preço sugerido</b> (+'+impP(c.pctPreco)+'). O aumento já cobre o imposto sobre o próprio aumento, e o frete não muda. '+
       'Base = valor de cada item na nota (com rateio de frete, despesas e descontos). DIFAL = alíquota interna do destino − interestadual (12% nacional, 4% importado).'+(c.cfgSalvo?'':' Alíquotas: tabela da Apoio Contabilidade (dez/2026).')+'</div></div>';
-    var txt='Proposta Nº '+(d.numero||'')+' — '+(cl.nome||'')+' ('+r.ufD+')\nGuia DIFAL'+(c.fcp?' + FCP':'')+' (com o preço novo): '+impR(c.acresc)+' ('+impP(c.pct)+' da venda)\nAumentar os produtos em '+impP(c.pctPreco)+' → total novo '+impR(c.novoTotal)+'\n'+
+    var txt='Proposta Nº '+(d.numero||'')+' — '+(cl.nome||'')+' ('+r.ufD+')\nGuia DIFAL'+(c.fcp?' + FCP':'')+' (com o preço novo): '+impR(c.acresc)+' ('+impP(c.pct)+' da venda)\nAumentar os produtos em '+impP(c.pctPreco)+' → total novo '+impR(c.novoTotal)+(c.impN?'\nImportados: '+c.impN+' item(ns), '+impR(c.impBase)+' — DIFAL deles '+impR(c.impTx)+' ('+impR(c.impExtra)+' a mais que se fossem nacionais)':'')+'\n'+
       c.itens.map(function(i){return '• '+i.codigo+' '+i.descricao+': '+impR(i.valor)+' → '+impR(i.novoUnit);}).join('\n');
     h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
   }else{
