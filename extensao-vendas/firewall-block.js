@@ -1,7 +1,9 @@
 // firewall-block.js
 // Content script injetado em TODAS as paginas em document_start.
 // Pergunta ao background se o dominio atual esta bloqueado pela politica
-// aplicada a esta maquina. Se sim, substitui a pagina pelo aviso.
+// aplicada a esta maquina. Se sim, substitui a pagina por uma tela igual
+// a de erro de conexao do proprio Chrome (ERR_CONNECTION_TIMED_OUT),
+// sem citar bloqueio nem extensao. (v2.9.3)
 
 (function(){
   try{
@@ -13,29 +15,56 @@
     chrome.runtime.sendMessage({tipo:'fw_check',hostname:hostname,url:location.href},function(resp){
       try{
         if(!resp||!resp.bloquear) return;
-        // Bloqueia: substitui o documento inteiro
+        try{window.stop();}catch(_){}
+        var h=hostname.replace(/[<>&"]/g,'');
         document.open();
         document.write(
-          '<!doctype html><html><head><meta charset="utf-8"><title>Bloqueado</title>'
+          '<!doctype html><html lang="pt-BR" dir="ltr"><head><meta charset="utf-8">'
+          +'<meta name="viewport" content="width=device-width, initial-scale=1.0">'
+          +'<title>'+h+'</title>'
+          +'<link rel="icon" href="data:,">'
           +'<style>'
-          +'body{margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f8fafc;min-height:100vh;display:flex;align-items:center;justify-content:center}'
-          +'.card{max-width:520px;background:#fff;border:3px solid #dc2626;border-radius:16px;padding:32px;box-shadow:0 10px 40px rgba(0,0,0,0.1);text-align:center}'
-          +'.icone{font-size:64px;margin-bottom:12px}'
-          +'h1{color:#991b1b;font-size:22px;margin:8px 0 4px}'
-          +'.sub{color:#78350f;font-size:14px;margin-bottom:20px}'
-          +'.dominio{background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;padding:10px 14px;font-family:monospace;font-size:14px;color:#991b1b;margin:16px 0;word-break:break-all}'
-          +'.rodape{margin-top:20px;padding-top:16px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b}'
+          +'html{-webkit-text-size-adjust:100%;font-size:125%}'
+          +'body{background-color:#fff;color:#5f6368;font-size:.75em;font-family:system-ui,"Segoe UI",Roboto,Arial,sans-serif;margin:0;word-wrap:break-word}'
+          +'@media (prefers-color-scheme:dark){body{background-color:#202124;color:#9aa0a6}h1{color:#e8eaed!important}button{background:#8ab4f8!important;color:#202124!important}a{color:#8ab4f8!important}.icon{filter:invert(1) opacity(.6)}}'
+          +'.wrap{box-sizing:border-box;line-height:1.6em;margin:14vh auto 0;max-width:600px;width:100%;padding:0 24px}'
+          +'.icon{height:72px;width:72px;margin:0 0 40px}'
+          +'h1{color:#202124;font-size:1.6em;font-weight:normal;line-height:1.25em;margin:0 0 15px}'
+          +'p{font-size:15px;margin:0 0 15px;line-height:20px}'
+          +'ul{margin:0 0 15px;padding-left:28px;font-size:15px;line-height:24px}'
+          +'a{color:#1a73e8;text-decoration:none}'
+          +'.code{color:#5f6368;font-size:.86em;text-transform:uppercase;margin-top:8px}'
+          +'.nav{display:flex;justify-content:space-between;margin-top:51px}'
+          +'button{border:0;border-radius:20px;box-sizing:border-box;font-size:.875em;padding:8px 16px;cursor:pointer;font-weight:500}'
+          +'.rec{background:#1a73e8;color:#fff}.det{background:transparent;color:#1a73e8}'
+          +'#det{display:none;margin-top:28px;font-size:15px}'
           +'</style></head><body>'
-          +'<div class="card">'
-          +'<div class="icone">🚫</div>'
-          +'<h1>Acesso bloqueado</h1>'
-          +'<div class="sub">Este domínio está bloqueado pela política da Mais Acessível para esta estação de trabalho.</div>'
-          +'<div class="dominio">'+hostname+'</div>'
-          +'<div class="rodape">Em caso de necessidade, fale com <b>Raul (Administrador)</b>.</div>'
+          +'<div class="wrap">'
+          +'<svg class="icon" viewBox="0 0 72 72" xmlns="http://www.w3.org/2000/svg">'
+          +'<path fill="#5f6368" d="M12 4h32l16 16v48H12z" opacity=".12"/>'
+          +'<path fill="none" stroke="#5f6368" stroke-width="3" d="M14 6h29l15 15v45H14z"/>'
+          +'<path fill="none" stroke="#5f6368" stroke-width="3" d="M43 6v15h15"/>'
+          +'<circle cx="27" cy="38" r="2.6" fill="#5f6368"/><circle cx="45" cy="38" r="2.6" fill="#5f6368"/>'
+          +'<path fill="none" stroke="#5f6368" stroke-width="3" stroke-linecap="round" d="M26 53c6-6 14-6 20 0"/>'
+          +'</svg>'
+          +'<h1>Não é possível acessar esse site</h1>'
+          +'<p><strong>'+h+'</strong> demorou muito para responder.</p>'
+          +'<p>Tente:</p>'
+          +'<ul><li>Verificar a conexão</li><li><a href="#" onclick="return false">Verificar o proxy e o firewall</a></li>'
+          +'<li><a href="#" onclick="return false">Executar o Diagnóstico de Rede do Windows</a></li></ul>'
+          +'<div class="code">ERR_CONNECTION_TIMED_OUT</div>'
+          +'<div class="nav"><button class="rec" id="btRec">Recarregar</button><button class="det" id="btDet">Detalhes</button></div>'
+          +'<div id="det"><p>Verifique sua conexão com a Internet</p><p>Verifique todos os cabos e reinicie roteadores, modems ou outros dispositivos de rede que você possa estar usando.</p></div>'
           +'</div></body></html>'
         );
         document.close();
-        // Evita que o resto da pagina execute
+        try{
+          document.getElementById('btRec').onclick=function(){ location.reload(); };
+          document.getElementById('btDet').onclick=function(){
+            var d=document.getElementById('det'), v=d.style.display==='block';
+            d.style.display=v?'none':'block'; this.textContent=v?'Detalhes':'Ocultar detalhes';
+          };
+        }catch(_){}
         try{window.stop();}catch(_){}
       }catch(_){}
     });
