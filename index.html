@@ -19176,7 +19176,7 @@ function impHtmlResultado(c,d){
   if(r.st==='nosso'){
     h+='<div class="imp-ban nosso"><div class="t">⚠️ O imposto é NOSSO — DIFAL para '+impEsc(r.ufD)+'</div>'+
       '<div class="s">'+tit+' · venda para consumidor final não contribuinte em outro estado. Depois da venda nós recolhemos este valor ao estado '+impEsc(r.ufD)+'.</div>'+
-      '<div class="imp-kpis"><div class="imp-k"><div class="l">Imposto a pagar</div><div class="v">'+impR(c.imp)+'</div></div>'+
+      '<div class="imp-kpis"><div class="imp-k"><div class="l">Guia a pagar (DIFAL'+(c.fcp?' + FCP':'')+')</div><div class="v">'+impR(c.acresc)+'</div></div>'+
       '<div class="imp-k"><div class="l">% sobre a venda</div><div class="v">'+impP(c.pct)+'</div></div>'+
       '<div class="imp-k big"><div class="l">Aumente os produtos em</div><div class="v">'+impP(c.pctPreco)+'</div></div>'+
       '<div class="imp-k"><div class="l">Total novo da proposta</div><div class="v">'+impR(c.novoTotal)+'</div></div></div></div>';
@@ -19201,16 +19201,16 @@ function impHtmlResultado(c,d){
     '<div class="imp-lin"><span>Total da proposta</span><b>'+impR(c.total)+'</b>'+(d.frete?' <span style="color:#64748b">(frete '+impR(d.frete)+')</span>':'')+'</div></div>';
   if(r.st==='nosso'){
     h+='<div class="imp-card"><h3>📦 Itens · DIFAL '+impEsc(r.ufD)+' '+impP(c.a,c.a%1?1:0)+(c.f?' + FCP '+impP(c.f,c.f%1?1:0):'')+' · '+(c.dupla?'base dupla':'base única')+'</h3><div class="imp-wrap"><table class="imp-tb"><thead><tr>'+
-      '<th>Código</th><th style="text-align:left">Produto</th><th>Qtd</th><th>Origem</th><th>Interest.</th><th>Base</th><th>DIFAL</th>'+(c.f?'<th>FCP</th>':'')+'<th>Preço atual</th><th>Preço sugerido</th></tr></thead><tbody>'+
+      '<th>Código</th><th style="text-align:left">Produto</th><th>Qtd</th><th>Origem</th><th>Interest.</th><th>Base</th><th>DIFAL*</th>'+(c.f?'<th>FCP*</th>':'')+'<th>Preço atual</th><th>Preço sugerido</th></tr></thead><tbody>'+
       c.itens.map(function(i){return '<tr'+(i.semCad?' class="sc"':'')+'><td>'+impEsc(i.codigo)+'</td><td class="l">'+impEsc(i.descricao)+'</td><td>'+(+i.qtd||0).toLocaleString('pt-BR')+'</td>'+
         '<td>'+(i.semCad?'⚠️ sem cadastro':impEsc(IMP_ORIG[i.origem]||('Origem '+i.origem)))+'</td><td>'+i.inter+'%</td><td>'+impR(i.base)+'</td><td>'+impR(i.difal)+'</td>'+(c.f?'<td>'+impR(i.fcp)+'</td>':'')+
         '<td>'+impR(i.valor)+'</td><td class="novo">'+impR(i.novoUnit)+'</td></tr>';}).join('')+
       '<tr><td></td><td class="l"><b>Total</b></td><td></td><td></td><td></td><td><b>'+impR(c.total)+'</b></td><td><b>'+impR(c.difal)+'</b></td>'+(c.f?'<td><b>'+impR(c.fcp)+'</b></td>':'')+'<td></td><td></td></tr>'+
       '</tbody></table></div>'+
       (IMP_UFS[r.ufD]&&IMP_UFS[r.ufD][3]?'<div class="imp-nota">Regra de '+impEsc(r.ufD)+': '+(c.dupla?'base dupla':'base única')+' — '+impEsc(IMP_UFS[r.ufD][3])+'.'+(IMP_DIVERGE[r.ufD]?' <b>⚠ As fontes divergem ('+impEsc(IMP_DIVERGE[r.ufD])+'). Confirme com a contabilidade.</b>':'')+'</div>':'')+
-      '<div class="imp-nota">Como repassar: suba o preço unitário de cada produto para o <b>preço sugerido</b> (+'+impP(c.pctPreco)+'). O aumento já cobre o imposto sobre o próprio aumento, e o frete não muda. '+
+      '<div class="imp-nota">* DIFAL e FCP calculados sobre o preço atual. Com o preço sugerido, a guia passa a ser '+impR(c.acresc)+' — exatamente o valor do aumento.</div><div class="imp-nota">Como repassar: suba o preço unitário de cada produto para o <b>preço sugerido</b> (+'+impP(c.pctPreco)+'). O aumento já cobre o imposto sobre o próprio aumento, e o frete não muda. '+
       'Base = valor de cada item na nota (com rateio de frete, despesas e descontos). DIFAL = alíquota interna do destino − interestadual (12% nacional, 4% importado).'+(c.cfgSalvo?'':' Alíquotas: tabela da Apoio Contabilidade (dez/2026).')+'</div></div>';
-    var txt='Proposta Nº '+(d.numero||'')+' — '+(cl.nome||'')+' ('+r.ufD+')\nDIFAL nosso: '+impR(c.imp)+' ('+impP(c.pct)+' da venda)\nAumentar os produtos em '+impP(c.pctPreco)+' → total novo '+impR(c.novoTotal)+'\n'+
+    var txt='Proposta Nº '+(d.numero||'')+' — '+(cl.nome||'')+' ('+r.ufD+')\nGuia DIFAL'+(c.fcp?' + FCP':'')+' (com o preço novo): '+impR(c.acresc)+' ('+impP(c.pct)+' da venda)\nAumentar os produtos em '+impP(c.pctPreco)+' → total novo '+impR(c.novoTotal)+'\n'+
       c.itens.map(function(i){return '• '+i.codigo+' '+i.descricao+': '+impR(i.valor)+' → '+impR(i.novoUnit);}).join('\n');
     h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
   }else{
