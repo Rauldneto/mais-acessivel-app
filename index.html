@@ -30209,12 +30209,38 @@ function renderFirewall(){
         +'<div><div style="font-size:11px;font-weight:700;color:#166534;text-transform:uppercase;margin-bottom:6px">✅ Liberados ('+(p.liberados||[]).length+')</div>'
         +'<textarea data-perfil="'+pid+'" data-tipo="liberados" rows="6" style="width:100%;border:1.5px solid #86efac;border-radius:8px;padding:8px 10px;font-size:12px;font-family:monospace;resize:vertical;box-sizing:border-box">'+(p.liberados||[]).join('\n')+'</textarea></div>'
         +'</div>'
+        +htmlExtensoesDoPerfil(pid)
         +'<button class="fwSalvarPerfil" data-perfil="'+pid+'" style="margin-top:10px;background:#5856d6;color:#fff;border:none;border-radius:8px;padding:9px 16px;font-size:12px;font-weight:600;cursor:pointer">💾 Salvar perfil</button>'
         +'</div>';
     });
     return html;
   }
 
+  // Lista TODAS as extensoes registradas (as que ja existem e as que forem instaladas depois aparecem sozinhas)
+  // com caixinha para aplicar este perfil. Cada extensao fica em um perfil so: marcar aqui tira do outro.
+  function htmlExtensoesDoPerfil(pid){
+    var m=STATE_FW.dados.maquinas||{}, perfis=STATE_FW.dados.perfis||{};
+    var hosts=Object.keys(m).sort(function(a,b){
+      var ua=(m[a].usuario||'zz').toLowerCase(), ub=(m[b].usuario||'zz').toLowerCase();
+      if(ua!==ub) return ua<ub?-1:1;
+      return (m[b].lastSeen||'').localeCompare(m[a].lastSeen||'');
+    });
+    var itens=hosts.map(function(host){
+      var mq=m[host]||{}, marcado=mq.perfil===pid;
+      var on=mq.lastSeen&&(Date.now()-new Date(mq.lastSeen).getTime())<120000;
+      var visto=mq.lastSeen?new Date(mq.lastSeen).toLocaleDateString('pt-BR'):'-';
+      var outro=(!marcado&&mq.perfil&&perfis[mq.perfil])?'<span style="color:#b45309"> · em: '+escHtmlFw(perfis[mq.perfil].nome)+'</span>':'';
+      return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1.5px solid '+(marcado?'#5856d6':'#e2e8f0')+';border-radius:8px;cursor:pointer;background:'+(marcado?'#eef2ff':'#fff')+'">'
+        +'<input type="checkbox" class="fwExtPerfil" data-perfil="'+pid+'" data-host="'+escHtmlFw(host)+'"'+(marcado?' checked':'')+' style="width:16px;height:16px;accent-color:#5856d6">'
+        +'<span style="font-size:12px;line-height:1.3"><b>'+(on?'🟢 ':'⚫ ')+escHtmlFw(mq.usuario||'desconhecido')+'</b>'
+        +'<br><span style="color:#94a3b8;font-size:11px">'+escHtmlFw(host)+' · v'+escHtmlFw(mq.extVersion||'?')+' · '+visto+'</span>'+outro+'</span>'
+        +'</label>';
+    }).join('');
+    if(!itens) itens='<div style="font-size:12px;color:#94a3b8">Nenhuma extensão registrada ainda.</div>';
+    return '<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:6px">🧩 Aplicar nas extensões</div>'
+      +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px">'+itens+'</div></div>';
+  }
+  function escHtmlFw(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function htmlLogs(){
     var logs=STATE_FW.dados.logs||{};
     var arr=Object.keys(logs).map(function(k){return logs[k];}).sort(function(a,b){return (b.hora||'').localeCompare(a.hora||'');}).slice(0,100);
@@ -30265,6 +30291,17 @@ function renderFirewall(){
         setTimeout(function(){s.style.background='#fff';},1500);
       };
     });
+    // Marcar/desmarcar extensao num perfil
+    wrap.querySelectorAll('.fwExtPerfil').forEach(function(cb){
+      cb.onchange=async function(){
+        var host=cb.getAttribute('data-host'), pid=cb.getAttribute('data-perfil');
+        var novo=cb.checked?pid:'';
+        cb.disabled=true;
+        await fwAtribuirPerfil(host,novo);
+        if(STATE_FW.dados.maquinas&&STATE_FW.dados.maquinas[host]) STATE_FW.dados.maquinas[host].perfil=novo;
+        desenhar();
+      };
+    });
     // Salvar perfil
     wrap.querySelectorAll('.fwSalvarPerfil').forEach(function(b){
       b.onclick=async function(){
@@ -30293,6 +30330,8 @@ function renderFirewall(){
   // Auto-refresh a cada 15s
   var refreshId=setInterval(function(){
     if(STATE.modulo!=='mod28'){clearInterval(refreshId);return;}
+    var foco=document.activeElement;
+    if(foco&&foco.tagName==='TEXTAREA'&&wrap.contains(foco)) return; // nao apaga o que esta sendo digitado
     carregar();
   },15000);
 
