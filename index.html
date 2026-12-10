@@ -19059,7 +19059,9 @@ function ccrExcel(){
 // "isento" de IE) → o DIFAL é NOSSO. Cliente contribuinte (IE ativa) → se for uso/consumo, quem recolhe é ele; revenda não tem DIFAL.
 // Alíquotas por estado ficam em Firebase impostosVendas/config (só o administrador edita, na própria aba).
 var IMP={root:null,dados:null,carregando:false,erro:'',num:'',cfg:null,cfgCarr:false,cfgAberto:false,autoId:'',msg:''};
-(function(){var m=(location.hash||'').match(/^#impostos(?:=(\d+))?$/);if(m){STATE.modulo='mod31';IMP.autoId=m[1]||'';}})();
+// Só abre Impostos quando vem da extensão com o id da proposta (#impostos=123). O endereço é limpo na hora,
+// senão o #impostos ficava na barra e todo F5 abria Impostos em vez do Início.
+(function(){var m=(location.hash||'').match(/^#impostos(?:=(\d+))?$/);if(m){try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}if(m[1]){STATE.modulo='mod31';IMP.autoId=m[1];}}})();
 // Tabela da Apoio Contabilidade ("Repasse do DIFAL no orçamento", dez/2026): [alíquota interna, FCP, base, lei]
 var IMP_UFS={AC:[19,0,'unica','IN DIAT 1/2023, Anexo XI, Nota 4'],AL:[20.5,1,'unica','Lei 5.900/96, art. 6º, XVIII'],AP:[18,0,'unica','RICMS-AP, art. 11-A'],AM:[20,0,'unica','LC 19/97 (CTE-AM), art. 13, XIV'],
   BA:[20.5,0,'dupla','Lei 7.014/96, art. 17, XI-A e §§ 1º e 14'],CE:[20,0,'unica','Lei 18.665/2023, art. 44, XI'],DF:[20,0,'unica','Lei 1.254/96, art. 6º, XIII; RICMS/DF, art. 48, § 11'],ES:[17,0,'unica','Lei 7.000/01, art. 11, IX'],
@@ -19190,7 +19192,7 @@ function impCss(){
 function renderImpostosVendas(){
   impCss();
   var w=document.createElement('div');w.className='imp';IMP.root=w;
-  setTimeout(function(){impCarregarCfg().then(function(){impDraw();if(IMP.autoId){var id=IMP.autoId;IMP.autoId='';try{history.replaceState(null,'',location.pathname+location.search+'#impostos');}catch(e){}impBuscar({id:id});}});},0);
+  setTimeout(function(){impCarregarCfg().then(function(){impDraw();if(IMP.autoId){var id=IMP.autoId;IMP.autoId='';impBuscar({id:id});}});},0);
   impDraw();
   return w;
 }
