@@ -421,7 +421,8 @@ export default {
         }
         const u = dono ? dono.usuario : String(url.searchParams.get('u') || '');   // com chave: só as mensagens do dono do navegador
         const chat = u ? ((await env.BLING_KV.get('push:chat', 'json')) || []).filter(a => a.para === u && Date.now() - a.quando < 2 * 86400e3).slice(0, 5) : [];
-        return resp({ ok: true, avisos: fila.filter(a => Date.now() - a.quando < 30 * 60e3).slice(0, 5), chat });
+        const ul = String(u || '').toLowerCase();
+        return resp({ ok: true, avisos: fila.filter(a => Date.now() - a.quando < 30 * 60e3 && (!a.para || a.para.includes(ul))).slice(0, 5), chat });
       }
       // Chat do app (aba T.I. › Chat): avisa no Chrome SÓ os navegadores do destinatário, mesmo com o app fechado
       if (url.pathname === '/push/chat' && req.method === 'POST') {
@@ -1474,7 +1475,7 @@ async function logAcao(env, a) {
   if (a.acao === 'pix_pago' || a.acao === 'boleto_pago') {
     const t = Date.parse(a.horario || '');
     if (isNaN(t) || Date.now() - t < 2 * 86400e3) {   // não avisa pagamento antigo achado em conferência retroativa
-      try { await pushAvisar(env, { tipo: a.tipo, numero: a.numero || '', valor: Number(a.valor || 0), cliente: a.cliente || a.pagador || '', forma: a.acao === 'boleto_pago' ? 'boleto' : 'PIX' }); } catch (e) {}
+      try { await pushAvisar(env, { tipo: a.tipo, numero: a.numero || '', valor: Number(a.valor || 0), cliente: a.cliente || a.pagador || '', forma: a.acao === 'boleto_pago' ? 'boleto' : 'PIX' }, await destinosAviso(env, a)); } catch (e) {}
     }
   }
 }
@@ -1555,9 +1556,29 @@ async function pushTocar(env, subs) {
   }
   return { ok, vivos };
 }
+// Quem recebe o aviso de pagamento: Raul e Renata recebem TODOS (AVISO_TODOS);
+// os demais só o do próprio pedido/nota — quem gerou o PIX no app e o vendedor do documento no Bling.
+function normNome(x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+async function destinosAviso(env, a) {
+  const quem = new Set(String(env.AVISO_TODOS || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean));
+  if (a.usuarioPix) quem.add(String(a.usuarioPix).toLowerCase());
+  let vend = a.vendedor || '';
+  if (!vend && a.id) {
+    try {
+      const d = ((await bling(env, (a.tipo === 'nota' ? '/nfe/' : '/pedidos/vendas/') + a.id)) || {}).data || {};
+      vend = (await vendedores(env))[d.vendedor && d.vendedor.id] || '';
+    } catch (e) {}
+  }
+  const nv = normNome(vend);
+  if (nv) {
+    const usuarios = new Set(((await env.BLING_KV.get('push:subs', 'json')) || []).map(x => String(x.usuario || '').toLowerCase()).filter(Boolean));
+    for (const u of usuarios) { const nu = normNome(u); if (nu.length >= 3 && nv.startsWith(nu)) quem.add(u); }
+  }
+  return [...quem];
+}
 async function pushAvisar(env, aviso, so) {
   const fila = (await env.BLING_KV.get('push:fila', 'json')) || [];
-  fila.unshift(Object.assign({ id: 'p' + Date.now() + Math.floor(Math.random() * 1000), quando: Date.now() }, aviso));
+  fila.unshift(Object.assign({ id: 'p' + Date.now() + Math.floor(Math.random() * 1000), quando: Date.now() }, aviso, so ? { para: so } : {}));
   await env.BLING_KV.put('push:fila', JSON.stringify(fila.slice(0, 30)));
   const todos = (await env.BLING_KV.get('push:subs', 'json')) || [];
   const subs = so ? todos.filter(x => so.includes(String(x.usuario || '').toLowerCase())) : todos;   // so = lista de usuários (ex.: só o admin)
@@ -1726,7 +1747,7 @@ async function planejarAcoes(env, reg, valor, p, pagosDoc, origem) {
   const data = diaLocal(p.horario);
   const dataBr = data.split('-').reverse().join('/');
   const como = origem === 'direto' ? ' (PIX direto na chave — CNPJ e valor conferem)' : origem === 'direto-apelido' ? ' (PIX direto — pagador já conhecido deste cliente)' : origem === 'manual' ? ' (vinculado manualmente)' : '';
-  await logAcao(env, Object.assign({}, base, { acao: 'pix_pago', detalhe: 'PIX de R$ ' + valor.toFixed(2) + ' recebido em ' + dataBr + (base.pagador ? ' de ' + base.pagador : '') + como + (reg.extraConta ? ' — cobrança extra' : '') }));
+  await logAcao(env, Object.assign({}, base, { acao: 'pix_pago', usuarioPix: reg.usuario || '', detalhe: 'PIX de R$ ' + valor.toFixed(2) + ' recebido em ' + dataBr + (base.pagador ? ' de ' + base.pagador : '') + como + (reg.extraConta ? ' — cobrança extra' : '') }));
   if (reg.extraConta) {
     // cobrança extra: a conta a receber foi criada pelo app no Bling — baixa exatamente ela
     const acao = { acao: 'baixa', contaId: reg.extraConta, valorBaixa: valor, data, detalhe: 'Baixa de R$ ' + valor.toFixed(2) + ' na conta da cobrança extra (' + reg.extraConta + '), conta Sicoob' };
