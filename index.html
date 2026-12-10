@@ -6129,7 +6129,7 @@ function dspParcHtml(f){
     pg.map(function(p,i){return '<div class="fin-g" style="align-items:end;border-top:1px solid #f0f0f3;padding-top:6px;margin-top:6px">'+
       '<div class="fin-f fin-c3"><label for="pgV'+i+'">'+(i+1)+'ª parcela (R$)</label><input class="fin-in fin-money" id="pgV'+i+'" inputmode="decimal" value="'+dspEsc(p.valor>0?dspMoney(p.valor):'')+'" placeholder="0,00"></div>'+
       '<div class="fin-f fin-c3"><label for="pgD'+i+'">Vencimento</label><input class="fin-in" id="pgD'+i+'" type="date" value="'+dspEsc(p.data||'')+'"></div></div>';}).join('')+
-    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><span>Total: <b id="pgSoma">R$ '+dspMoney(soma)+'</b></span><button type="button" class="fin-btn sm" id="fParcIgual">↺ Dividir por igual de novo</button></div></div>';
+    '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:10px;border-top:1px solid #f0f0f3;padding-top:8px"><div class="fin-f" style="min-width:140px;flex:1"><label for="pgTot"><b>Valor total (R$)</b></label><input class="fin-in fin-money" id="pgTot" inputmode="decimal" value="'+dspEsc(soma>0?dspMoney(soma):'')+'"></div><button type="button" class="fin-btn sm" id="fParcIgual">↺ Dividir por igual de novo</button></div></div>';
 }
 // ---------- pago em mais de uma vez: cada pagamento com valor, data, forma e conta ----------
 function dspPagHtml(f){
@@ -6153,7 +6153,7 @@ function dspBindPag(){
   if(pc){pc.addEventListener('input',function(){var n=parseInt(pc.value,10);if(!(n>=1))return;dspLerCampos();if(n===(f.parcelado?f.pagamentos.length:1))return;dspGerarParcelas(f,n);dspParcRedesenhar(f);var p2=dspEl('fParc');if(p2){p2.focus();}});}
   var pi=dspEl('fParcIgual');if(pi)pi.onclick=function(){dspLerCampos();dspGerarParcelas(f,f.pagamentos.length,true);dspParcRedesenhar(f);};
   if(f.parcelado){
-    var fv0=dspEl('fValor');if(fv0)fv0.addEventListener('change',function(){var t=dspParseMoney(fv0.value);if(!(t>0))return;dspLerCampos();f.valor=t;dspGerarParcelas(f,f.pagamentos.length,true);dspParcRedesenhar(f);});
+    var fv0=dspEl('pgTot');if(fv0)fv0.addEventListener('change',function(){var t=dspParseMoney(fv0.value);if(!(t>0))return;dspLerCampos();f.valor=t;dspGerarParcelas(f,f.pagamentos.length,true);dspParcRedesenhar(f);});
     ['fEm','fForma'].forEach(function(k){var el=dspEl(k);if(el)el.addEventListener('change',function(){dspLerCampos();if(!dspEhCredito(f.formaId)){f.parcelado=false;f.pagamentos=null;f.parcelas=1;}else dspGerarParcelas(f,f.pagamentos.length);dspParcRedesenhar(f);});});
   }
   var m=dspEl('fPagMult');if(m)m.onclick=function(){dspLerCampos();f.pagamentos=[{valor:f.valor||0,data:f.emissao||dspHoje(),formaId:f.formaId||'',contaId:f.contaId||''},{valor:0,data:'',formaId:'',contaId:''}];f._editado=true;dspDraw();};
@@ -6161,7 +6161,7 @@ function dspBindPag(){
   DSP.root.querySelectorAll('[data-pgx]').forEach(function(b){b.onclick=function(){dspLerCampos();f.pagamentos.splice(+b.getAttribute('data-pgx'),1);
     if(f.pagamentos.length<2){var p0=f.pagamentos[0];f.pagamentos=null;if(p0){f.formaId=p0.formaId||f.formaId;f.contaId=p0.contaId||f.contaId;}}f._editado=true;dspDraw();};});
   (f.pagamentos||[]).forEach(function(p,i){
-    var v=dspEl('pgV'+i);if(v)v.addEventListener('input',function(){dspLerCampos();var sm=dspEl('pgSoma');if(sm)sm.textContent='R$ '+dspMoney(f.valor);var fv=dspEl('fValor');if(fv)fv.value=f.valor>0?dspMoney(f.valor):'';});
+    var v=dspEl('pgV'+i);if(v)v.addEventListener('input',function(){dspLerCampos();var sm=dspEl('pgSoma');if(sm)sm.textContent='R$ '+dspMoney(f.valor);var st=dspEl('pgTot');if(st&&document.activeElement!==st)st.value=f.valor>0?dspMoney(f.valor):'';var fv=dspEl('fValor');if(fv)fv.value=f.valor>0?dspMoney(f.valor):'';});
     var dd=dspEl('pgD'+i);if(dd&&i===0&&f.parcelado)dd.addEventListener('change',function(){dspLerCampos();var fvv=dspEl('fVenc');if(fvv)fvv.value=f.vencimento;});
     var fo=dspEl('pgF'+i),co=dspEl('pgC'+i);if(fo&&co)fo.addEventListener('change',function(){var c=dspContaSugerida(fo.value);if(c&&!co.value)co.value=c;});
   });
@@ -6829,9 +6829,9 @@ function dspHtmlFormCard(f,mob,ext){
     '<div class="fin-f fin-c4"><label for="fCat">Categoria'+(catSug&&String(catSug)===String(f.categoria)?' <span class="fin-tag" id="fCatTag">última usada com este fornecedor</span>':'')+'</label><input class="fin-in" id="fCatBusca" type="search" autocomplete="off" placeholder="🔎 Buscar categoria pelo nome" style="margin-bottom:6px"><select id="fCat">'+dspOptsCat(f.categoria)+'</select></div>'+
     '<div class="fin-f fin-c2" id="fParcW"'+(dspEhCredito(f.formaId)&&(f.parcelado||!(f.pagamentos&&f.pagamentos.length>1))?'':' hidden')+'><label for="fParc">Parcelas</label><input class="fin-in" id="fParc" type="number" min="1" max="24" value="'+(f.parcelas||1)+'"></div></div>'+(lan?'':dspPagHtml(f))+'</div>'+
    '<div class="fin-sec"><p class="fin-st">Valores e datas</p><div class="fin-g">'+
-    '<div class="fin-f fin-c2"><label for="fValor">Valor (R$) '+tag('valor_total')+'</label><input class="fin-in fin-money'+rd()+'" id="fValor" inputmode="decimal" value="'+dspEsc(f.valor>0?dspMoney(f.valor):'')+'" placeholder="0,00"></div>'+
+    '<div class="fin-f fin-c2"'+(f.parcelado?' style="display:none"':'')+'><label for="fValor">Valor (R$) '+tag('valor_total')+'</label><input class="fin-in fin-money'+rd()+'" id="fValor" inputmode="decimal" value="'+dspEsc(f.valor>0?dspMoney(f.valor):'')+'" placeholder="0,00"></div>'+
     '<div class="fin-f fin-c2 h"><label for="fEm">Data da compra '+tag('data_emissao')+'</label><input class="fin-in'+rd()+'" id="fEm" type="date" value="'+dspEsc(f.emissao)+'"></div>'+
-    '<div class="fin-f fin-c2 h"><label for="fVenc">Vencimento</label><input class="fin-in" id="fVenc" type="date" value="'+dspEsc(f.vencimento||'')+'"><span class="fin-mu" id="fVencDica">'+dspEsc(vs.dica)+'</span></div>'+
+    '<div class="fin-f fin-c2 h"'+(f.parcelado?' style="display:none"':'')+'><label for="fVenc">Vencimento</label><input class="fin-in" id="fVenc" type="date" value="'+dspEsc(f.vencimento||'')+'"><span class="fin-mu" id="fVencDica">'+dspEsc(vs.dica)+'</span></div>'+
     '<div class="fin-f fin-c2 h"><label for="fComp">Competência</label><input class="fin-in" id="fComp" type="date" value="'+dspEsc(f.competencia||'')+'"></div>'+
     '<div class="fin-f fin-c4"><label for="fNum">Nº do documento '+tag('numero_documento')+'</label><input class="fin-in'+rd()+'" id="fNum" value="'+dspEsc(f.numeroDocumento||'')+'"></div>'+
     '<div class="fin-f fin-c6"><label for="fHist">Histórico '+tag('historico')+'</label><textarea id="fHist" class="'+rd().trim()+'" rows="2" placeholder="Ex.: Combustível Strada · visita obra Jardim Goiás">'+dspEsc(f.historico||'')+'</textarea></div></div></div>'+
