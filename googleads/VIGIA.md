@@ -9,7 +9,7 @@ Pedido do Raul em 04/12/2026: "as mudanças que fizemos ficaram piores que estav
 
 ## Passo a passo
 1. Atualize o repositório (`git pull`). Leia `googleads/mudancas.json`, o primeiro dia de `googleads/diario.json` e `googleads/config.json` (`sheetId`).
-2. Leia com WebFetch (CSV completo, sem resumir) as abas `resumo`, `alertas`, `alvos` e `execucoes`: `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<aba>`. Leia também as decisões do app: `https://maisacessivel-1d0ad-default-rtdb.firebaseio.com/leadsOnline/googleAds/decisoes.json`.
+2. Leia primeiro as cópias em `googleads/dados/` (`resumo.csv`, `alertas.csv`, `alvos.csv`, `execucoes.csv`, `decisoes.json`; veja `status.json`). Se estiverem velhas (antes da última cópia agendada) ou com falha, dispare a cópia como diz o ROTINA.md (seção Acesso). Só se falhar, leia com WebFetch (CSV completo, sem resumir) as abas `resumo`, `alertas`, `alvos` e `execucoes`: `https://docs.google.com/spreadsheets/d/<sheetId>/gviz/tq?tqx=out:csv&sheet=<aba>`. Leia também as decisões do app: `https://maisacessivel-1d0ad-default-rtdb.firebaseio.com/leadsOnline/googleAds/decisoes.json`.
 3. Compare:
    - **Hoje até agora** (`hoje_*`) com as **mesmas horas na média de 7 dias** (`h7_*`): gasto, leads (conv), cliques, buscas (impr), CPC.
    - **Últimos 3 dias** (`u3_*`) com os **7 dias anteriores** (`a7_*`): custo/lead, CPC, leads/dia, cliques/dia.
