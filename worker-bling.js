@@ -1559,6 +1559,14 @@ async function pushTocar(env, subs) {
 // Quem recebe o aviso de pagamento: Raul e Renata recebem TODOS (AVISO_TODOS);
 // os demais só o do próprio pedido/nota — quem gerou o PIX no app e o vendedor do documento no Bling.
 function normNome(x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+// "ricardocarrijo" = "RICARDO SILVA CARRIJO"; "luis" = "LUIS MIGUEL ..."; "renatasimao" = "RENATA SIMÃO FONSECA"
+// (o usuário é o primeiro nome seguido de alguns dos sobrenomes, na ordem; pode pular nomes do meio)
+function usuarioEhVendedor(usuario, vendedor) {
+  const nu = normNome(usuario), tk = String(vendedor || '').split(/\s+/).map(normNome).filter(Boolean);
+  if (nu.length < 3 || !tk.length || !nu.startsWith(tk[0])) return false;
+  const anda = (resto, i) => !resto || tk.slice(i).some((t, j) => resto.startsWith(t) ? anda(resto.slice(t.length), i + j + 1) : (t.startsWith(resto) && resto.length >= 3));
+  return anda(nu.slice(tk[0].length), 1);
+}
 async function destinosAviso(env, a) {
   const quem = new Set(String(env.AVISO_TODOS || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean));
   if (a.usuarioPix) quem.add(String(a.usuarioPix).toLowerCase());
@@ -1569,10 +1577,9 @@ async function destinosAviso(env, a) {
       vend = (await vendedores(env))[d.vendedor && d.vendedor.id] || '';
     } catch (e) {}
   }
-  const nv = normNome(vend);
-  if (nv) {
+  if (normNome(vend)) {
     const usuarios = new Set(((await env.BLING_KV.get('push:subs', 'json')) || []).map(x => String(x.usuario || '').toLowerCase()).filter(Boolean));
-    for (const u of usuarios) { const nu = normNome(u); if (nu.length >= 3 && nv.startsWith(nu)) quem.add(u); }
+    for (const u of usuarios) if (usuarioEhVendedor(u, vend)) quem.add(u);
   }
   return [...quem];
 }
