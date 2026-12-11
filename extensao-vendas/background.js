@@ -1112,16 +1112,15 @@ var FW = {
 };
 
 function fwHostname() {
-  // Chrome nao expoe hostname direto; usa navigator.userAgent + chrome.runtime.id como ID estavel
-  // + guarda em storage pra persistir
+  // ID DETERMINISTICO por instalacao: derivado so do chrome.runtime.id (estavel
+  // enquanto a extensao nao for removida). NAO depende mais de storage nem de
+  // Date.now(), entao recarregar/limpar dados NAO cria mais uma maquina nova.
   return new Promise(function(res){
     try{
-      chrome.storage.local.get(['fwHostname','fwUsuario'],function(st){
-        if(st && st.fwHostname){ FW.hostname=st.fwHostname; FW.usuario=st.fwUsuario||'desconhecido'; return res(FW.hostname); }
-        var h='PC-'+(chrome.runtime.id||'').slice(0,8)+'-'+Date.now().toString(36).slice(-4);
-        chrome.storage.local.set({fwHostname:h},function(){ FW.hostname=h; res(h); });
-      });
-    }catch(_){ res('desconhecida'); }
+      var base=(chrome.runtime.id||'x').replace(/[^a-zA-Z0-9]/g,'').slice(0,12);
+      FW.hostname='PC-'+base;
+      res(FW.hostname);
+    }catch(_){ FW.hostname='desconhecida'; res(FW.hostname); }
   });
 }
 
