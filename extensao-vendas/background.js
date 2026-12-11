@@ -1075,7 +1075,7 @@ async function chatVerificar() {
     chatJanela(a.conv, a.com, true).catch(function() {});
   }
 }
-// ====================== OCORRÊNCIAS (aba T.I. › Ocorrências do app) ======================
+// ====================== REGISTRO DE ERROS (aba T.I. › Registro de Erros do app) ======================
 // O gestor registra um erro do colaborador e ele precisa justificar. A cada 30 s confere ocorAviso/{login}:
 // ocorrência nova → notificação que não some (clicando, abre o app na aba Ocorrências). Enquanto não justificar,
 // lembra de novo a cada 30 min. Marca ocorExt/{login} = agora: o app não manda aviso repetido pelo Chrome.
@@ -1100,7 +1100,7 @@ async function ocorVerificar() {
     var quem = nomes[a.de] || a.de || '';
     chrome.notifications.create('ocor|' + a.id + '|' + a.t, {
       type: 'basic', iconUrl: 'icons/icon128.png', priority: 2, requireInteraction: a.tipo === 'nova',
-      title: a.tipo === 'nova' ? '📋 Nova ocorrência — ' + quem : a.tipo === 'just' ? '💬 ' + quem + ' justificou a ocorrência' : '✅ Ocorrência encerrada — ' + quem,
+      title: a.tipo === 'nova' ? '📋 Erro registrado — ' + quem : a.tipo === 'just' ? '💬 ' + quem + ' justificou o erro' : '✅ Erro encerrado — ' + quem,
       message: '#' + (a.n || '') + ' ' + String(a.tit || '').slice(0, 150) + (a.tipo === 'nova' ? '\nClique para ver e justificar.' : '')
     });
   });

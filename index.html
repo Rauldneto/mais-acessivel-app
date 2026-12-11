@@ -1581,7 +1581,7 @@ var ACESSO_ABAS=[
     {id:'ext',n:'Botão Extensão'},
     {id:'mod18',n:'Reportar Problema',fixo:true},
     {id:'mod25',n:'Chat',fixo:true},
-    {id:'mod32',n:'Ocorrências',fixo:true},
+    {id:'mod32',n:'Registro de Erros',fixo:true},
     {id:'mod15',n:'Controle',admin:true},
     {id:'mod28',n:'Firewall de Domínios',admin:true}]},
   {g:'Particular',e:'🏠',c:'#af52de',itens:[
@@ -3970,7 +3970,7 @@ function renderModuloNav(){
     {id:'mod15', icon:'📊', label:'Controle'},
     {id:'mod18', icon:'🛠️', label:'Reportar Problema'},
     {id:'mod25', icon:'💬', label:'Chat'},
-    {id:'mod32', icon:'📋', label:'Ocorrências'},
+    {id:'mod32', icon:'📋', label:'Registro de Erros'},
     {id:'mod28', icon:'🛡️', label:'Firewall de Domínios'}
   ];
   // Mapeamento id antigo -> novo
@@ -4573,8 +4573,8 @@ function chtDrawConversa(){
   if(perto)box.scrollTop=box.scrollHeight;
 }
 
-// ===================== MÓDULO OCORRÊNCIAS (mod32) =====================
-// Aba T.I. › Ocorrências. O gestor (ou o admin) registra um erro do dia a dia de UM colaborador:
+// ===================== MÓDULO REGISTRO DE ERROS (mod32) =====================
+// Aba T.I. › Registro de Erros (código usa "ocorrência"/OCR). O gestor (ou o admin) registra um erro do dia a dia de UM colaborador:
 // título, gravidade, área (SAP, Bling, e-mail, computador...), descrição e prints (carregar ou colar com Ctrl+V).
 // Só esse colaborador vê a ocorrência. Ele é avisado na hora (aviso no app + notificação do Chrome/Windows)
 // e precisa JUSTIFICAR. O gestor recebe a justificativa e encerra (com um comentário opcional).
@@ -4622,7 +4622,7 @@ async function ocrProximoNumero(){
 }
 async function ocrCarregar(){
   if(OCR.carregando)return;OCR.carregando=true;OCR.erro='';
-  try{OCR.lista=await ocrGetLista();}catch(e){OCR.erro='Não consegui ler as ocorrências: '+(e.message||e);}
+  try{OCR.lista=await ocrGetLista();}catch(e){OCR.erro='Não consegui ler os erros registrados: '+(e.message||e);}
   OCR.carregando=false;ocrDraw();
 }
 function ocrMinhas(){var eu=rppUsuario();return (OCR.lista||[]).filter(function(c){return c.para===eu;});}
@@ -4636,9 +4636,9 @@ function ocrApagarAviso(u,k){
 async function ocrAvisar(para,k,tipo,c){
   var av={t:Date.now(),tipo:tipo,n:c.n||0,tit:String(c.tit||'').slice(0,120),de:rppUsuario()};
   await fetch(FIREBASE_DB+'/ocorAviso/'+encodeURIComponent(chtK(para))+'/'+k+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(av)});
-  var txt=tipo==='nova'?'Nova ocorrência #'+av.n+': '+av.tit+' — abra o app e justifique.'
-    :tipo==='just'?'Justificou a ocorrência #'+av.n+': '+av.tit
-    :'Ocorrência #'+av.n+' encerrada: '+av.tit;
+  var txt=tipo==='nova'?'Novo erro registrado #'+av.n+': '+av.tit+' — abra o app e justifique.'
+    :tipo==='just'?'Justificou o erro #'+av.n+': '+av.tit
+    :'Erro #'+av.n+' encerrado: '+av.tit;
   ocrPush(para,txt);
 }
 function ocrPush(para,txt){
@@ -4680,10 +4680,10 @@ function ocrAviso(novos){
   rppCss();ocrCss();
   novos.sort(function(a,b){return (a.tipo==='nova'?0:1)-(b.tipo==='nova'?0:1)||(b.t||0)-(a.t||0);});
   var a=novos[0],nova=a.tipo==='nova';
-  var tit=nova?'⚠️ Nova ocorrência para você':a.tipo==='just'?'💬 Ocorrência justificada':'✅ Ocorrência encerrada';
-  var corpo=nova?'<b>'+rppEsc(ocrNome(a.de))+'</b> registrou uma ocorrência: <b>#'+a.n+' '+rppEsc(a.tit)+'</b>.<br>Abra e escreva a sua justificativa.'
-    :a.tipo==='just'?'<b>'+rppEsc(ocrNome(a.de))+'</b> justificou a ocorrência <b>#'+a.n+' '+rppEsc(a.tit)+'</b>.'
-    :'<b>'+rppEsc(ocrNome(a.de))+'</b> encerrou a ocorrência <b>#'+a.n+' '+rppEsc(a.tit)+'</b>.';
+  var tit=nova?'⚠️ Novo erro registrado para você':a.tipo==='just'?'💬 Erro justificado':'✅ Erro encerrado';
+  var corpo=nova?'<b>'+rppEsc(ocrNome(a.de))+'</b> registrou um erro seu: <b>#'+a.n+' '+rppEsc(a.tit)+'</b>.<br>Abra e escreva a sua justificativa.'
+    :a.tipo==='just'?'<b>'+rppEsc(ocrNome(a.de))+'</b> justificou o erro <b>#'+a.n+' '+rppEsc(a.tit)+'</b>.'
+    :'<b>'+rppEsc(ocrNome(a.de))+'</b> encerrou o erro <b>#'+a.n+' '+rppEsc(a.tit)+'</b>.';
   var el=document.getElementById('ocrToast');if(el)el.remove();
   el=document.createElement('div');el.id='ocrToast';el.className='rpp-toast ocr-toast'+(nova?' nova':'');
   el.innerHTML='<div class="rpp-toast-h">'+tit+(novos.length>1?' ('+novos.length+')':'')+'<button aria-label="Fechar">✕</button></div>'+
@@ -4704,7 +4704,7 @@ async function ocrAddFotos(files){
   files=Array.prototype.slice.call(files||[]).filter(function(f){return /^image\//i.test(f.type);});
   if(!files.length)return;
   var livres=OCR_MAX_FOTOS-OCR.fotos.length;
-  if(livres<=0){alert('Máximo de '+OCR_MAX_FOTOS+' imagens por ocorrência.');return;}
+  if(livres<=0){alert('Máximo de '+OCR_MAX_FOTOS+' imagens por registro.');return;}
   if(files.length>livres){alert('Só cabem mais '+livres+' imagem(ns). As outras foram ignoradas.');files=files.slice(0,livres);}
   for(var i=0;i<files.length;i++){
     try{var full=await chtImgJpeg(files[i],1600,0.82),th=await chtImgJpeg(files[i],360,0.6);OCR.fotos.push({full:full,th:th});}
@@ -4758,7 +4758,7 @@ async function ocrEnviar(){
     var k=(await r2.json()).name;
     await ocrAvisar(c.para,k,'nova',c);
     c.k=k;if(OCR.lista)OCR.lista.unshift(c);
-    OCR.msg='✅ Ocorrência #'+n+' enviada para '+ocrNome(c.para)+'. Ele foi avisado e precisa justificar.';OCR.msgTipo='ok';
+    OCR.msg='✅ Erro #'+n+' enviado para '+ocrNome(c.para)+'. Ele foi avisado e precisa justificar.';OCR.msgTipo='ok';
     OCR.form={grav:'media',area:'',para:f.para};OCR.fotos=[];OCR._naoLer=true;
   }catch(e){OCR.msg='Não consegui enviar: '+(e.message||e);OCR.msgTipo='err';}
   OCR.enviando=false;ocrDraw();
@@ -4787,7 +4787,7 @@ async function ocrEncerrar(c){
   OCR.salvando=false;ocrDraw();
 }
 async function ocrExcluir(c){
-  if(!confirm('Excluir de vez a ocorrência #'+c.n+' ('+c.tit+')? Não dá para desfazer.'))return;
+  if(!confirm('Excluir de vez o registro de erro #'+c.n+' ('+c.tit+')? Não dá para desfazer.'))return;
   try{
     var r=await fetch(FIREBASE_DB+'/ocorrencias/'+c.k+'.json',{method:'DELETE'});if(!r.ok)throw new Error('Firebase respondeu '+r.status);
     (c.fotos||[]).forEach(function(id){fetch(FIREBASE_DB+'/ocorArq/'+encodeURIComponent(id)+'.json',{method:'DELETE'}).catch(function(){});});
@@ -4842,9 +4842,9 @@ function ocrDraw(){
   var g=ocrGestor(),minhas=ocrMinhas(),pend=minhas.filter(function(c){return c.status==='pend';}).length;
   var justN=ocrEnviadas().filter(function(c){return c.status==='just';}).length;
   var h='<div class="rpp-tabs">'+
-    (g?'<button class="rpp-tab'+(OCR.aba==='nova'?' on':'')+'" data-aba="nova">➕ Nova ocorrência</button>'+
+    (g?'<button class="rpp-tab'+(OCR.aba==='nova'?' on':'')+'" data-aba="nova">➕ Registrar erro</button>'+
        '<button class="rpp-tab'+(OCR.aba==='enviadas'?' on':'')+'" data-aba="enviadas">📤 Enviadas'+(justN?'<span class="rpp-n" style="background:#2563eb">'+justN+'</span>':'')+'</button>':'')+
-    ((!g||minhas.length)?'<button class="rpp-tab'+(OCR.aba==='minhas'?' on':'')+'" data-aba="minhas">📥 Minhas ocorrências'+(pend?'<span class="rpp-n">'+pend+'</span>':'')+'</button>':'')+
+    ((!g||minhas.length)?'<button class="rpp-tab'+(OCR.aba==='minhas'?' on':'')+'" data-aba="minhas">📥 Meus erros'+(pend?'<span class="rpp-n">'+pend+'</span>':'')+'</button>':'')+
     '</div>';
   if(OCR.aba==='nova'&&g)h+=ocrHtmlNova();
   else if(OCR.aba==='enviadas'&&g)h+=ocrHtmlLista(true);
@@ -4860,7 +4860,7 @@ function ocrDraw(){
 function ocrHtmlNova(){
   var f=OCR.form,eu=rppUsuario();
   var users=(OCR.users||[]).filter(function(u){return u.ativo&&u.usuario!==eu;});
-  var h='<div class="rpp-card"><h3>📋 Registrar ocorrência</h3><p class="s">Erro do dia a dia de um colaborador. <b>Só ele recebe</b>, com aviso na tela, e precisa justificar. Você é avisado quando ele responder.</p>'+
+  var h='<div class="rpp-card"><h3>📋 Registrar erro do colaborador</h3><p class="s">Erro do dia a dia de um colaborador. <b>Só ele recebe</b>, com aviso na tela, e precisa justificar. Você é avisado quando ele responder.</p>'+
     '<div class="ocr-row"><div><label>👤 Colaborador</label><select id="ocr_para"><option value="">— escolha —</option>'+
       users.map(function(u){return '<option value="'+rppEsc(u.usuario)+'"'+(f.para===u.usuario?' selected':'')+'>'+rppEsc(u.nome||u.usuario)+'</option>';}).join('')+
     '</select></div>'+
@@ -4904,12 +4904,12 @@ function ocrHtmlLista(enviadas){
       Object.keys(colabs).sort(function(a,b){return ocrNome(a).localeCompare(ocrNome(b),'pt-BR');}).map(function(u){return '<option value="'+rppEsc(u)+'"'+(OCR.fColab===u?' selected':'')+'>'+rppEsc(ocrNome(u))+'</option>';}).join('')+'</select></div>';
     l=l.filter(function(c){return (OCR.filtro==='todas'||c.status===OCR.filtro)&&(!OCR.fColab||c.para===OCR.fColab);});
   } else {
-    h+='<div class="ocr-intro">📋 Aqui ficam as ocorrências que o seu gestor registrou para você. <b>Leia cada uma e escreva a sua justificativa.</b> Só você e quem registrou enxergam.</div>';
+    h+='<div class="ocr-intro">📋 Aqui ficam os erros que o seu gestor registrou para você. <b>Leia cada um e escreva a sua justificativa.</b> Só você e quem registrou enxergam.</div>';
   }
   var sel=OCR.sel&&l.filter(function(c){return c.k===OCR.sel;})[0];
   if(!sel&&l.length&&window.innerWidth>820){sel=l[0];OCR.sel=sel.k;}
   if(sel)ocrAoAbrir(sel);
-  h+='<div class="rpp-grid"><div>'+(l.length?l.map(function(c){return ocrLinha(c,enviadas);}).join(''):'<div class="rpp-card" style="color:#6b7280">'+(enviadas?'Nenhuma ocorrência neste filtro.':'🎉 Nenhuma ocorrência para você.')+'</div>')+'</div>'+
+  h+='<div class="rpp-grid"><div>'+(l.length?l.map(function(c){return ocrLinha(c,enviadas);}).join(''):'<div class="rpp-card" style="color:#6b7280">'+(enviadas?'Nenhum erro registrado neste filtro.':'🎉 Nenhum erro registrado para você.')+'</div>')+'</div>'+
     '<div>'+(sel?ocrHtmlDetalhe(sel):'')+'</div></div>';
   return h;
 }
@@ -4933,7 +4933,7 @@ function ocrHtmlDetalhe(c){
     h+='<div class="ocr-just"><h4>💬 Justificativa de '+rppEsc(ocrNome(c.para))+' <small>'+(c.justT?rppData(c.justT):'')+'</small></h4><div class="tx">'+rppEsc(c.just||'-')+'</div></div>';
   }
   if(c.status==='just'&&souGestor&&!souColab){
-    h+='<div class="ocr-just fim"><h4>✔ Encerrar ocorrência</h4><textarea id="ocr_obs" rows="2" placeholder="Comentário para o colaborador (opcional). Se escrever, ele é avisado."></textarea>'+
+    h+='<div class="ocr-just fim"><h4>✔ Encerrar registro</h4><textarea id="ocr_obs" rows="2" placeholder="Comentário para o colaborador (opcional). Se escrever, ele é avisado."></textarea>'+
       '<div style="margin-top:8px"><button class="rpp-btn" style="background:#16a34a" id="ocrFim"'+(OCR.salvando?' disabled':'')+'>'+(OCR.salvando?'⏳ Salvando...':'✅ Encerrar')+'</button></div></div>';
   }
   if(c.status==='fim')h+='<div class="ocr-just fim"><h4>✅ Encerrada por '+rppEsc(ocrNome(c.fimPor))+' <small>'+(c.fimT?rppData(c.fimT):'')+'</small></h4>'+(c.obs?'<div class="tx">'+rppEsc(c.obs)+'</div>':'')+'</div>';
@@ -4989,7 +4989,7 @@ var RPP_SUPORTE=[['sup_email','📧 E-mail'],['sup_windows','🪟 Windows'],['su
 function rppEhSuporte(id){return /^sup_/.test(String(id||''));}
 function rppNomeTela(id){
   if(rppEhSuporte(id)){var x=RPP_SUPORTE.filter(function(s){return s[0]===id;})[0];return x?x[1].replace(/^\S+\s/,'Suporte › '):'Suporte técnico';}
-  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod32:'Ocorrências',mod28:'Firewall de Domínios',ext:'Extensão do Chrome',outro:'Outra / não sei'};
+  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod32:'Registro de Erros',mod28:'Firewall de Domínios',ext:'Extensão do Chrome',outro:'Outra / não sei'};
   return nomes[id]||id||'?';
 }
 
@@ -24394,7 +24394,7 @@ function renderHeader(){
       <span id="syncBadge" style="display:none;background:#10b981;color:#fff;font-size:10px;font-weight:700;padding:3px 8px;border-radius:10px;margin-right:8px;vertical-align:middle">↻ Sincronizado!</span>
       ${(STATE.roleLogado==='admin'||(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf('ext')>=0)||(typeof extWindowsChrome==='function'&&extWindowsChrome()&&(!extVerAtual()||extDesatualizada()))) ? '<button class="btn-out" id="btnExtensao" style="border-color:#fdba74;color:#c2410c">🧩 Extensão</button>' : ''}
       ${STATE.roleLogado==='admin' ? '<button class="btn-out rpp-sino" id="btnChamados" title="Chamados de erro dos colaboradores" style="border-color:#c7d2fe;color:#4338ca">🛎️ Chamados<span id="rppSinoN" style="display:none">0</span></button>' : '<button class="btn-out rpp-sino" id="btnReportar" title="Deu erro? Mande o print para o T.I." style="border-color:#c7d2fe;color:#4338ca">🛠️ Reportar problema<span id="rppColabN" style="display:none">0</span></button>'}
-      <button class="btn-out ocr-sino" id="btnOcor" title="Ocorrências (erros registrados pelo gestor)" style="border-color:#fed7aa;color:#c2410c;display:none">📋 Ocorrências<span id="ocrN" style="display:none">0</span></button>
+      <button class="btn-out ocr-sino" id="btnOcor" title="Registro de Erros (erros registrados pelo gestor)" style="border-color:#fed7aa;color:#c2410c;display:none">📋 Registro de Erros<span id="ocrN" style="display:none">0</span></button>
       <button class="btn-out cht-sino" id="btnChat" title="Mensagens do Chat" style="border-color:#c7d2fe;color:#4338ca">💬 Chat<span id="chtN" style="display:none">0</span></button>
       <button class="btn-out" id="btnAtualizar" title="Baixa a versão mais nova do app (limpa o cache)" style="border-color:#86efac;color:#15803d">🔄 Atualizar</button>
       ${STATE.roleLogado==='admin' ? '<button class="btn-out" id="btnConfig" style="border-color:#fde68a;color:#92400e">⚙️ Configurações</button>' : ''}

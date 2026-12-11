@@ -52,8 +52,8 @@ self.addEventListener('push', function(e) {
     for (var k = 0; k < novosChat.length; k++) {
       var m = novosChat[k]; vistos.push(m.id); mostrou++;
       if (m.conv === 'ocorrencia') {
-        await self.registration.showNotification('📋 Ocorrência · ' + (m.nome || m.de || 'Mais Acessível'), {
-          body: m.txt || 'Você tem uma ocorrência no app.', tag: 'ocr-' + m.id, renotify: true, requireInteraction: true,
+        await self.registration.showNotification('📋 Registro de Erros · ' + (m.nome || m.de || 'Mais Acessível'), {
+          body: m.txt || 'Você tem um erro registrado no app para justificar.', tag: 'ocr-' + m.id, renotify: true, requireInteraction: true,
           icon: 'logo.jpg', data: { url: new URL('./#ocorrencias', self.registration.scope).href, tipo: 'abrirOcorrencias' } });
         continue;
       }
