@@ -29,12 +29,12 @@ function partes(url) { return new URL(url).pathname.replace(/\.json$/, '').split
 function ler(db, ps) { let d = db; for (const k of ps) { if (!d || typeof d !== 'object' || !(k in d)) return null; d = d[k]; } return d; }
 function gravar(db, ps, v) { let d = db; ps.slice(0, -1).forEach(k => { d = d[k] = d[k] || {}; }); d[ps[ps.length - 1]] = v; }
 
-const ABAS = ['inicio', 'frete', 'mod10', 'mod2', 'mod7', 'mod8', 'mod9', 'mod3', 'mod4', 'mod5', 'mod11', 'mod12', 'mod13', 'mod20', 'mod14', 'mod15', 'mod16', 'mod17', 'mod18', 'mod19', 'mod22', 'mod25'];
+const ABAS = ['inicio', 'frete', 'mod10', 'mod2', 'mod7', 'mod8', 'mod9', 'mod3', 'mod4', 'mod5', 'mod11', 'mod12', 'mod13', 'mod20', 'mod14', 'mod15', 'mod16', 'mod17', 'mod18', 'mod19', 'mod22', 'mod25', 'mod32'];
 const falhas = [];
 
-async function sessao(browser, usuario, role, abas) {
+async function sessao(browser, usuario, role, abas, banco) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
-  const db = novoBanco();
+  const db = banco || novoBanco();
   await ctx.addInitScript(([s]) => {
     if (window !== window.top) return; // só a página principal (quadros internos não têm acesso ao localStorage)
     try {
@@ -130,13 +130,58 @@ try {
   }
 
   const col = await sessao(browser, 'teste', 'user', ['frete', 'mod10', 'mod8']);
-  await conferirAbas('colaborador', col, ['inicio', 'frete', 'mod10', 'mod8', 'mod18', 'mod25']);
+  await conferirAbas('colaborador', col, ['inicio', 'frete', 'mod10', 'mod8', 'mod18', 'mod25', 'mod32']);
   const temForm = await col.page.evaluate(() => { rppAbrir(); return !!document.querySelector('#rppTela') && !!document.querySelector('#rppAconteceu'); });
   if (!temForm) falhas.push('[colaborador] formulário Reportar Problema não abriu');
   const temTodos = await col.page.evaluate(async () => { irParaModulo('mod25'); await new Promise(r => setTimeout(r, 600)); return !!document.querySelector('.cht-it[data-conv="todos"]') && !!document.querySelector('.cht-it[data-com="raul"]'); });
   if (!temTodos) falhas.push('[colaborador] chat sem "Todos" ou sem os colegas na lista');
   const vePrivado = await col.page.evaluate(() => !!document.querySelector('[data-aba=chamados]'));
   if (vePrivado) falhas.push('[colaborador] está vendo o painel de Chamados do admin');
+  if (await col.page.evaluate(() => { irParaModulo('mod32'); return !!document.querySelector('[data-aba=nova]'); })) falhas.push('[colaborador] está vendo "Nova ocorrência" (só gestor/admin)');
+
+  // Ocorrências: gestor registra (com print) → só o colaborador recebe aviso e justifica → gestor encerra
+  {
+    const banco = novoBanco();
+    banco.usuarios.u3 = { usuario: 'gerente', nome: 'Gerente', ativo: true, role: 'gestor' };
+    banco.usuarios.u4 = { usuario: 'outro', ativo: true, role: 'user' };
+    const ges = await sessao(browser, 'gerente', 'gestor', null, banco);
+    const r1 = await ges.page.evaluate(async () => {
+      irParaModulo('mod32'); await new Promise(r => setTimeout(r, 900));
+      if (!document.querySelector('#ocr_para')) return 'formulário não abriu';
+      document.querySelector('#ocr_para').value = 'teste'; document.querySelector('#ocr_area').value = 'bling';
+      document.querySelector('#ocr_tit').value = 'Pedido sem frete'; document.querySelector('#ocr_desc').value = 'Lançou o pedido 123 no Bling sem o valor do frete.';
+      const c = document.createElement('canvas'); c.width = 40; c.height = 30; c.getContext('2d').fillRect(0, 0, 20, 20);
+      const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+      await ocrAddFotos([new File([blob], 'print.png', { type: 'image/png' })]);
+      await ocrEnviar();
+      return OCR.msgTipo === 'ok' ? '' : 'não enviou: ' + OCR.msg;
+    });
+    if (r1) falhas.push('[gestor] ocorrência: ' + r1);
+    const col2 = await sessao(browser, 'teste', 'user', ['frete'], banco);
+    const r2 = await col2.page.evaluate(async () => {
+      await new Promise(r => setTimeout(r, 4500));
+      if (!document.querySelector('#ocrToast')) return 'colaborador não recebeu o aviso';
+      document.querySelector('#ocrToast .rpp-toast-v').click(); await new Promise(r => setTimeout(r, 900));
+      if (!document.querySelector('.ocr-fotos img')) return 'imagem não aparece para o colaborador';
+      const ta = document.querySelector('#ocr_just'); if (!ta) return 'campo de justificativa não apareceu';
+      ta.value = 'Esqueci de conferir o frete, vou revisar antes de salvar.'; document.querySelector('#ocrJust').click();
+      await new Promise(r => setTimeout(r, 900));
+      return OCR.lista[0].status === 'just' ? '' : 'justificativa não gravou';
+    });
+    if (r2) falhas.push('[colaborador] ocorrência: ' + r2);
+    const outro = await sessao(browser, 'outro', 'user', ['frete'], banco);
+    const r3 = await outro.page.evaluate(async () => { await new Promise(r => setTimeout(r, 4500)); irParaModulo('mod32'); await new Promise(r => setTimeout(r, 900));
+      return document.querySelector('#ocrToast') || document.querySelector('.rpp-li[data-k]') ? 'outro colaborador está vendo a ocorrência' : ''; });
+    if (r3) falhas.push('[outro] ' + r3);
+    const r4 = await ges.page.evaluate(async () => {
+      await ocrCarregar(); OCR.aba = 'enviadas'; OCR.filtro = 'just'; OCR.sel = OCR.lista[0].k; ocrDraw(); await new Promise(r => setTimeout(r, 300));
+      const b = document.querySelector('#ocrFim'); if (!b) return 'botão encerrar não apareceu';
+      document.querySelector('#ocr_obs').value = 'Ok, atenção daqui pra frente.'; b.click(); await new Promise(r => setTimeout(r, 900));
+      return OCR.lista[0].status === 'fim' ? '' : 'não encerrou';
+    });
+    if (r4) falhas.push('[gestor] encerrar: ' + r4);
+    [ges, col2, outro].forEach(s => { if (s.erros.length) falhas.push('[ocorrências] erro de JavaScript: ' + s.erros.join(' | ')); });
+  }
 } catch (e) {
   falhas.push('Teste quebrou: ' + (e && e.message || e));
 } finally {

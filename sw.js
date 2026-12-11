@@ -51,6 +51,12 @@ self.addEventListener('push', function(e) {
     var novosChat = chat.filter(function(a) { return vistos.indexOf(a.id) < 0; }).slice(0, 3);
     for (var k = 0; k < novosChat.length; k++) {
       var m = novosChat[k]; vistos.push(m.id); mostrou++;
+      if (m.conv === 'ocorrencia') {
+        await self.registration.showNotification('📋 Ocorrência · ' + (m.nome || m.de || 'Mais Acessível'), {
+          body: m.txt || 'Você tem uma ocorrência no app.', tag: 'ocr-' + m.id, renotify: true, requireInteraction: true,
+          icon: 'logo.jpg', data: { url: new URL('./#ocorrencias', self.registration.scope).href, tipo: 'abrirOcorrencias' } });
+        continue;
+      }
       await self.registration.showNotification((m.av ? '🔔 Aviso de ' : '💬 ') + (m.nome || m.de || 'Mais Acessível'), {
         body: m.txt || 'Nova mensagem no Chat.', tag: 'cht-' + (m.conv || m.id), renotify: true, requireInteraction: !!m.av,
         icon: 'logo.jpg', data: m.conv === 'site' ? { url: new URL('./#site', self.registration.scope).href } : { url: new URL('./#chat', self.registration.scope).href, tipo: 'abrirChat' } });

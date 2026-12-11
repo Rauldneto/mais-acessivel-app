@@ -1075,8 +1075,45 @@ async function chatVerificar() {
     chatJanela(a.conv, a.com, true).catch(function() {});
   }
 }
+// ====================== OCORRÊNCIAS (aba T.I. › Ocorrências do app) ======================
+// O gestor registra um erro do colaborador e ele precisa justificar. A cada 30 s confere ocorAviso/{login}:
+// ocorrência nova → notificação que não some (clicando, abre o app na aba Ocorrências). Enquanto não justificar,
+// lembra de novo a cada 30 min. Marca ocorExt/{login} = agora: o app não manda aviso repetido pelo Chrome.
+async function ocorVerificar() {
+  var st = await chrome.storage.local.get(['appUsuario', 'fbAuth', 'ocorVistos']);
+  if (!st.appUsuario || !st.fbAuth) return;
+  var k = chatK(st.appUsuario);
+  fetch(FB + '/ocorExt/' + encodeURIComponent(k) + '.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Date.now()) }).catch(function() {});
+  var r = await fetch(FB + '/ocorAviso/' + encodeURIComponent(k) + '.json');
+  if (!r.ok) return;
+  var av = (await r.json()) || {}, vistos = st.ocorVistos || {}, agora = Date.now(), mostrar = [];
+  Object.keys(av).forEach(function(id) {
+    var a = av[id]; if (!a) return;
+    var v = vistos[id];
+    if (!v || v.t !== a.t || (a.tipo === 'nova' && agora - v.em > 30 * 60000)) { mostrar.push(Object.assign({ id: id }, a)); vistos[id] = { t: a.t, em: agora }; }
+  });
+  Object.keys(vistos).forEach(function(id) { if (!av[id]) delete vistos[id]; });
+  await chrome.storage.local.set({ ocorVistos: vistos });
+  if (!mostrar.length) return;
+  var nomes = await chatNomes();
+  mostrar.slice(0, 3).forEach(function(a) {
+    var quem = nomes[a.de] || a.de || '';
+    chrome.notifications.create('ocor|' + a.id + '|' + a.t, {
+      type: 'basic', iconUrl: 'icons/icon128.png', priority: 2, requireInteraction: a.tipo === 'nova',
+      title: a.tipo === 'nova' ? '📋 Nova ocorrência — ' + quem : a.tipo === 'just' ? '💬 ' + quem + ' justificou a ocorrência' : '✅ Ocorrência encerrada — ' + quem,
+      message: '#' + (a.n || '') + ' ' + String(a.tit || '').slice(0, 150) + (a.tipo === 'nova' ? '\nClique para ver e justificar.' : '')
+    });
+  });
+}
+if (chrome.notifications) chrome.notifications.onClicked.addListener(function(id) {
+  if (id.indexOf('ocor|') !== 0) return;
+  chrome.tabs.create({ url: 'https://rauldneto.github.io/mais-acessivel-app/#ocorrencias' });
+  chrome.notifications.clear(id);
+});
+
 alarme('chat', 0.5);
-chrome.alarms.onAlarm.addListener(function(a) { if (a.name === 'chat') chatVerificar().catch(function() {}); });
+chrome.alarms.onAlarm.addListener(function(a) { if (a.name === 'chat') { chatVerificar().catch(function() {}); ocorVerificar().catch(function() {}); } });
+ocorVerificar().catch(function() {});
 chatVerificar().catch(function() {});
 if (chrome.notifications) chrome.notifications.onClicked.addListener(function(id) {
   if (id.indexOf('chat|') !== 0) return;
