@@ -30068,13 +30068,15 @@ function novaConsultaMod5(){
 // ============================================================
 // FIREWALL DE DOMINIOS - aba T.I. (mod28, admin-only)
 // ============================================================
-// Lista regras e logs do Firebase. A extensao ouve essas regras e bloqueia
-// os dominios localmente em cada maquina.
+// Controle POR LOGIN (pessoa): o perfil e amarrado ao login do colaborador,
+// nao a maquina. Assim qualquer PC/Chrome que a pessoa logar pega a regra.
+// A extensao (v2.9.4+) le /firewall/perfisPorLogin/{login}; versoes antigas
+// ainda funcionam porque o app espelha o perfil nas maquinas da pessoa.
 // Paths Firebase:
-//   /firewall/regras/{id}      -> {dominio, acao: 'block'|'allow', perfil, criadoEm}
-//   /firewall/perfis/{id}      -> {nome, bloqueados:[], liberados:[]}
-//   /firewall/maquinas/{host}  -> {usuario, lastSeen, perfil, extVersion, platform}
-//   /firewall/logs/{id}        -> {hora, hostname, usuario, dominio, url, acao}
+//   /firewall/perfis/{id}            -> {nome, bloqueados:[], liberados:[]}
+//   /firewall/perfisPorLogin/{login} -> "<perfilId>"
+//   /firewall/maquinas/{host}        -> {usuario, lastSeen, perfil, extVersion, platform}
+//   /firewall/logs/{id}              -> {hora, hostname, usuario, dominio, url, acao}
 
 var FIREBASE_FW_PATH='firewall';
 
@@ -30083,65 +30085,28 @@ var FW_PERFIS_PADRAO = {
   'vendedor': {
     nome: 'Vendedor padrão',
     bloqueados: [
-      'cav.receita.fazenda.gov.br',
-      'cav1.receita.fazenda.gov.br',
-      'login.esocial.gov.br',
-      'www.sefaz.go.gov.br',
-      'www.pgfn.fazenda.gov.br',
-      'www8.receita.fazenda.gov.br',
-      'internetbanking.sicoob.com.br'
+      'cav.receita.fazenda.gov.br','cav1.receita.fazenda.gov.br','login.esocial.gov.br',
+      'www.sefaz.go.gov.br','www.pgfn.fazenda.gov.br','www8.receita.fazenda.gov.br','internetbanking.sicoob.com.br'
     ],
-    liberados: [
-      'site.cenprotnacional.org.br',
-      'pesquisaprotesto.com.br',
-      'www.bling.com.br',
-      'rauldneto.github.io',
-      'maisacessivelapp.pages.dev',
-      'web.whatsapp.com'
-    ]
+    liberados: ['site.cenprotnacional.org.br','pesquisaprotesto.com.br','www.bling.com.br','rauldneto.github.io','maisacessivelapp.pages.dev','web.whatsapp.com']
   },
-  'admin': {
-    nome: 'Administrador',
-    bloqueados: [],
-    liberados: []
-  }
+  'admin': { nome: 'Administrador', bloqueados: [], liberados: [] }
 };
 
 async function fwCarregarRegras(){
-  try{
-    var r=await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'.json');
-    return r.ok?(await r.json())||{}:{};
-  }catch(e){return {};}
+  try{ var r=await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'.json'); return r.ok?(await r.json())||{}:{}; }catch(e){return {};}
 }
 async function fwCarregarMaquinas(){
-  try{
-    var r=await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/maquinas.json');
-    return r.ok?(await r.json())||{}:{};
-  }catch(e){return {};}
+  try{ var r=await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/maquinas.json'); return r.ok?(await r.json())||{}:{}; }catch(e){return {};}
 }
-// Logs recentes de forma leve: ordena pela chave (log_<timestamp>_<rand>, que
-// cresce no tempo) e traz so os ultimos N. Nao precisa de indice no Firebase.
 async function fwCarregarLogsRecentes(n){
-  try{
-    var url=FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/logs.json?orderBy=%22%24key%22&limitToLast='+(n||300);
-    var r=await fetch(url);
-    return r.ok?(await r.json())||{}:{};
-  }catch(e){return {};}
+  try{ var r=await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/logs.json?orderBy=%22%24key%22&limitToLast='+(n||400)); return r.ok?(await r.json())||{}:{}; }catch(e){return {};}
 }
 async function fwSalvarPerfil(id,perfil){
-  await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/perfis/'+id+'.json',{
-    method:'PUT',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(perfil)
-  });
+  await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/perfis/'+id+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(perfil)});
 }
 async function fwExcluirPerfil(id){
   await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/perfis/'+id+'.json',{method:'DELETE'});
-}
-async function fwAtribuirPerfil(hostname,perfilId){
-  await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/maquinas/'+hostname+'/perfil.json',{
-    method:'PUT',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(perfilId)
-  });
 }
 async function fwLimparLogs(){
   await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/logs.json',{method:'DELETE'});
@@ -30151,19 +30116,51 @@ function renderFirewall(){
   var wrap=document.createElement('div');
   wrap.style.cssText='padding:20px;max-width:1100px;margin:0 auto';
 
-  function escHtmlFw(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function esc(t){ return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function fwOnline(mq){ return !!(mq&&mq.lastSeen&&(Date.now()-new Date(mq.lastSeen).getTime())<120000); }
   function fwAtras(ts){
     if(!ts) return 'nunca';
     var s=Math.floor((Date.now()-new Date(ts).getTime())/1000);
-    if(s<60) return 'há '+s+'s';
-    if(s<3600) return 'há '+Math.floor(s/60)+' min';
-    if(s<86400) return 'há '+Math.floor(s/3600)+' h';
-    return new Date(ts).toLocaleDateString('pt-BR');
+    if(s<60) return 'há '+s+'s'; if(s<3600) return 'há '+Math.floor(s/60)+' min';
+    if(s<86400) return 'há '+Math.floor(s/3600)+' h'; return new Date(ts).toLocaleDateString('pt-BR');
+  }
+  // Compara versao tipo "2.9.4" >= "2.9.4"
+  function versaoNova(v){ try{ var a=(v||'0').split('.').map(Number),b=[2,9,4]; for(var i=0;i<3;i++){ if((a[i]||0)>b[i])return true; if((a[i]||0)<b[i])return false;} return true; }catch(e){return false;} }
+
+  // Grava o perfil PELA LOGIN + espelha nas maquinas dessa pessoa (compat extensao antiga)
+  async function fwAtribuirPerfilLogin(login,perfilId){
+    var key=(login||'').toLowerCase();
+    await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/perfisPorLogin/'+encodeURIComponent(key)+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(perfilId||'')});
+    var m=STATE_FW.dados.maquinas||{};
+    var hosts=Object.keys(m).filter(function(h){return (m[h].usuario||'').toLowerCase()===key;});
+    await Promise.all(hosts.map(function(h){
+      return fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/maquinas/'+encodeURIComponent(h)+'/perfil.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(perfilId||'')});
+    }));
+    if(!STATE_FW.dados.perfisPorLogin) STATE_FW.dados.perfisPorLogin={};
+    STATE_FW.dados.perfisPorLogin[key]=perfilId||'';
+    hosts.forEach(function(h){ m[h].perfil=perfilId||''; });
+  }
+
+  // Agrupa maquinas por login (pessoa)
+  function fwPessoas(){
+    var m=STATE_FW.dados.maquinas||{}, porLogin=STATE_FW.dados.perfisPorLogin||{};
+    var map={};
+    Object.keys(m).forEach(function(host){
+      var mq=m[host]||{}, login=mq.usuario||'desconhecido', key=login.toLowerCase();
+      if(!map[key]) map[key]={login:login,key:key,maqs:[],online:false,lastSeen:'',perfil:porLogin[key]||''};
+      map[key].maqs.push(Object.assign({host:host},mq));
+      if(fwOnline(mq)) map[key].online=true;
+      if((mq.lastSeen||'')>map[key].lastSeen) map[key].lastSeen=mq.lastSeen||'';
+    });
+    Object.keys(porLogin).forEach(function(k){ if(!map[k]&&porLogin[k]) map[k]={login:k,key:k,maqs:[],online:false,lastSeen:'',perfil:porLogin[k]}; });
+    return Object.keys(map).map(function(k){return map[k];}).sort(function(a,b){
+      if(a.online!==b.online) return a.online?-1:1;
+      return (b.lastSeen||'').localeCompare(a.lastSeen||'');
+    });
   }
 
   var ABAS=[
-    ['maquinas','ti-device-desktop','Máquinas'],
+    ['pessoas','ti-users','Pessoas'],
     ['perfis','ti-shield','Perfis de bloqueio'],
     ['aovivo','ti-broadcast','Ao vivo'],
     ['logs','ti-list','Log de navegação']
@@ -30173,14 +30170,14 @@ function renderFirewall(){
     '<div style="background:linear-gradient(135deg,#5856d6,#4a3fa8);color:#fff;border-radius:0 0 14px 14px;padding:16px 20px;margin-bottom:18px">'
     +'<div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><i class="ti ti-shield-lock" style="font-size:22px"></i>'
     +'<span style="font-size:17px;font-weight:700">Firewall de Domínios</span></div>'
-    +'<div style="font-size:12px;opacity:.9">Controla o que os colaboradores podem acessar · A extensão funciona como firewall local em cada máquina</div>'
+    +'<div style="font-size:12px;opacity:.9">Controle por pessoa (login) · a regra vale em qualquer máquina que o colaborador usar</div>'
     +'</div>'
     +'<div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap">'
     +ABAS.map(function(a){return '<button data-aba="'+a[0]+'" class="fwAba" style="background:#f1f5f9;color:#475569;border:1.5px solid #e2e8f0;border-radius:8px;padding:9px 16px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><i class="ti '+a[1]+'"></i> '+a[2]+'</button>';}).join('')
     +'</div>'
     +'<div id="fwConteudo"><p style="font-size:13px;color:#94a3b8">Carregando firewall...</p></div>';
 
-  var STATE_FW={aba:'maquinas',dados:{},liveHost:'',liveInt:null};
+  var STATE_FW={aba:'pessoas',dados:{},liveLogin:'',liveInt:null};
 
   function pintarAbas(){
     wrap.querySelectorAll('.fwAba').forEach(function(bb){
@@ -30193,69 +30190,63 @@ function renderFirewall(){
 
   async function carregar(){
     STATE_FW.dados=await fwCarregarRegras();
-    // Inicializa perfis padrao se nao existirem
     if(!STATE_FW.dados.perfis){
-      for(var pid in FW_PERFIS_PADRAO){
-        await fwSalvarPerfil(pid,FW_PERFIS_PADRAO[pid]);
-      }
+      for(var pid in FW_PERFIS_PADRAO){ await fwSalvarPerfil(pid,FW_PERFIS_PADRAO[pid]); }
       STATE_FW.dados=await fwCarregarRegras();
     }
     desenhar();
   }
-
   function pararLive(){ if(STATE_FW.liveInt){clearInterval(STATE_FW.liveInt);STATE_FW.liveInt=null;} }
 
   function desenhar(){
     pintarAbas();
     var cont=wrap.querySelector('#fwConteudo');
     pararLive();
-    if(STATE_FW.aba==='maquinas') cont.innerHTML=htmlMaquinas();
+    if(STATE_FW.aba==='pessoas') cont.innerHTML=htmlPessoas();
     else if(STATE_FW.aba==='perfis') cont.innerHTML=htmlPerfis();
     else if(STATE_FW.aba==='aovivo') cont.innerHTML=htmlAoVivo();
     else cont.innerHTML=htmlLogs();
     bindAcoes();
-    if(STATE_FW.aba==='aovivo' && STATE_FW.liveHost) iniciarLive();
+    if(STATE_FW.aba==='aovivo' && STATE_FW.liveLogin) iniciarLive();
   }
 
-  // ---------- ABA MAQUINAS ----------
-  function htmlMaquinas(){
-    var m=STATE_FW.dados.maquinas||{};
+  // ---------- ABA PESSOAS ----------
+  function htmlPessoas(){
+    var pessoas=fwPessoas();
     var perfis=STATE_FW.dados.perfis||{};
-    var hosts=Object.keys(m);
-    var online=hosts.filter(function(h){return fwOnline(m[h]);}).length;
-    var perfisOpts=Object.keys(perfis).map(function(k){return '<option value="'+k+'">'+escHtmlFw(perfis[k].nome)+'</option>';}).join('');
-    var linhas=hosts.sort(function(a,b){return (m[b].lastSeen||'').localeCompare(m[a].lastSeen||'');}).map(function(host){
-      var mq=m[host]||{};
-      var on=fwOnline(mq);
-      var temPerfil=mq.perfil&&perfis[mq.perfil];
-      return '<tr style="border-bottom:1px solid #eef2f7">'
-        +'<td style="padding:11px 12px;font-size:13px;white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:7px"><span style="width:9px;height:9px;border-radius:50%;background:'+(on?'#22c55e':'#cbd5e1')+';box-shadow:'+(on?'0 0 0 3px #dcfce7':'none')+'"></span><b>'+escHtmlFw(mq.usuario||'desconhecido')+'</b></span></td>'
-        +'<td style="padding:11px 12px;font-size:11px;color:#94a3b8;font-family:monospace">'+escHtmlFw(host)+'</td>'
-        +'<td style="padding:11px 12px;font-size:12px;color:#64748b;white-space:nowrap">'+(on?'<span style="color:#16a34a;font-weight:600">online agora</span>':fwAtras(mq.lastSeen))+'</td>'
-        +'<td style="padding:11px 12px"><select data-host="'+escHtmlFw(host)+'" class="fwPerfilSel" style="border:1.5px solid '+(temPerfil?'#c7d2fe':'#fca5a5')+';border-radius:7px;padding:6px 10px;font-size:12px;background:'+(temPerfil?'#fff':'#fff7ed')+';font-weight:600;color:#334155">'
-        +'<option value="">⚠ sem perfil (livre)</option>'
-        +perfisOpts.replace('value="'+(mq.perfil||'')+'"','value="'+(mq.perfil||'')+'" selected')
-        +'</select></td>'
-        +'<td style="padding:11px 12px;font-size:11px;color:#94a3b8;white-space:nowrap">v'+escHtmlFw(mq.extVersion||'?')+'</td>'
-        +'</tr>';
+    var perfisOpts=Object.keys(perfis).map(function(k){return '<option value="'+k+'">'+esc(perfis[k].nome)+'</option>';}).join('');
+    var online=pessoas.filter(function(p){return p.online;}).length;
+    var cards=pessoas.map(function(p){
+      var sel='<option value="">⚠ sem perfil (livre)</option>'+perfisOpts.replace('value="'+(p.perfil||'')+'"','value="'+(p.perfil||'')+'" selected');
+      var temPerfil=p.perfil&&perfis[p.perfil];
+      var nOn=p.maqs.filter(function(x){return fwOnline(x);}).length;
+      var maqHtml=p.maqs.sort(function(a,b){return (b.lastSeen||'').localeCompare(a.lastSeen||'');}).map(function(x){
+        var on=fwOnline(x), velha=!versaoNova(x.extVersion);
+        return '<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;font-size:11px;color:#64748b;border-top:1px dashed #eef2f7">'
+          +'<span style="width:7px;height:7px;border-radius:50%;background:'+(on?'#22c55e':'#cbd5e1')+'"></span>'
+          +'<span style="font-family:monospace">'+esc(x.host)+'</span>'
+          +'<span>· v'+esc(x.extVersion||'?')+(velha?' <span style="color:#b45309">(antiga)</span>':'')+'</span>'
+          +'<span style="margin-left:auto">'+(on?'online':fwAtras(x.lastSeen))+'</span>'
+          +'</div>';
+      }).join('');
+      return '<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:13px 15px;margin-bottom:10px">'
+        +'<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
+        +'<span style="display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:#0f172a"><span style="width:10px;height:10px;border-radius:50%;background:'+(p.online?'#22c55e':'#cbd5e1')+';box-shadow:'+(p.online?'0 0 0 4px #dcfce7':'none')+'"></span>'+esc(p.login)+'</span>'
+        +'<span style="font-size:11px;color:'+(p.online?'#16a34a':'#94a3b8')+';font-weight:600">'+(p.online?'online agora':'visto '+fwAtras(p.lastSeen))+'</span>'
+        +'<span style="font-size:11px;color:#94a3b8">'+p.maqs.length+' máquina(s)'+(nOn?' · '+nOn+' online':'')+'</span>'
+        +'<select data-login="'+esc(p.key)+'" class="fwLoginPerfilSel" style="margin-left:auto;border:1.5px solid '+(temPerfil?'#c7d2fe':'#fca5a5')+';border-radius:7px;padding:7px 11px;font-size:12px;background:'+(temPerfil?'#fff':'#fff7ed')+';font-weight:600;color:#334155">'+sel+'</select>'
+        +'</div>'
+        +(p.maqs.length?'<details style="margin-top:8px"><summary style="font-size:11px;color:#64748b;cursor:pointer;user-select:none">ver máquinas</summary>'+maqHtml+'</details>':'')
+        +'</div>';
     }).join('');
-    if(!linhas) linhas='<tr><td colspan="5" style="padding:34px;text-align:center;color:#94a3b8;font-size:13px">Nenhuma máquina conectada ainda.<br>Instale a extensão 2.4.0+ nas máquinas dos colaboradores.</td></tr>';
+    if(!cards) cards='<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:34px;text-align:center;color:#94a3b8;font-size:13px">Nenhum colaborador conectado ainda.<br>Instale a extensão nas máquinas e peça pra cada um fazer login no app.</div>';
     return ''
       +'<div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">'
-      +'<div style="flex:1;min-width:140px;background:#fff;border:1.5px solid #e2e8f0;border-radius:10px;padding:12px 14px"><div style="font-size:22px;font-weight:800;color:#5856d6">'+hosts.length+'</div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700">máquinas</div></div>'
+      +'<div style="flex:1;min-width:140px;background:#fff;border:1.5px solid #e2e8f0;border-radius:10px;padding:12px 14px"><div style="font-size:22px;font-weight:800;color:#5856d6">'+pessoas.length+'</div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700">pessoas</div></div>'
       +'<div style="flex:1;min-width:140px;background:#fff;border:1.5px solid #e2e8f0;border-radius:10px;padding:12px 14px"><div style="font-size:22px;font-weight:800;color:#16a34a">'+online+'</div><div style="font-size:11px;color:#64748b;text-transform:uppercase;font-weight:700">online agora</div></div>'
       +'</div>'
-      +'<div style="font-size:12px;color:#64748b;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px">💡 Escolha o <b>perfil de bloqueio</b> de cada máquina na coluna da direita. Quem fica <b>“sem perfil”</b> navega sem nenhuma restrição.</div>'
-      +'<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden">'
-      +'<table style="width:100%;border-collapse:collapse">'
-      +'<thead style="background:#f8fafc"><tr>'
-      +'<th style="padding:11px 12px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Colaborador</th>'
-      +'<th style="padding:11px 12px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Máquina</th>'
-      +'<th style="padding:11px 12px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Atividade</th>'
-      +'<th style="padding:11px 12px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Perfil aplicado</th>'
-      +'<th style="padding:11px 12px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Ext.</th>'
-      +'</tr></thead><tbody>'+linhas+'</tbody></table>'
-      +'</div>';
+      +'<div style="font-size:12px;color:#64748b;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px">💡 O perfil é por <b>pessoa</b>: vale em qualquer máquina que ela logar. Quem fica <b>“sem perfil”</b> navega sem restrição.</div>'
+      +cards;
   }
 
   // ---------- ABA PERFIS ----------
@@ -30263,9 +30254,7 @@ function renderFirewall(){
     var perfis=STATE_FW.dados.perfis||{};
     var intro=''
       +'<div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:13px 15px;margin-bottom:14px;font-size:13px;color:#3730a3;line-height:1.55">'
-      +'<b>Como funciona:</b> um <b>perfil</b> é uma lista de sites bloqueados. '
-      +'Digite os sites que quer <b>bloquear</b> (um por linha, ex.: <code style="background:#fff;padding:1px 5px;border-radius:4px">youtube.com</code>), '
-      +'marque <b>quais máquinas</b> usam esse perfil, e salve. Tudo que estiver na lista fica inacessível para essas pessoas.'
+      +'<b>Como funciona:</b> um <b>perfil</b> é uma lista de sites bloqueados. Digite os sites que quer <b>bloquear</b> (um por linha, ex.: <code style="background:#fff;padding:1px 5px;border-radius:4px">youtube.com</code>), marque <b>quais pessoas</b> usam esse perfil, e salve. A regra segue a pessoa em qualquer máquina.'
       +'</div>'
       +'<div style="display:flex;justify-content:flex-end;margin-bottom:12px"><button id="fwNovoPerfil" style="background:#5856d6;color:#fff;border:none;border-radius:8px;padding:9px 16px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><i class="ti ti-plus"></i> Criar novo perfil</button></div>';
 
@@ -30275,11 +30264,10 @@ function renderFirewall(){
       var ehAdmin=pid==='admin';
       var qtdB=(p.bloqueados||[]).length, qtdL=(p.liberados||[]).length;
       var cab='<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">'
-        +'<input class="fwNomePerfil" data-perfil="'+pid+'" value="'+escHtmlFw(p.nome||pid)+'" style="font-size:15px;font-weight:700;color:#5856d6;border:none;border-bottom:1.5px dashed #c7d2fe;background:transparent;padding:2px 2px;min-width:180px;flex:1">'
+        +'<input class="fwNomePerfil" data-perfil="'+pid+'" value="'+esc(p.nome||pid)+'" style="font-size:15px;font-weight:700;color:#5856d6;border:none;border-bottom:1.5px dashed #c7d2fe;background:transparent;padding:2px;min-width:180px;flex:1">'
         +'<span style="font-size:11px;color:#64748b">🚫 '+qtdB+' bloqueado(s) · ✅ '+qtdL+' exceção(ões)</span>'
-        +(ehAdmin?'':'<button class="fwExcluirPerfil" data-perfil="'+pid+'" title="Excluir perfil" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer">🗑️ Excluir</button>')
+        +(ehAdmin?'':'<button class="fwExcluirPerfil" data-perfil="'+pid+'" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;border-radius:7px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer">🗑️ Excluir</button>')
         +'</div>';
-
       var corpo;
       if(ehAdmin){
         corpo='<div style="font-size:13px;color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:11px 13px">✅ Este perfil <b>não bloqueia nada</b>. Use para você e a gerência — quem tiver este perfil navega livremente.</div>';
@@ -30289,39 +30277,31 @@ function renderFirewall(){
           +'<textarea data-perfil="'+pid+'" data-tipo="bloqueados" rows="5" placeholder="youtube.com&#10;facebook.com&#10;instagram.com" style="width:100%;border:1.5px solid #fca5a5;border-radius:8px;padding:9px 11px;font-size:13px;font-family:monospace;resize:vertical;box-sizing:border-box;background:#fff5f5">'+(p.bloqueados||[]).join('\n')+'</textarea>'
           +'</div>'
           +'<details style="margin-bottom:12px"><summary style="font-size:12px;font-weight:700;color:#166534;cursor:pointer;user-select:none">✅ Exceções liberadas (opcional)</summary>'
-          +'<div style="font-size:11px;color:#64748b;margin:6px 0 5px">Sites aqui <b>nunca</b> são bloqueados, mesmo que batam com a lista de cima. Use para garantir que sistemas essenciais (Bling, banco, WhatsApp) sempre funcionem.</div>'
+          +'<div style="font-size:11px;color:#64748b;margin:6px 0 5px">Sites aqui <b>nunca</b> são bloqueados, mesmo que batam com a lista de cima. Use para sistemas essenciais (Bling, banco, WhatsApp).</div>'
           +'<textarea data-perfil="'+pid+'" data-tipo="liberados" rows="4" style="width:100%;border:1.5px solid #86efac;border-radius:8px;padding:9px 11px;font-size:13px;font-family:monospace;resize:vertical;box-sizing:border-box;background:#f0fdf4">'+(p.liberados||[]).join('\n')+'</textarea>'
           +'</details>';
       }
-
       return '<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:14px">'
-        +cab+corpo
-        +htmlMaquinasDoPerfil(pid,ehAdmin)
+        +cab+corpo+htmlPessoasDoPerfil(pid,ehAdmin)
         +'<button class="fwSalvarPerfil" data-perfil="'+pid+'" style="margin-top:12px;background:#5856d6;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:13px;font-weight:700;cursor:pointer">💾 Salvar perfil</button>'
         +'</div>';
     }).join('');
     return intro+html;
   }
 
-  // Grid de maquinas com caixinha para aplicar este perfil.
-  function htmlMaquinasDoPerfil(pid,ehAdmin){
-    var m=STATE_FW.dados.maquinas||{}, perfis=STATE_FW.dados.perfis||{};
-    var hosts=Object.keys(m).sort(function(a,b){
-      var ua=(m[a].usuario||'zz').toLowerCase(), ub=(m[b].usuario||'zz').toLowerCase();
-      if(ua!==ub) return ua<ub?-1:1;
-      return (m[b].lastSeen||'').localeCompare(m[a].lastSeen||'');
-    });
-    var itens=hosts.map(function(host){
-      var mq=m[host]||{}, marcado=mq.perfil===pid;
-      var on=fwOnline(mq);
-      var outro=(!marcado&&mq.perfil&&perfis[mq.perfil])?'<span style="color:#b45309"> · hoje em: '+escHtmlFw(perfis[mq.perfil].nome)+'</span>':'';
+  // Lista PESSOAS (logins) com caixinha pra aplicar este perfil
+  function htmlPessoasDoPerfil(pid,ehAdmin){
+    var pessoas=fwPessoas(), perfis=STATE_FW.dados.perfis||{};
+    var itens=pessoas.map(function(p){
+      var marcado=p.perfil===pid;
+      var outro=(!marcado&&p.perfil&&perfis[p.perfil])?'<span style="color:#b45309"> · hoje em: '+esc(perfis[p.perfil].nome)+'</span>':'';
       return '<label style="display:flex;align-items:center;gap:8px;padding:7px 9px;border:1.5px solid '+(marcado?'#5856d6':'#e2e8f0')+';border-radius:8px;cursor:pointer;background:'+(marcado?'#eef2ff':'#fff')+'">'
-        +'<input type="checkbox" class="fwExtPerfil" data-perfil="'+pid+'" data-host="'+escHtmlFw(host)+'"'+(marcado?' checked':'')+' style="width:16px;height:16px;accent-color:#5856d6">'
-        +'<span style="font-size:12px;line-height:1.3"><b>'+(on?'🟢 ':'⚫ ')+escHtmlFw(mq.usuario||'desconhecido')+'</b>'
-        +'<br><span style="color:#94a3b8;font-size:11px">'+escHtmlFw(host)+outro+'</span></span>'
+        +'<input type="checkbox" class="fwLoginPerfilChk" data-perfil="'+pid+'" data-login="'+esc(p.key)+'"'+(marcado?' checked':'')+' style="width:16px;height:16px;accent-color:#5856d6">'
+        +'<span style="font-size:12px;line-height:1.3"><b>'+(p.online?'🟢 ':'⚫ ')+esc(p.login)+'</b>'
+        +'<br><span style="color:#94a3b8;font-size:11px">'+p.maqs.length+' máquina(s)'+outro+'</span></span>'
         +'</label>';
     }).join('');
-    if(!itens) itens='<div style="font-size:12px;color:#94a3b8">Nenhuma máquina registrada ainda.</div>';
+    if(!itens) itens='<div style="font-size:12px;color:#94a3b8">Nenhuma pessoa registrada ainda.</div>';
     var titulo=ehAdmin?'👥 Quem navega livre com este perfil':'👥 Quem usa este perfil (marque as pessoas)';
     return '<div style="margin-top:4px;border-top:1px dashed #e2e8f0;padding-top:12px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px">'+titulo+'</div>'
       +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:7px">'+itens+'</div></div>';
@@ -30329,30 +30309,25 @@ function renderFirewall(){
 
   // ---------- ABA AO VIVO ----------
   function htmlAoVivo(){
-    var m=STATE_FW.dados.maquinas||{};
-    var hosts=Object.keys(m).sort(function(a,b){return (m[b].lastSeen||'').localeCompare(m[a].lastSeen||'');});
-    if(STATE_FW.liveHost && !m[STATE_FW.liveHost]) STATE_FW.liveHost='';
-    var chips=hosts.map(function(host){
-      var mq=m[host]||{}, on=fwOnline(mq), sel=STATE_FW.liveHost===host;
-      return '<button class="fwLiveSel" data-host="'+escHtmlFw(host)+'" style="border:1.5px solid '+(sel?'#5856d6':'#e2e8f0')+';background:'+(sel?'#5856d6':'#fff')+';color:'+(sel?'#fff':'#334155')+';border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:'+(on?'#22c55e':'#cbd5e1')+'"></span>'+escHtmlFw(mq.usuario||host)+'</button>';
+    var pessoas=fwPessoas();
+    if(STATE_FW.liveLogin && !pessoas.some(function(p){return p.key===STATE_FW.liveLogin;})) STATE_FW.liveLogin='';
+    var chips=pessoas.map(function(p){
+      var sel=STATE_FW.liveLogin===p.key;
+      return '<button class="fwLiveSel" data-login="'+esc(p.key)+'" style="border:1.5px solid '+(sel?'#5856d6':'#e2e8f0')+';background:'+(sel?'#5856d6':'#fff')+';color:'+(sel?'#fff':'#334155')+';border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:'+(p.online?'#22c55e':'#cbd5e1')+'"></span>'+esc(p.login)+'</button>';
     }).join('');
-    if(!chips) chips='<div style="font-size:12px;color:#94a3b8">Nenhuma máquina registrada ainda.</div>';
-
-    var aviso='<div style="font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 11px;margin-bottom:12px">ℹ️ Mostra os acessos aos <b>sites monitorados</b> (bloqueados e das exceções do perfil). Sites fora dessas listas não aparecem aqui.</div>';
-
+    if(!chips) chips='<div style="font-size:12px;color:#94a3b8">Nenhuma pessoa registrada ainda.</div>';
+    var aviso='<div style="font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 11px;margin-bottom:12px">ℹ️ Mostra os acessos aos <b>sites monitorados</b> (bloqueados e exceções do perfil), de todas as máquinas da pessoa. Sites fora das listas não aparecem.</div>';
     var painel;
-    if(!STATE_FW.liveHost){
-      painel='<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:40px 20px;text-align:center;color:#94a3b8;font-size:13px">👆 Selecione uma máquina acima para ver a atividade ao vivo.</div>';
+    if(!STATE_FW.liveLogin){
+      painel='<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:40px 20px;text-align:center;color:#94a3b8;font-size:13px">👆 Selecione uma pessoa acima para ver a atividade ao vivo.</div>';
     } else {
       painel='<div id="fwLiveStatus"></div><div id="fwLiveFeed" style="background:#0f172a;border-radius:12px;padding:6px;min-height:200px"><div style="color:#64748b;font-size:12px;padding:20px;text-align:center">Conectando…</div></div>';
     }
-    return '<div style="margin-bottom:12px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px">Escolha a máquina</div><div style="display:flex;gap:7px;flex-wrap:wrap">'+chips+'</div></div>'
-      +aviso+painel;
+    return '<div style="margin-bottom:12px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px">Escolha a pessoa</div><div style="display:flex;gap:7px;flex-wrap:wrap">'+chips+'</div></div>'+aviso+painel;
   }
 
   function iniciarLive(){
-    pararLive();
-    atualizarLive();
+    pararLive(); atualizarLive();
     STATE_FW.liveInt=setInterval(function(){
       if(STATE.modulo!=='mod28'||STATE_FW.aba!=='aovivo'){pararLive();return;}
       atualizarLive();
@@ -30360,42 +30335,36 @@ function renderFirewall(){
   }
 
   async function atualizarLive(){
-    var host=STATE_FW.liveHost; if(!host) return;
+    var login=STATE_FW.liveLogin; if(!login) return;
     var res=await Promise.all([fwCarregarLogsRecentes(400),fwCarregarMaquinas()]);
     var logs=res[0]||{}, maqs=res[1]||{};
-    STATE_FW.dados.maquinas=maqs; // mantem status atualizado
-    var mq=maqs[host]||{}, on=fwOnline(mq);
-
+    STATE_FW.dados.maquinas=maqs;
+    var minhas=Object.keys(maqs).filter(function(h){return (maqs[h].usuario||'').toLowerCase()===login;});
+    var nome=(minhas.length&&maqs[minhas[0]].usuario)||login;
+    var online=minhas.some(function(h){return fwOnline(maqs[h]);});
+    var nOn=minhas.filter(function(h){return fwOnline(maqs[h]);}).length;
     var st=wrap.querySelector('#fwLiveStatus');
     if(st){
       st.innerHTML='<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:13px 15px;margin-bottom:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
-        +'<span style="display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:700;color:#0f172a"><span style="width:10px;height:10px;border-radius:50%;background:'+(on?'#22c55e':'#cbd5e1')+';box-shadow:'+(on?'0 0 0 4px #dcfce7':'none')+'"></span>'+escHtmlFw(mq.usuario||host)+'</span>'
-        +'<span style="font-size:11px;color:#94a3b8;font-family:monospace">'+escHtmlFw(host)+'</span>'
-        +'<span style="font-size:12px;color:'+(on?'#16a34a':'#64748b')+';font-weight:600">'+(on?'online agora':'visto '+fwAtras(mq.lastSeen))+'</span>'
-        +(mq.platform?'<span style="font-size:11px;color:#94a3b8">'+escHtmlFw(mq.platform)+'</span>':'')
+        +'<span style="display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:700;color:#0f172a"><span style="width:10px;height:10px;border-radius:50%;background:'+(online?'#22c55e':'#cbd5e1')+';box-shadow:'+(online?'0 0 0 4px #dcfce7':'none')+'"></span>'+esc(nome)+'</span>'
+        +'<span style="font-size:11px;color:#94a3b8">'+minhas.length+' máquina(s)'+(nOn?' · '+nOn+' online':'')+'</span>'
+        +'<span style="font-size:12px;color:'+(online?'#16a34a':'#64748b')+';font-weight:600">'+(online?'online agora':'offline')+'</span>'
         +'<span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#ef4444;text-transform:uppercase"><span style="width:8px;height:8px;border-radius:50%;background:#ef4444;animation:fwPulse 1.2s infinite"></span>ao vivo</span>'
         +'</div>';
     }
-
     var arr=Object.keys(logs).map(function(k){return logs[k];})
-      .filter(function(l){return l&&l.hostname===host;})
-      .sort(function(a,b){return (b.hora||'').localeCompare(a.hora||'');})
-      .slice(0,60);
-    var feed=wrap.querySelector('#fwLiveFeed');
-    if(!feed) return;
-    if(!arr.length){
-      feed.innerHTML='<div style="color:#64748b;font-size:12px;padding:28px;text-align:center">Nenhum acesso a site monitorado ainda.<br>Assim que a pessoa abrir um site das listas, aparece aqui na hora.</div>';
-      return;
-    }
+      .filter(function(l){return l&&(l.usuario||'').toLowerCase()===login;})
+      .sort(function(a,b){return (b.hora||'').localeCompare(a.hora||'');}).slice(0,60);
+    var feed=wrap.querySelector('#fwLiveFeed'); if(!feed) return;
+    if(!arr.length){ feed.innerHTML='<div style="color:#64748b;font-size:12px;padding:28px;text-align:center">Nenhum acesso a site monitorado ainda.<br>Assim que a pessoa abrir um site das listas, aparece aqui na hora.</div>'; return; }
     feed.innerHTML=arr.map(function(l){
       var bloq=l.acao==='bloqueado';
       var hora=l.hora?new Date(l.hora).toLocaleTimeString('pt-BR'):'';
-      var alvo=l.url||l.dominio||'?';
-      if(alvo.length>70) alvo=alvo.slice(0,70)+'…';
+      var alvo=l.url||l.dominio||'?'; if(alvo.length>70) alvo=alvo.slice(0,70)+'…';
       return '<div style="display:flex;align-items:center;gap:10px;padding:8px 11px;border-bottom:1px solid #1e293b">'
         +'<span style="font-size:14px">'+(bloq?'🚫':'✅')+'</span>'
         +'<span style="font-size:11px;color:#64748b;font-family:monospace;white-space:nowrap">'+hora+'</span>'
-        +'<span style="font-size:12px;color:'+(bloq?'#f87171':'#4ade80')+';font-family:monospace;word-break:break-all;flex:1">'+escHtmlFw(alvo)+'</span>'
+        +'<span style="font-size:12px;color:'+(bloq?'#f87171':'#4ade80')+';font-family:monospace;word-break:break-all;flex:1">'+esc(alvo)+'</span>'
         +'<span style="font-size:10px;font-weight:700;color:'+(bloq?'#f87171':'#4ade80')+';text-transform:uppercase;white-space:nowrap">'+(bloq?'bloqueado':'liberado')+'</span>'
         +'</div>';
     }).join('');
@@ -30406,55 +30375,45 @@ function renderFirewall(){
     var logs=STATE_FW.dados.logs||{};
     var arr=Object.keys(logs).map(function(k){return logs[k];}).sort(function(a,b){return (b.hora||'').localeCompare(a.hora||'');}).slice(0,150);
     var linhas=arr.map(function(l){
-      var bloq=l.acao==='bloqueado';
-      var co=bloq?'#991b1b':'#166534';
+      var bloq=l.acao==='bloqueado', co=bloq?'#991b1b':'#166534';
       var dt=l.hora?new Date(l.hora).toLocaleString('pt-BR'):'-';
       var alvo=l.url||l.dominio||'?'; if(alvo.length>60) alvo=alvo.slice(0,60)+'…';
       return '<tr style="border-bottom:1px solid #eef2f7">'
         +'<td style="padding:8px 10px;font-size:11px;color:#64748b;white-space:nowrap">'+dt+'</td>'
-        +'<td style="padding:8px 10px;font-size:12px;color:#475569">'+escHtmlFw(l.usuario||'?')+'</td>'
-        +'<td style="padding:8px 10px;font-size:12px;color:'+co+';font-family:monospace;word-break:break-all">'+(bloq?'🚫':'✅')+' '+escHtmlFw(alvo)+'</td>'
+        +'<td style="padding:8px 10px;font-size:12px;color:#475569">'+esc(l.usuario||'?')+'</td>'
+        +'<td style="padding:8px 10px;font-size:12px;color:'+co+';font-family:monospace;word-break:break-all">'+(bloq?'🚫':'✅')+' '+esc(alvo)+'</td>'
         +'</tr>';
     }).join('');
     if(!linhas) linhas='<tr><td colspan="3" style="padding:30px;text-align:center;color:#94a3b8;font-size:13px">Nenhum log ainda. A extensão envia conforme os colaboradores navegam nos sites monitorados.</td></tr>';
     return '<div style="font-size:12px;color:#64748b;margin-bottom:10px">Histórico dos últimos acessos a sites monitorados (mais recentes primeiro).</div>'
       +'<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:10px">'
-      +'<table style="width:100%;border-collapse:collapse">'
-      +'<thead style="background:#f8fafc"><tr>'
+      +'<table style="width:100%;border-collapse:collapse"><thead style="background:#f8fafc"><tr>'
       +'<th style="padding:11px 10px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Hora</th>'
       +'<th style="padding:11px 10px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Colaborador</th>'
       +'<th style="padding:11px 10px;text-align:left;font-size:11px;font-weight:700;color:#475569;text-transform:uppercase">Site / endereço</th>'
-      +'</tr></thead><tbody>'+linhas+'</tbody></table>'
-      +'</div>'
+      +'</tr></thead><tbody>'+linhas+'</tbody></table></div>'
       +'<button id="fwLimparLogs" style="background:#f1f5f9;color:#475569;border:1.5px solid #e2e8f0;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer">🗑️ Limpar logs</button>';
   }
 
   // ---------- EVENTOS ----------
   function bindAcoes(){
-    wrap.querySelectorAll('.fwAba').forEach(function(b){
-      b.onclick=function(){
-        STATE_FW.aba=b.getAttribute('data-aba');
-        desenhar();
-      };
-    });
-    // Atribuir perfil a maquina (aba Maquinas)
-    wrap.querySelectorAll('.fwPerfilSel').forEach(function(s){
+    wrap.querySelectorAll('.fwAba').forEach(function(b){ b.onclick=function(){ STATE_FW.aba=b.getAttribute('data-aba'); desenhar(); }; });
+    // Perfil por pessoa (aba Pessoas)
+    wrap.querySelectorAll('.fwLoginPerfilSel').forEach(function(s){
       s.onchange=async function(){
-        var host=s.getAttribute('data-host');
-        await fwAtribuirPerfil(host,s.value);
-        if(STATE_FW.dados.maquinas&&STATE_FW.dados.maquinas[host]) STATE_FW.dados.maquinas[host].perfil=s.value;
-        s.style.background='#dcfce7';
-        setTimeout(function(){s.style.background='#fff';},1200);
+        var login=s.getAttribute('data-login');
+        s.disabled=true;
+        await fwAtribuirPerfilLogin(login,s.value);
+        s.disabled=false; s.style.background='#dcfce7';
+        setTimeout(function(){s.style.background=s.value?'#fff':'#fff7ed';},1200);
       };
     });
-    // Marcar/desmarcar maquina num perfil (aba Perfis)
-    wrap.querySelectorAll('.fwExtPerfil').forEach(function(cb){
+    // Marcar/desmarcar pessoa num perfil (aba Perfis)
+    wrap.querySelectorAll('.fwLoginPerfilChk').forEach(function(cb){
       cb.onchange=async function(){
-        var host=cb.getAttribute('data-host'), pid=cb.getAttribute('data-perfil');
-        var novo=cb.checked?pid:'';
+        var login=cb.getAttribute('data-login'), pid=cb.getAttribute('data-perfil');
         cb.disabled=true;
-        await fwAtribuirPerfil(host,novo);
-        if(STATE_FW.dados.maquinas&&STATE_FW.dados.maquinas[host]) STATE_FW.dados.maquinas[host].perfil=novo;
+        await fwAtribuirPerfilLogin(login,cb.checked?pid:'');
         desenhar();
       };
     });
@@ -30475,11 +30434,9 @@ function renderFirewall(){
         setTimeout(function(){b.innerHTML='💾 Salvar perfil';b.style.background='#5856d6';},1500);
       };
     });
-    // Criar novo perfil
     var bN=wrap.querySelector('#fwNovoPerfil');
     if(bN) bN.onclick=async function(){
-      var nome=prompt('Nome do novo perfil (ex.: Estoque, Caixa, Motoristas):');
-      if(!nome) return;
+      var nome=prompt('Nome do novo perfil (ex.: Estoque, Caixa, Motoristas):'); if(!nome) return;
       nome=nome.trim(); if(!nome) return;
       var id='p_'+Date.now().toString(36);
       await fwSalvarPerfil(id,{nome:nome,bloqueados:[],liberados:[]});
@@ -30487,35 +30444,26 @@ function renderFirewall(){
       STATE_FW.dados.perfis[id]={nome:nome,bloqueados:[],liberados:[]};
       desenhar();
     };
-    // Excluir perfil
     wrap.querySelectorAll('.fwExcluirPerfil').forEach(function(b){
       b.onclick=async function(){
         var pid=b.getAttribute('data-perfil');
         var nome=(STATE_FW.dados.perfis[pid]||{}).nome||pid;
-        if(!confirm('Excluir o perfil "'+nome+'"? As máquinas que usam ele ficam sem perfil (livres).')) return;
+        if(!confirm('Excluir o perfil "'+nome+'"? As pessoas que usam ele ficam sem perfil (livres).')) return;
         await fwExcluirPerfil(pid);
         delete STATE_FW.dados.perfis[pid];
         desenhar();
       };
     });
-    // Selecionar maquina no Ao vivo
     wrap.querySelectorAll('.fwLiveSel').forEach(function(b){
-      b.onclick=function(){
-        STATE_FW.liveHost=b.getAttribute('data-host');
-        desenhar();
-      };
+      b.onclick=function(){ STATE_FW.liveLogin=b.getAttribute('data-login'); desenhar(); };
     });
-    // Limpar logs
     var bL=wrap.querySelector('#fwLimparLogs');
     if(bL) bL.onclick=async function(){
       if(!confirm('Apagar TODOS os logs de navegação? (não afeta os bloqueios)')) return;
-      await fwLimparLogs();
-      STATE_FW.dados.logs={};
-      desenhar();
+      await fwLimparLogs(); STATE_FW.dados.logs={}; desenhar();
     };
   }
 
-  // Animacao do indicador "ao vivo"
   if(!document.getElementById('fwPulseCss')){
     var stl=document.createElement('style'); stl.id='fwPulseCss';
     stl.textContent='@keyframes fwPulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}';
@@ -30523,12 +30471,12 @@ function renderFirewall(){
   }
 
   carregar();
-  // Auto-refresh a cada 15s (menos na aba Ao vivo, que tem atualizacao propria)
   var refreshId=setInterval(function(){
     if(STATE.modulo!=='mod28'){clearInterval(refreshId);pararLive();return;}
-    if(STATE_FW.aba==='aovivo') return; // o loop do ao vivo cuida disso
+    if(STATE_FW.aba==='aovivo') return;
     var foco=document.activeElement;
-    if(foco&&(foco.tagName==='TEXTAREA'||foco.tagName==='INPUT')&&wrap.contains(foco)) return; // nao atrapalha digitacao
+    if(foco&&(foco.tagName==='TEXTAREA'||foco.tagName==='INPUT'||foco.tagName==='SELECT')&&wrap.contains(foco)) return;
+    if(wrap.querySelector('details[open]')) return; // nao fecha o que o usuario abriu
     carregar();
   },15000);
 

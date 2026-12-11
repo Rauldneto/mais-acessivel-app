@@ -1156,7 +1156,11 @@ async function fwBaixarPolitica(){
     var dados=await r.json()||{};
     FW.perfis=dados.perfis||{};
     var m=(dados.maquinas||{})[FW.hostname];
-    FW.perfilId=m && m.perfil ? m.perfil : null;
+    // Resolve o perfil PELA LOGIN primeiro (vale pra qualquer maquina que a pessoa usar);
+    // cai pro perfil da maquina so como fallback (compat/transicao).
+    var login=(FW.usuario||'').toLowerCase();
+    var porLogin=dados.perfisPorLogin||{};
+    FW.perfilId = (login && porLogin[login]) ? porLogin[login] : (m && m.perfil ? m.perfil : null);
     if(FW.perfilId && FW.perfis[FW.perfilId]){
       FW.bloqueados=FW.perfis[FW.perfilId].bloqueados||[];
       FW.liberados=FW.perfis[FW.perfilId].liberados||[];
