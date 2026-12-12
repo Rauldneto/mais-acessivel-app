@@ -1206,24 +1206,45 @@ function chaveTokenSicoob(env, escopo) {
   return escopo === ESCOPO_PIX ? 'sicoob:token' : escopo === ESCOPO_BOLETOS ? 'sicoob:token:boletos' : 'sicoob:token:' + escopo.replace(/\W+/g, '_') + ':' + String(clientSicoob(env, escopo)).slice(0, 8); // troca de app = token novo
 }
 const TOK_MEM = {};   // tokens do Sicoob na memória do servidor (economiza gravações do KV)
+// Proteção contra o limite do Sicoob (429 = muitos pedidos de login): o app do extrato/DDA (SICOOB_CLIENT_ID_CCO) guarda o token no KV
+// (cada rodada do cron começa do zero na memória e pedia login de novo) e, quando o Sicoob devolve 429, PARA de pedir por 15 min.
+// Insistir enquanto está limitado só prolonga o bloqueio — foi o que travou o extrato e o DDA em dez/2026.
+const SICOOB_ESPERA_429 = 15 * 60;
+function chaveBloqSicoob(env, escopo) { return 'sicoob:bloq429:' + String(clientSicoob(env, escopo)).slice(0, 8); }
+function horaBR(ms) { return new Date(ms).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); }
 async function sicoobToken(env, escopo) {
   escopo = escopo || ESCOPO_PIX;
   const chave = chaveTokenSicoob(env, escopo);
   const c = TOK_MEM[chave];
   if (c && Date.now() < c.exp) return c.access;
+  const cco = escopo !== ESCOPO_PIX && escopo !== ESCOPO_BOLETOS;
+  if (cco) {
+    const kv = await env.BLING_KV.get(chave, 'json').catch(() => null);
+    if (kv && kv.access && Date.now() < kv.exp) { TOK_MEM[chave] = kv; return kv.access; }
+    const bl = await env.BLING_KV.get(chaveBloqSicoob(env, escopo), 'json').catch(() => null);
+    if (bl && Date.now() < bl.ate) throw new Error('Sicoob limitou os acessos (429 — muitas tentativas). O app espera e tenta de novo sozinho depois das ' + horaBR(bl.ate) + '.');
+  }
   let r, txt = '', j = {};
   for (let t = 0; t < 2; t++) {
     r = await pedirTokenSicoob(env, escopo);
     txt = await r.text();
     try { j = JSON.parse(txt); } catch (e) { j = {}; }
     if (r.ok && j.access_token) break;
+    if (r.status === 429 || r.status === 400 || r.status === 401) break;   // limite ou recusa: repetir na hora não adianta
     if (t === 0) await new Promise(x => setTimeout(x, 2500));
+  }
+  if (r.status === 429 && cco) {
+    const ate = Date.now() + SICOOB_ESPERA_429 * 1000;
+    await env.BLING_KV.put(chaveBloqSicoob(env, escopo), JSON.stringify({ ate, escopo }), { expirationTtl: SICOOB_ESPERA_429 }).catch(() => {});
+    throw new Error('Sicoob limitou os acessos (429 — muitas tentativas). O app espera e tenta de novo sozinho depois das ' + horaBR(ate) + '.');
   }
   if (!r.ok || !j.access_token) {
     const info = 'status ' + r.status + ' · servidor ' + (r.headers.get('server') || '?') + ' · ' + (j.error_description || j.error || txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160));
     throw new Error('Sicoob recusou o acesso (' + r.status + '): ' + info);
   }
-  TOK_MEM[chave] = { access: j.access_token, exp: Date.now() + (Number(j.expires_in || 300) - 30) * 1000 };
+  const vida = Math.max(60, Number(j.expires_in || 300) - 30);
+  TOK_MEM[chave] = { access: j.access_token, exp: Date.now() + vida * 1000 };
+  if (cco) await env.BLING_KV.put(chave, JSON.stringify(TOK_MEM[chave]), { expirationTtl: Math.max(60, vida) }).catch(() => {});
   return j.access_token;
 }
 
@@ -3262,6 +3283,7 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
   let tok, base = SICOOB_CCO, escopo = ESCOPO_EXTRATO;
   try { tok = await sicoobToken(env, escopo); }
   catch (e) {
+    if (/\b429\b|limitou/.test(String(e.message || e))) throw e;   // limite do Sicoob: não é falta de liberação
     try { escopo = 'cco_extrato'; base = SICOOB_CCO_V3; tok = await sicoobToken(env, escopo); }
     catch (e2) { throw new Error((env.SICOOB_CLIENT_ID_CCO ? 'O app "JDFER Extrato" do Sicoob ainda não está liberado (aprovação no Sicoobnet pendente?). ' : 'Falta o app do Sicoob com a API Conta Corrente (variável SICOOB_CLIENT_ID_CCO). ') + 'Detalhe: ' + (e.message || e)); }
   }
@@ -3274,7 +3296,7 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
     r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, { headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' } });
   }
   if (r.status === 401) { // token guardado foi invalidado pelo Sicoob (ex.: virada do dia): pede um novo e tenta de novo
-    await env.BLING_KV.delete(chaveTokenSicoob(env, escopo));
+    delete TOK_MEM[chaveTokenSicoob(env, escopo)]; await env.BLING_KV.delete(chaveTokenSicoob(env, escopo));
     tok = await sicoobToken(env, escopo);
     r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, {
       headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' },
@@ -3705,12 +3727,12 @@ async function sicoobPag(env, escopo, metodo, caminho, corpo, extra) {
   if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID_CCO) throw new Error('Falta o app do Sicoob com a API "Cobrança Bancária Pagamentos" (variável SICOOB_CLIENT_ID_CCO).');
   let tok;
   try { tok = await sicoobToken(env, escopo); }
-  catch (e) { throw new Error('O app do Sicoob ainda não tem a API "Cobrança Bancária Pagamentos" (' + escopo + '). Detalhe: ' + (e.message || e)); }
+  catch (e) { if (/\b429\b|limitou/.test(String(e.message || e))) throw e; throw new Error('O app do Sicoob ainda não tem a API "Cobrança Bancária Pagamentos" (' + escopo + '). Detalhe: ' + (e.message || e)); }
   const fazer = t => sicoobFetch(env, SICOOB_PAG + caminho, { method: metodo,
     headers: Object.assign({ Authorization: 'Bearer ' + t, client_id: clientSicoob(env, escopo), Accept: 'application/json' }, corpo ? { 'Content-Type': 'application/json' } : {}, extra || {}),
     body: corpo ? JSON.stringify(corpo) : undefined });
   let r = await fazer(tok);
-  if (r.status === 401) { await env.BLING_KV.delete(chaveTokenSicoob(env, escopo)); r = await fazer(await sicoobToken(env, escopo)); }
+  if (r.status === 401) { delete TOK_MEM[chaveTokenSicoob(env, escopo)]; await env.BLING_KV.delete(chaveTokenSicoob(env, escopo)); r = await fazer(await sicoobToken(env, escopo)); }
   if (r.status === 429) { await new Promise(x => setTimeout(x, 2500)); r = await fazer(tok); }
   const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = { _texto: txt.slice(0, 300) }; }
   if (!r.ok) {
@@ -3746,7 +3768,7 @@ async function ddaDiag(env) {
   const hoje = hojeLocal(), out = [];
   for (const sit of [1, 2, 3]) {
     try { const l = await ddaListar(env, somaDias(hoje, -10), somaDias(hoje, 10), sit); out.push({ situacao: sit, ok: true, qtd: l.length, exemplo: l[0] ? { nome: l[0].nome, valor: l[0].valor, venc: l[0].venc } : null }); }
-    catch (e) { out.push({ situacao: sit, ok: false, erro: String(e.message).slice(0, 200) }); }
+    catch (e) { out.push({ situacao: sit, ok: false, erro: String(e.message).slice(0, 200) }); if (/429|limitou|ativo para pagamento/.test(String(e.message))) break; }   // mesmo erro nas outras: não insiste
   }
   return { ok: true, testes: out };
 }
