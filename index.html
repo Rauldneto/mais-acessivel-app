@@ -22400,16 +22400,16 @@ function raDesenhar(){
 }
 setInterval(raChecar,60e3);setTimeout(raChecar,8000);
 // Retorno de boletos Sicoob: aviso no app (Raul e Renata) até clicar em "Já vi" — complementa a notificação do Chrome
-var RT={ult:0,r:null};
-function rtChecar(forcar){
-  if(!raPode()||(!forcar&&Date.now()-RT.ult<4*60e3))return;RT.ult=Date.now();
+var RTB={ult:0,r:null,pend:0};
+function retChecar(forcar){
+  if(!raPode()||(!forcar&&Date.now()-RTB.ult<4*60e3))return;RTB.ult=Date.now();
   var eu=String(STATE.usuarioLogado||'').toLowerCase().trim();
   blgApi('/retornos').then(function(j){
     var r=((j&&j.retornos)||[]).filter(function(x){return Date.now()-x.quando<3*86400e3&&!(x.vistos||{})[eu]&&(!x.para||x.para.indexOf(eu)>=0);})[0]||null;
-    RT.r=r;rtDesenhar();}).catch(function(){});
+    RTB.r=r;retDesenhar();}).catch(function(){});
 }
-function rtDesenhar(){
-  var el=document.getElementById('rtAviso'),r=RT.r;
+function retDesenhar(){
+  var el=document.getElementById('rtAviso'),r=RTB.r;
   if(!r){if(el)el.remove();return;}
   tefCss();
   if(!document.getElementById('rtCss')){var st=document.createElement('style');st.id='rtCss';st.textContent='#rtAviso{border-top-color:#2563EB;max-width:380px}#rtAviso .ln{display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:12.5px}';document.head.appendChild(st);}
@@ -22418,17 +22418,76 @@ function rtDesenhar(){
   var esc=function(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
   var n=r.itens.length,quem=Object.keys(r.vistos||{});
   el.innerHTML='<h4><span>📄 Retorno de boletos Sicoob · '+n+' pago'+(n>1?'s':'')+' · '+m(r.total)+'</span></h4>'+
-    '<p style="font-size:12px;color:#475569">'+new Date(r.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
+    '<p style="font-size:12px;color:#475569">'+(r.num?'Nº '+r.num+' · ':'')+new Date(r.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
     (r.modo==='real'?' · baixados no Bling':' · <b style="color:#B91C1C">SIMULAÇÃO: não baixados no Bling</b>')+'</p>'+
-    '<p>'+r.itens.slice(0,6).map(function(c){return '<span class="ln"><span>NF '+esc(c.numero)+' · '+esc(String(c.cliente).slice(0,26))+'</span><b>'+m(c.valor)+'</b></span>';}).join('')+(n>6?'<span style="color:#64748b;font-size:12px">+'+(n-6)+' outro(s)</span>':'')+'</p>'+
+    '<p>'+r.itens.slice(0,6).map(function(c){return '<span class="ln"><span>NF '+esc(c.numero)+' · '+esc(String(c.cliente).slice(0,26))+'</span><b>'+m(c.pago||c.valor)+'</b></span>';}).join('')+(n>6?'<span style="color:#64748b;font-size:12px">+'+(n-6)+' outro(s)</span>':'')+'</p>'+
     (quem.length?'<p style="font-size:11.5px;color:#15803d">Já viu: '+esc(quem.join(', '))+'</p>':'')+
-    '<div class="bt"><button class="pri" data-t="ok">✅ Já vi</button><button data-t="ver">Abrir Baixa Contas a Receber</button></div>';
+    '<div class="bt"><button class="pri" data-t="ok">✅ Já vi</button><button data-t="ver">Ver o retorno</button></div>';
   el.onclick=function(e){var b=e.target.closest('button');if(!b)return;
-    var id=r.id;RT.r=null;rtDesenhar();
-    blgApi('/retornos/visto',{method:'POST',body:{id:id,usuario:STATE.usuarioLogado||''}}).catch(function(){}).then(function(){rtChecar(true);});
-    if(b.dataset.t==='ver'){BLG.view='';irParaModulo('mod17');}};
+    var id=r.id;RTB.r=null;retDesenhar();
+    blgApi('/retornos/visto',{method:'POST',body:{id:id,usuario:STATE.usuarioLogado||''}}).catch(function(){}).then(function(){retChecar(true);});
+    if(b.dataset.t==='ver'){BLG.view='ret';RTB.aberto=id;irParaModulo('mod17');retCarregar();}};
 }
-setInterval(rtChecar,60e3);setTimeout(rtChecar,9000);
+setInterval(retChecar,60e3);setTimeout(retChecar,9000);
+// ---- Sub-aba "📥 Retorno": histórico de todos os retornos de boletos Sicoob, com tudo que cada um trouxe ----
+function retCarregar(){RTB.carr=true;if(BLG.view==='ret')blgDraw();
+  blgApi('/retornos').then(function(j){RTB.lista=(j&&j.retornos)||[];RTB.lote=(j&&j.aberto)||null;RTB.carr=false;RTB.erro='';
+    RTB.pend=RTB.lista.filter(function(r){return Date.now()-r.quando<7*86400e3&&r.itens.some(function(x){return x.status==='pendente'||x.status==='erro';});}).length;
+    if(BLG.view==='ret'||RTB.pend)blgDraw();}).catch(function(e){RTB.carr=false;RTB.erro=String(e&&e.message||e);blgDraw();});}
+function retTela(){
+  var m=function(v){return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});};
+  var d=function(i){i=String(i||'').slice(0,10);return i?i.split('-').reverse().join('/'):'—';};
+  var dh=function(t){return t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'—';};
+  var eu=String(STATE.usuarioLogado||'').toLowerCase().trim();
+  var ST={baixado:['✅ Baixado no Bling','#15803d','#f0fdf4'],simulado:['🧪 Só simulado (não baixou)','#b45309','#fffbeb'],'ja-recebida':['↩ Já estava recebida','#475569','#f8fafc'],
+    'bling-conta':['🏦 Bling Conta (baixa da Bling)','#475569','#f8fafc'],pendente:['❌ NÃO BATEU com o Bling','#b91c1c','#fef2f2'],erro:['⚠️ ERRO na baixa','#b91c1c','#fef2f2']};
+  var h='<div style="display:flex;align-items:center;gap:10px;margin:4px 0 10px"><h3 style="margin:0;font-size:17px">📥 Retornos de boletos Sicoob</h3><span style="flex:1"></span>'+
+    '<button class="blg-btn sec" data-a="rtAtualizar">🔄 Atualizar</button></div>'+
+    '<div style="font-size:12.5px;color:#475569;margin-bottom:10px">Cada retorno é o lote de boletos pagos que o app leu no Sicoob. Clique num retorno para ver tudo que ele trouxe e o que foi feito no Bling. '+
+    '<b style="color:#b91c1c">Em vermelho</b>: boleto que não bateu com conta do Bling ou deu erro na baixa.</div>';
+  if(RTB.carr&&!RTB.lista)return h+'<div class="blg-vazio"><span class="blg-spin"></span> Carregando retornos…</div>';
+  if(RTB.erro)h+='<div class="blg-msg" style="background:#fef2f2;color:#991b1b">❌ '+blgEsc(RTB.erro)+'</div>';
+  if(RTB.lote&&RTB.lote.itens&&RTB.lote.itens.length)h+='<div class="blg-msg" style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a">⏳ Retorno em andamento: '+RTB.lote.itens.length+' boleto(s) lido(s) desde '+dh(RTB.lote.inicio)+' — fecha e avisa 5 min depois do último.</div>';
+  var L=RTB.lista||[];
+  if(!L.length)return h+'<div class="blg-vazio">Nenhum retorno registrado ainda. O primeiro aparece aqui quando o app ler boletos pagos no Sicoob.</div>';
+  h+='<table class="blg-tab" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;background:#f1f5f9">'+
+    '<th style="padding:8px">Nº</th><th>Data e hora</th><th>Boletos</th><th style="text-align:right">Total pago</th><th>Resultado</th><th>Modo</th><th>Quem viu</th><th></th></tr></thead><tbody>';
+  L.forEach(function(r){
+    var ruins=r.itens.filter(function(x){return x.status==='pendente'||x.status==='erro';}).length,ab=RTB.aberto===r.id,vistos=Object.keys(r.vistos||{});
+    var cont=r.cont||{};
+    h+='<tr data-a="rtAbrir" data-k="'+blgEsc(r.id)+'" style="cursor:pointer;border-top:1px solid #e2e8f0;'+(ruins?'background:#fef2f2;':'')+(ab?'outline:2px solid #34ad61;':'')+'">'+
+      '<td style="padding:8px;font-weight:700">'+(r.num||'—')+'</td><td>'+dh(r.quando)+'</td><td>'+r.itens.length+'</td><td style="text-align:right;font-weight:700">'+m(r.total)+'</td>'+
+      '<td>'+(ruins?'<b style="color:#b91c1c">❌ '+ruins+' não bat'+(ruins>1?'eram':'eu')+'</b> · ':'')+(cont.baixado?'✅ '+cont.baixado+' baixado(s) ':'')+(cont.simulado?'<span style="color:#b45309">🧪 '+cont.simulado+' simulado(s)</span> ':'')+(cont['ja-recebida']?'↩ '+cont['ja-recebida']+' já recebida(s) ':'')+(cont['bling-conta']?'🏦 '+cont['bling-conta']:'')+'</td>'+
+      '<td>'+(r.modo==='real'?'Real':'<span style="color:#b45309">Simulação</span>')+'</td>'+
+      '<td style="font-size:12px">'+(vistos.length?blgEsc(vistos.join(', ')):'<span style="color:#94a3b8">ninguém</span>')+'</td>'+
+      '<td>'+(!(r.vistos||{})[eu]&&raPode()?'<button class="blg-btn" data-a="rtVisto" data-k="'+blgEsc(r.id)+'" style="padding:4px 10px">✅ Já vi</button>':'')+' '+(ab?'▲':'▼')+'</td></tr>';
+    if(ab){
+      h+='<tr><td colspan="8" style="padding:10px 6px 16px;background:#fff">'+
+        '<div style="font-size:12px;color:#475569;margin-bottom:8px">Retorno nº '+(r.num||'—')+' · lido entre '+dh(r.inicio)+' e '+dh(r.quando)+' · modo '+(r.modo==='real'?'Real':'Simulação')+
+        (vistos.length?' · visto por '+vistos.map(function(u){return blgEsc(u)+' ('+dh(r.vistos[u])+')';}).join(', '):'')+'</div>';
+      r.itens.forEach(function(x){
+        var st=ST[x.status]||['• '+(x.status||'—'),'#334155','#f8fafc'],ruim=x.status==='pendente'||x.status==='erro';
+        var lin=function(k,v){return '<div><span style="color:#64748b">'+k+':</span> <b>'+v+'</b></div>';};
+        h+='<div style="border:1px solid '+(ruim?'#fca5a5':'#e2e8f0')+';background:'+st[2]+';border-radius:10px;padding:10px 12px;margin:0 0 8px">'+
+          '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px"><b style="color:'+st[1]+'">'+st[0]+'</b>'+
+          '<b>'+(x.numero?(x.origemTipo==='venda'?'Pedido ':'NF ')+blgEsc(x.numero):'Sem conta no Bling')+'</b><span>'+blgEsc(x.cliente||x.pagador||'')+'</span><span style="flex:1"></span><b style="font-size:14px">'+m(x.pago)+'</b></div>'+
+          '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 14px;font-size:12.5px">'+
+          lin('Nosso número',blgEsc(x.nn||'—'))+lin('Seu número',blgEsc(x.seu||'—'))+lin('Pagador',blgEsc(x.pagador||'—')+(x.doc?' · '+blgEsc(x.doc):''))+
+          lin('Vencimento',d(x.venc))+lin('Pago em',d(x.liq)+(x.atraso?' <span style="color:#b45309">('+x.atraso+' dia'+(x.atraso>1?'s':'')+' de atraso)</span>':''))+lin('Crédito na conta',d(x.credito))+
+          lin('Valor do boleto',m(x.valorTitulo))+(x.valorConta?lin('Valor da conta no Bling',m(x.valorConta)):'')+lin('Total pago',m(x.pago))+
+          (x.mora?lin('Juros/multa',m(x.mora)+(x.multa?' (multa '+m(x.multa)+')':'')):'')+(x.desconto?lin('Desconto',m(x.desconto)):'')+(x.tarifa?lin('Tarifa do boleto',m(x.tarifa)+' (lançada à parte)'):'')+
+          (x.dataBaixa?lin('Data da baixa',d(x.dataBaixa)):'')+(x.contaId?lin('Conta no Bling',x.contaId):'')+(x.fonte?lin('Lido por',blgEsc(x.fonte)):'')+'</div>'+
+          '<div style="margin-top:6px;font-size:12.5px;color:'+(ruim?'#991b1b':'#334155')+'"><b>O que foi feito:</b> '+blgEsc(x.resultado||x.motivo||'—')+'</div>'+
+          (x.historico?'<div style="font-size:11.5px;color:#64748b;margin-top:2px">Histórico gravado no Bling: '+blgEsc(x.historico)+'</div>':'')+
+          ((x.sugestoes||[]).length?'<div style="font-size:12px;margin-top:4px;color:#991b1b">Contas parecidas no Bling: '+x.sugestoes.map(function(c){return 'NF '+blgEsc(c.numero)+' '+blgEsc(String(c.cliente||'').slice(0,20))+' '+m(c.valor)+' (venc. '+d(c.venc)+')';}).join(' · ')+' — vincule em "Boletos sem vínculo".</div>':'')+
+          '</div>';
+      });
+      h+='</td></tr>';
+    }
+  });
+  return h+'</tbody></table>';
+}
+setTimeout(retCarregar,12000);
 function blgCsvSipag(txt){
   var L=String(txt||'').replace(/^﻿/,'').split(/\r?\n/),hi=-1;
   for(var i=0;i<Math.min(L.length,15);i++){if(/Data da transa/i.test(L[i])&&/autoriza/i.test(L[i])){hi=i;break;}}
@@ -23026,7 +23085,7 @@ function blgDraw(){
     'PIX recebidos neste período <b>não estão sendo reconhecidos nem baixados</b> pelo app. Antes de liberar pedido, <b>confira o pagamento no app do Sicoob</b>.'+
     '<br><small style="color:#991b1b">Motivo informado pelo Sicoob: '+blgEsc(BLG.saude.motivo)+'</small></div>';
   var aba=function(v,t){return '<button class="blg-aba'+((BLG.view||'')===v?' on':'')+'" data-a="aba" data-k="'+v+'">'+t+'</button>';};
-  if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
+  if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+aba('ret','📥 Retorno'+(RTB.pend?' <i style="background:#dc2626">'+RTB.pend+'</i>':''))+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
   h+='<div class="blg-body">';
   // filtros (coluna esquerda)
   var FD=BLG.fd||BLG.f;
@@ -23063,6 +23122,7 @@ function blgDraw(){
   w.classList.toggle('blg-sit',BLG.view==='sit');
   if(BLG.view==='sit'){h+=sitTela()+'</section></div>';w.innerHTML=h;blgLigar(w);sitLigar(w);return;}
   if(BLG.view==='cruz'){h+=crzTela()+'</section><aside class="blg-act">'+crzLateral()+'</aside></div>';w.innerHTML=h;blgLigar(w);crzLigar(w);return;}
+  if(BLG.view==='ret'){h+=retTela()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='pag'){h+=blgTelaPag()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='bol'||BLG.view==='sim'){
     CCR.aba=BLG.view==='sim'?'sim':'pend';
@@ -23262,7 +23322,7 @@ function pushIniciar(){
     try{localStorage.setItem('pushAdiado',String(Date.now()));}catch(x){}el.remove();};
   document.body.appendChild(el);
 }
-try{if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.tipo==='abrirChat'){irParaModulo('mod25');return;}if(e.data&&e.data.tipo==='abrirOcorrencias'){irParaModulo('mod32');return;}if(e.data&&e.data.tipo==='abrirRetornos'){irParaModulo(iniPode('mod17')?'mod17':'inicio');rtChecar(true);return;}if(e.data&&e.data.tipo==='abrirConciliacao'){BLG.view='';irParaModulo(iniPode('mod17')?'mod17':iniPode('mod22')?'mod22':'inicio');}});}catch(e){}
+try{if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.tipo==='abrirChat'){irParaModulo('mod25');return;}if(e.data&&e.data.tipo==='abrirOcorrencias'){irParaModulo('mod32');return;}if(e.data&&e.data.tipo==='abrirRetornos'){BLG.view='ret';irParaModulo(iniPode('mod17')?'mod17':'inicio');retCarregar();retChecar(true);return;}if(e.data&&e.data.tipo==='abrirConciliacao'){BLG.view='';irParaModulo(iniPode('mod17')?'mod17':iniPode('mod22')?'mod22':'inicio');}});}catch(e){}
 
 function pagToast(novos){
   tefCss();
@@ -23682,7 +23742,10 @@ function blgAcao(a){
   if(a==='modoBaixa'){var real=BLG._k==='real';
     if(!confirm(real?'Ligar a baixa automática no Bling?\n\nA partir de agora, quando um PIX for identificado, o sistema lança as contas e dá baixa no Bling sozinho.':'Voltar a baixa para SIMULAÇÃO (só anota, não mexe no Bling)?'))return;
     blgApi('/modo',{method:'POST',body:{modo:real?'real':'simulacao',usuario:STATE.usuarioLogado||''}}).then(function(){blgCarregarTefInfo(true);});return;}
-  if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
+  if(a==='rtAbrir'){RTB.aberto=RTB.aberto===BLG._k?null:BLG._k;blgDraw();return;}
+  if(a==='rtVisto'){var idv=BLG._k;blgApi('/retornos/visto',{method:'POST',body:{id:idv,usuario:STATE.usuarioLogado||''}}).then(function(){retCarregar();retChecar(true);});return;}
+  if(a==='rtAtualizar'){retCarregar();return;}
+  if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
   if(a==='retroativo'){BLG.retroCarr=true;blgDraw();blgApi('/pagamentos/retroativo',{method:'POST',body:{dias:10}}).then(function(r){BLG.retroCarr=false;BLG.retroMsg=r&&r.ok?('Últimos '+r.dias+' dias: '+r.novos+' pagamento(s) vinculado(s) sozinho(s), '+r.pendentes+' para você vincular.'):('Erro: '+((r&&r.erro)||'?'));blgCarregar(true);}).catch(function(e){BLG.retroCarr=false;BLG.retroMsg='Erro: '+e;blgDraw();});return;}
   if(a==='marcar'){var pp=(BLG.pend||[])[BLG._i];if(!pp)return;if(BLG.stage[pp.e2e]===BLG._k)delete BLG.stage[pp.e2e];else BLG.stage[pp.e2e]=BLG._k;blgDraw();return;}
   if(a==='limparMarc'){BLG.stage={};blgDraw();return;}

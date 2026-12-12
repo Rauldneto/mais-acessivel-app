@@ -1503,7 +1503,6 @@ async function logAcao(env, a) {
   const lista = (await env.BLING_KV.get('acoes', 'json')) || [];
   lista.push(Object.assign({ quando: Date.now() }, a));
   await env.BLING_KV.put('acoes', JSON.stringify(lista.slice(-300)));
-  if (a.acao === 'boleto_pago') await retornoAcumular(env, a).catch(() => {});
   // pagamento confirmado → notificação no Chrome de todos os inscritos (mesmo com o app fechado)
   if (a.acao === 'pix_pago' || a.acao === 'boleto_pago') {
     const t = Date.parse(a.horario || '');
@@ -1656,9 +1655,19 @@ async function vigiarDuplicidade(env, forcar) {
 }
 // ---------------- Retorno de boletos Sicoob: resumo para Raul e Renata, com "Já vi" ----------------
 // Cada boleto pago entra num lote aberto; 5 min sem boleto novo, o lote vira um "retorno" e é avisado.
-async function retornoAcumular(env, a) {
+// status: baixado | simulado | erro | ja-recebida | bling-conta | pendente (não bateu com conta no Bling)
+async function retornoRegistrar(env, x, m, status, extra) {
+  const conta = (m && m.conta) || {};
+  const it = Object.assign({
+    nn: x.nossoNumero || '', seu: x.seuNumero || '', numero: conta.numero || '', origemTipo: conta.origemTipo || '', contaId: conta.id || 0,
+    cliente: conta.cliente || x.pagadorNome || '', pagador: x.pagadorNome || '', doc: x.pagadorDoc || '',
+    venc: x.dataVencimento || conta.venc || '', liq: x.dataLiquidacao || '', credito: x.dataCredito || '', atraso: diasAtraso(x.dataLiquidacao, x.dataVencimento || conta.venc || ''),
+    valorTitulo: Number(x.valorTitulo || 0), valorConta: Number(conta.valor || 0), pago: Number(x.pago || 0), mora: Number(x.mora || 0), multa: Number(x.multa || 0), desconto: Number(x.desconto || 0), tarifa: Number(x.tarifa || 0),
+    status, motivo: (m && m.motivo) || '', quando: Date.now()
+  }, extra || {});
   const ab = (await env.BLING_KV.get('retorno:aberto', 'json')) || { itens: [], inicio: Date.now() };
-  ab.itens.push({ numero: a.numero || '', cliente: a.cliente || a.pagador || '', valor: Number(a.valor || 0), nn: a.nossoNumero || '', detalhe: String(a.detalhe || '').slice(0, 220) });
+  const i = ab.itens.findIndex(y => y.nn && y.nn === it.nn);
+  if (i >= 0) ab.itens[i] = Object.assign(ab.itens[i], it); else ab.itens.push(it);
   ab.ult = Date.now();
   await env.BLING_KV.put('retorno:aberto', JSON.stringify(ab));
 }
@@ -1668,16 +1677,20 @@ async function retornoFechar(env, forcar) {
   if (!forcar && Date.now() - Number(ab.ult || 0) < 4 * 60e3) return null;
   await env.BLING_KV.delete('retorno:aberto');
   const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
-  const total = Math.round(ab.itens.reduce((t, x) => t + x.valor, 0) * 100) / 100;
-  const r = { id: 'ret' + Date.now(), quando: Date.now(), modo, itens: ab.itens, total, para: String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean), vistos: {} };
+  const total = Math.round(ab.itens.reduce((t, x) => t + Number(x.pago || x.valor || 0), 0) * 100) / 100;
+  const seq = Number((await env.BLING_KV.get('retorno:seq')) || 0) + 1;
+  await env.BLING_KV.put('retorno:seq', String(seq));
+  const cont = {}; ab.itens.forEach(x => { cont[x.status || 'ok'] = (cont[x.status || 'ok'] || 0) + 1; });
+  const r = { id: 'ret' + Date.now(), num: seq, inicio: ab.inicio, quando: Date.now(), modo, itens: ab.itens, total, cont, para: String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean), vistos: {} };
   const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
   lista.unshift(r);
-  await env.BLING_KV.put('retornos', JSON.stringify(lista.slice(0, 60)));
-  const n = r.itens.length;
-  const corpo = n + (n > 1 ? ' boletos pagos' : ' boleto pago') + ' · R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) +
-    (modo === 'real' ? ' · baixados no Bling' : ' · ⚠️ SIMULAÇÃO: não baixados no Bling') + '\n' +
-    r.itens.slice(0, 4).map(x => 'NF ' + x.numero + ' ' + String(x.cliente).slice(0, 22) + ' R$ ' + x.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })).join('\n') + (n > 4 ? '\n+' + (n - 4) + ' outro(s)' : '');
-  try { await pushAvisar(env, { retorno: r.id, uso: true, titulo: '📄 Retorno de boletos Sicoob', cliente: corpo, numero: '', valor: total, forma: '' }, r.para); } catch (e) {}
+  await env.BLING_KV.put('retornos', JSON.stringify(lista.slice(0, 200)));
+  const n = r.itens.length, ruins = (cont.pendente || 0) + (cont.erro || 0);
+  const brl2 = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  const corpo = 'Nº ' + seq + ' · ' + n + (n > 1 ? ' boletos pagos' : ' boleto pago') + ' · R$ ' + brl2(total) +
+    (ruins ? ' · ⚠️ ' + ruins + ' NÃO BATEU' + (ruins > 1 ? 'RAM' : '') : '') + (cont.baixado ? ' · ' + cont.baixado + ' baixado(s)' : '') + (cont.simulado ? ' · ⚠️ ' + cont.simulado + ' só simulado(s)' : '') + '\n' +
+    r.itens.slice(0, 4).map(x => (x.status === 'pendente' || x.status === 'erro' ? '❌ ' : '') + (x.numero ? 'NF ' + x.numero : 'Boleto ' + x.nn) + ' ' + String(x.cliente).slice(0, 22) + ' R$ ' + brl2(x.pago)).join('\n') + (n > 4 ? '\n+' + (n - 4) + ' outro(s)' : '');
+  try { await pushAvisar(env, { retorno: r.id, uso: true, titulo: (ruins ? '⚠️ ' : '📄 ') + 'Retorno de boletos Sicoob nº ' + seq, cliente: corpo, numero: '', valor: total, forma: '' }, r.para); } catch (e) {}
   return r;
 }
 async function retornoVisto(env, id, usuario) {
@@ -2848,6 +2861,7 @@ async function tratarBoletoReal(env, x0, ctx) {
   // conta de boleto da Bling Conta: a própria Bling dá a baixa — o app não mexe (decisão do Raul, 13/11/2026)
   if (m.tipo === 'auto' && ehBlingConta(m.conta)) {
     await env.BLING_KV.put('bolpago:' + x.nossoNumero, 'bling-conta', { expirationTtl: 400 * 86400 });
+    await retornoRegistrar(env, x, m, 'bling-conta', { resultado: 'Boleto da Bling Conta: a própria Bling dá a baixa (o app não mexe).' }).catch(() => {});
     return 'ja';
   }
   if (m.tipo === 'auto' && m.conta.situacao === 2) {
@@ -2855,14 +2869,21 @@ async function tratarBoletoReal(env, x0, ctx) {
     await env.BLING_KV.put('bolpago:' + x.nossoNumero, 'ja-recebida', { expirationTtl: 400 * 86400 });
     await logAcao(env, { modo: (await env.BLING_KV.get('modo')) || 'simulacao', origem: 'boleto', acao: 'boleto_pago', tipo: 'nota', numero: m.conta.numero, cliente: m.conta.cliente, valor: x.pago,
       detalhe: 'Boleto ' + x.nossoNumero + ' de R$ ' + x.pago.toFixed(2) + ' liquidado em ' + brData(x.dataLiquidacao) + ' — a conta já estava Recebida no Bling (nada a fazer).' });
+    await retornoRegistrar(env, x, m, 'ja-recebida', { resultado: 'A conta já estava Recebida no Bling (baixa feita antes, à mão ou por outro processo) — nada feito.' }).catch(() => {});
     return 'ja';
   }
-  if (m.tipo === 'auto') { await executarPlanoBoleto(env, x, m); return 'auto'; }
+  if (m.tipo === 'auto') {
+    const ex = await executarPlanoBoleto(env, x, m);
+    await retornoRegistrar(env, x, m, ex.status, { resultado: ex.resultado, juros: ex.juros, principal: ex.principal, dataBaixa: ex.data, historico: ex.historico }).catch(() => {});
+    return 'auto';
+  }
   const pend = { nossoNumero: x.nossoNumero, seuNumero: x.seuNumero, pagador: x.pagadorNome, doc: x.pagadorDoc, vencimento: x.dataVencimento,
     liquidacao: x.dataLiquidacao, credito: x.dataCredito, valorTitulo: x.valorTitulo, pago: x.pago, mora: x.mora, desconto: x.desconto, tarifa: x.tarifa,
     motivo: m.motivo, sugestoes: m.candidatos, criado: Date.now(), dados: x };
   await env.BLING_KV.put('bolpend:' + x.nossoNumero, JSON.stringify(pend), { expirationTtl: 180 * 86400 });
   await env.BLING_KV.put('bolpago:' + x.nossoNumero, 'pendente', { expirationTtl: 400 * 86400 });
+  await retornoRegistrar(env, x, m, 'pendente', { resultado: 'NÃO BATEU com nenhuma conta do Bling: ' + (m.motivo || 'sem conta correspondente') + ' — ficou em "Boletos sem vínculo" para alguém vincular.',
+    sugestoes: (m.candidatos || []).slice(0, 3).map(c => ({ id: c.id, numero: c.numero, cliente: c.cliente, valor: c.valor, venc: c.venc })) }).catch(() => {});
   const ids = (await env.BLING_KV.get('bolpendentes', 'json')) || [];
   if (!ids.includes(x.nossoNumero)) { ids.push(x.nossoNumero); await env.BLING_KV.put('bolpendentes', JSON.stringify(ids.slice(-300))); }
   return 'pendente';
@@ -2878,18 +2899,24 @@ async function executarPlanoBoleto(env, x, m, como) {
   await logAcao(env, Object.assign({}, base, { acao: 'boleto_pago',
     detalhe: 'Boleto Sicoob ' + x.nossoNumero + (x.seuNumero ? ' (seu nº ' + x.seuNumero + ')' : '') + ' de R$ ' + x.pago.toFixed(2) + ' liquidado em ' + brData(x.dataLiquidacao) +
       (x.dataCredito && x.dataCredito !== x.dataLiquidacao ? ', crédito em ' + brData(x.dataCredito) : '') + (x.pagadorNome ? ' — ' + x.pagadorNome : '') + ' · ' + (como || m.motivo) }));
+  let resBaixa = '';
   for (const a of pl.acoes) {
     const reg = Object.assign({}, a);
     if (modo === 'real') {
       if (a.acao === 'baixa') reg.resultado = await executarBaixa(env, a.contaId, a.valorBaixa, a.data, { historico: a.historico, historicoConta: true, conferir: true, juros: a.juros, acrescimo: a.acrescimo, desconto: a.desconto }).catch(e => 'ERRO: ' + (e.message || e));
       else if (a.acao === 'tarifa') reg.resultado = 'fica com a automação de tarifas do extrato';
     }
+    if (a.acao === 'baixa') resBaixa = reg.resultado || '';
     await logAcao(env, Object.assign({}, base, reg));
   }
   const kd = 'pagosdoc:' + base.tipo + ':' + base.id;
   const pd = (await env.BLING_KV.get(kd, 'json')) || [];
   pd.push({ boleto: x.nossoNumero, valor: x.pago, horario: x.dataCredito || x.dataLiquidacao, pagador: x.pagadorNome, origem: 'boleto' });
   await env.BLING_KV.put(kd, JSON.stringify(pd), { expirationTtl: 365 * 86400 });
+  const b0 = pl.acoes.find(a => a.acao === 'baixa') || {};
+  const status = modo !== 'real' ? 'simulado' : (/^ERRO/i.test(resBaixa) ? 'erro' : (/^ok/i.test(resBaixa) ? 'baixado' : 'ja-recebida'));
+  return { status, resultado: modo !== 'real' ? 'SIMULAÇÃO: a baixa NÃO foi feita no Bling. ' + (b0.detalhe || '') : (resBaixa || '') + (b0.detalhe ? ' — ' + b0.detalhe : ''),
+    juros: r2(Number(b0.juros || 0) + Number(b0.acrescimo || 0)), principal: pl.principal, data: pl.data, historico: b0.historico || '' };
 }
 
 async function boletosVincular(env, b) {
@@ -4610,7 +4637,9 @@ async function conferirBoletosAbertos(env, forcar) {
         tarifa: valorDe(tarH), pago, valorLiquido: pago, pagadorDoc: dig(bo.pagador && bo.pagador.numeroCpfCnpj), pagadorNome: String((bo.pagador && bo.pagador.nome) || '').trim() };
       const contaObj = { id: c.id, valor: c.valor, numero: c.numero, origemTipo: c.origemTipo, origemId, cliente: c.cliente, situacao: 1 };
       await guardarLiq(env, x, contaObj).catch(() => {});
-      await executarPlanoBoleto(env, x, { conta: contaObj, motivo: 'consulta do boleto no Sicoob (09h)' }, 'Sicoob: boleto nº ' + nn + ' pago (consulta das 09h)');
+      const mm = { conta: contaObj, motivo: 'consulta do boleto no Sicoob (09h)' };
+      const ex = await executarPlanoBoleto(env, x, mm, 'Sicoob: boleto nº ' + nn + ' pago (consulta das 09h)');
+      await retornoRegistrar(env, x, mm, ex.status, { resultado: ex.resultado, juros: ex.juros, principal: ex.principal, dataBaixa: ex.data, historico: ex.historico, fonte: 'consulta das 09h' }).catch(() => {});
       st.pagos.push({ nn, contaId: c.id, cliente: c.cliente, numero: c.numero, valor: x.pago, liq: x.dataLiquidacao });
     } catch (e) { st.erros.push({ contaId: c.id, erro: String(e.message || e).slice(0, 160) }); }
   }
