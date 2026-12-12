@@ -3279,6 +3279,10 @@ async function chaveDebito(t) { return (await sha256hex([t.data, t.valor.toFixed
 
 async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
   if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) throw new Error('Sicoob ainda não ativado no Worker.');
+  // disjuntor: depois de 429 (limite) ou 5xx (Sicoob fora do ar), nenhuma rotina consulta o extrato até a pausa acabar
+  const pausa = await env.BLING_KV.get('sicoob:pausa:extrato', 'json').catch(() => null);
+  if (pausa && Date.now() < pausa.ate) throw new Error('Extrato do Sicoob em pausa (' + pausa.motivo + '). Nova tentativa sozinha depois das ' + horaBR(pausa.ate) + '.');
+  const pausar = async (motivo, min) => { const ate = Date.now() + min * 60000; await env.BLING_KV.put('sicoob:pausa:extrato', JSON.stringify({ ate, motivo }), { expirationTtl: Math.max(60, min * 60) }).catch(() => {}); return ate; };
   const conta = await contaSicoob(env);
   let tok, base = SICOOB_CCO, escopo = ESCOPO_EXTRATO;
   try { tok = await sicoobToken(env, escopo); }
@@ -3291,10 +3295,8 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
   let r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, {
     headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' },
   });
-  if (r.status === 429) { // limite de consultas do Sicoob: espera um pouco e tenta uma vez
-    await new Promise(x => setTimeout(x, 2500));
-    r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, { headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' } });
-  }
+  if (r.status === 429) { const ate = await pausar('Sicoob limitou as consultas', 15); throw new Error('O Sicoob limitou as consultas do extrato (429). O app pausa e tenta sozinho depois das ' + horaBR(ate) + '.'); }
+  if (r.status >= 500) { const ate = await pausar('Sicoob fora do ar (' + r.status + ')', 10); throw new Error('Extrato do Sicoob fora do ar (' + r.status + '). O app pausa e tenta sozinho depois das ' + horaBR(ate) + '.'); }
   if (r.status === 401) { // token guardado foi invalidado pelo Sicoob (ex.: virada do dia): pede um novo e tenta de novo
     delete TOK_MEM[chaveTokenSicoob(env, escopo)]; await env.BLING_KV.delete(chaveTokenSicoob(env, escopo));
     tok = await sicoobToken(env, escopo);
