@@ -136,6 +136,7 @@ const DIAS_CONTAS = 180;                  // contas a receber em aberto emitidas
 export default {
   async scheduled(evento, env, ctx) {
     ctx.waitUntil(retornoFechar(env).catch(e => registrarErro(env, 'Aviso do retorno de boletos: ' + String(e.message || e))));
+    if (new Date().getUTCMinutes() >= 50 && new Date().getUTCMinutes() < 55) ctx.waitUntil(vigiarDuplicidade(env).catch(e => registrarErro(env, 'Vigia de duplicidade: ' + String(e.message || e))));
     ctx.waitUntil(verificarUso(env).catch(() => {}));   // de hora em hora: confere o consumo do plano grátis do Cloudflare
     // 13h e 18h: a rodada é do ECONF automático (envio à Sefaz); nas outras, conferência de PIX e boletos
     if (await econfAgendado(env).catch(e => { registrarErro(env, 'ECONF automático: ' + String(e.message || e)); return false; })) return;
@@ -416,6 +417,7 @@ export default {
         const b = (await req.json().catch(() => ({}))) || {};
         return resp(await retornoVisto(env, b.id, dono.usuario));
       }
+      if (url.pathname === '/receber/duplicidade') return resp(req.method === 'POST' ? await vigiarDuplicidade(env, true) : Object.assign({ ok: true }, (await env.BLING_KV.get('dup:ultima', 'json')) || {}));
       if (url.pathname === '/retornos') return resp({ ok: true, retornos: ((await env.BLING_KV.get('retornos', 'json')) || []).slice(0, 30), aberto: await env.BLING_KV.get('retorno:aberto', 'json') });
       if (url.pathname === '/retornos/visto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornoVisto(env, b.id, b.usuario || quemLogin)); }
       if (url.pathname === '/push/chave') return resp({ ok: true, chave: (await vapid(env)).pub });
@@ -1614,6 +1616,43 @@ async function destinosAviso(env, a, semTodos) {
     for (const u of usuarios) if (usuarioEhVendedor(u, vend)) quem.add(u);
   }
   return [...quem];
+}
+// ---------------- Vigia de baixa em DUPLICIDADE (ex.: retorno do Sicoob importado de novo no Bling) ----------------
+// De hora em hora (no minuto :50), confere as contas a receber de boleto (Sicoob) recebidas nos últimos 20 dias:
+// conta com mais de um recebimento e saldo negativo = recebida em dobro → avisa Raul e Renata (uma vez por conta).
+async function vigiarDuplicidade(env, forcar) {
+  const hoje = hojeLocal();
+  const lista = await paginas(env, '/contas/receber?situacoes[]=2&tipoFiltroData=R&dataInicial=' + somaDias(hoje, -20) + '&dataFinal=' + hoje + '&idPortador=' + PORTADOR_SICOOB, 3);
+  const bol = lista.filter(c => Number(c.formaPagamento && c.formaPagamento.codigoFiscal) === 15);
+  const achados = [];
+  let olhadas = 0;
+  for (const c of bol) {
+    if (olhadas >= 25) break;   // limite por rodada (poupa o Bling); o resto fica para a próxima hora
+    const ck = 'dupok:' + c.id;
+    if (!forcar && await env.BLING_KV.get(ck)) continue;
+    olhadas++;
+    const d = ((await bling(env, '/contas/receber/' + c.id).catch(() => null)) || {}).data;
+    if (!d) continue;
+    const nb = (d.borderos || []).length, saldo = Number(d.saldo || 0);
+    if (nb > 1 && saldo < -0.01) {
+      const ja = await env.BLING_KV.get('dupaviso:' + c.id);
+      const it = { contaId: c.id, nf: (d.origem && d.origem.numero) || '', cliente: (d.contato && d.contato.nome) || '', valor: Number(d.valor || 0), saldo, borderos: d.borderos, historico: String(d.historico || '').slice(0, 160) };
+      achados.push(it);
+      if (!ja) {
+        await env.BLING_KV.put('dupaviso:' + c.id, '1', { expirationTtl: 90 * 86400 });
+        await logAcao(env, { acao: 'duplicidade', tipo: 'nota', numero: it.nf, cliente: it.cliente, valor: it.valor, detalhe: 'Conta ' + c.id + ' recebida em DUPLICIDADE no Bling: ' + nb + ' recebimentos, saldo R$ ' + saldo.toFixed(2) + ' (' + it.historico + ')' });
+        try {
+          await pushAvisar(env, { uso: true, titulo: '⚠️ Baixa em DUPLICIDADE no Bling', cliente: 'NF ' + it.nf + ' · ' + String(it.cliente).slice(0, 30) + ' — ' + nb + ' recebimentos na mesma parcela (saldo R$ ' + saldo.toFixed(2).replace('.', ',') + '). Provável retorno do Sicoob importado de novo no Bling — apague o lançamento repetido.', numero: '', valor: 0, forma: '' },
+            String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean));
+        } catch (e) {}
+      }
+    } else {
+      // conta ok: só volta a conferir depois de 2 dias (um retorno importado tarde ainda é pego dentro dos 20 dias)
+      await env.BLING_KV.put(ck, '1', { expirationTtl: 2 * 86400 });
+    }
+  }
+  await env.BLING_KV.put('dup:ultima', JSON.stringify({ ts: Date.now(), conferidas: olhadas, total: bol.length, achados }));
+  return { ok: true, conferidas: olhadas, total: bol.length, achados };
 }
 // ---------------- Retorno de boletos Sicoob: resumo para Raul e Renata, com "Já vi" ----------------
 // Cada boleto pago entra num lote aberto; 5 min sem boleto novo, o lote vira um "retorno" e é avisado.
@@ -4504,6 +4543,8 @@ async function receberAuto(env) {
   let ontem = somaDias(hoje, -1); while (fimDeSemana(ontem)) ontem = somaDias(ontem, -1);
   const dia = st.ultimo === hoje ? ontem : hoje;
   if (fimDeSemana(dia)) { await env.BLING_KV.put('recauto', JSON.stringify(Object.assign({}, st, { ultimo: dia, ts: Date.now() }))); return { pulou: 'fim de semana' }; }
+  // o cruzamento automático também obedece a chave Real/Simulação (antes baixava mesmo em simulação)
+  if (((await env.BLING_KV.get('modo')) || 'simulacao') !== 'real') { await env.BLING_KV.put('recauto', JSON.stringify(Object.assign({}, st, { ultimo: dia, ts: Date.now(), simulacao: true }))); return { dia, simulacao: true }; }
   const r = await receberDia(env, dia, true);
   const fortes = (r.sicoob || []).filter(x => !x.par && x.baixar && x.baixar.forte && x.tipo !== 'cartao').slice(0, 5);
   let feitas = 0;
