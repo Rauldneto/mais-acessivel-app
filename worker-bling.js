@@ -140,7 +140,7 @@ export default {
     ctx.waitUntil(verificarUso(env).catch(() => {}));   // de hora em hora: confere o consumo do plano grátis do Cloudflare
     // 13h e 18h: a rodada é do ECONF automático (envio à Sefaz); nas outras, conferência de PIX e boletos
     if (await econfAgendado(env).catch(e => { registrarErro(env, 'ECONF automático: ' + String(e.message || e)); return false; })) return;
-    // 13h e 18h (logo depois do ECONF da mesma hora): tarifas de boleto do extrato Sicoob → Contas a Pagar (lança e baixa sozinho). Essa rodada faz só isso.
+    // 17h: tarifas de boleto do extrato Sicoob → Contas a Pagar. Lê o extrato UMA vez, lança e baixa tudo (as rodadas seguintes da hora só esvaziam a fila).
     const horaAgora = new Date(Date.now() - 3 * 3600e3).getUTCHours();
     if (env.SICOOB_CLIENT_ID_CCO && PAG_AUTO_HORAS.includes(horaAgora)) {
       const st = (await env.BLING_KV.get('pagar:auto', 'json')) || {};
@@ -151,7 +151,7 @@ export default {
       const st = (await env.BLING_KV.get('bolabertos', 'json')) || {};
       if (!(st.dia === hojeLocal() && st.fim)) { ctx.waitUntil(conferirBoletosAbertos(env).catch(e => registrarErro(env, 'Boletos em aberto (09h): ' + String(e.message || e)))); return; }
     }
-    // Contas a Pagar: cruzamento extrato Sicoob × Bling só às 13h e às 19h (rodadas das :15 às :29) — economiza chamadas ao Bling (Raul, 03/12/2026)
+    // Contas a Pagar: cruzamento extrato Sicoob × Bling só às 13h e às 19h. Lê o Sicoob UMA vez (13h15/19h15); xx:20 e xx:25 só terminam as baixas da fila.
     if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 15 && minAgora < 30) {
       ctx.waitUntil(pagarAutoCruzar(env).catch(e => registrarErro(env, 'Cruzamento automático (pagar): ' + String(e.message || e)))); return;
     }
@@ -397,8 +397,8 @@ export default {
       // Conciliação DDA (celular/tablet): DDA do dia × contas a pagar do Bling; pagar pelo Sicoob e baixar no Bling
       if (url.pathname === '/dda/painel') return resp(await ddaPainel(env, url.searchParams.get('dia'), url.searchParams.get('ate')));
       if (url.pathname === '/dda/manual' && req.method === 'POST') return resp(await ddaManualSalvar(env, (await req.json().catch(() => ({}))) || {}));
-      if (url.pathname === '/pagar/cruz' && req.method === 'POST') return resp(await pagarAutoCruzar(env));
-      if (url.pathname === '/pagar/cruz') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('pagar:cruz', 'json')) || {}));
+      if (url.pathname === '/pagar/cruz' && req.method === 'POST') return resp(await pagarAutoCruzar(env, { forcar: true }));
+      if (url.pathname === '/pagar/cruz') { const c = (await env.BLING_KV.get('pagar:cruz', 'json')) || {}; return resp(Object.assign({ ok: true }, c, { fila: undefined })); }
       if (url.pathname === '/dda/diag') return resp(await ddaDiag(env));
       if (url.pathname === '/dda/pagar' && req.method === 'POST') return resp(await ddaPagar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/dda/pendente' && req.method === 'POST') return resp(await ddaPendenteResolver(env, (await req.json().catch(() => ({}))) || {}));
@@ -3580,26 +3580,44 @@ async function pagarBaixar(env, b) {
   return { ok: out.every(x => x.ok), itens: out };
 }
 
-// ---------------- Cruzamento automático do Contas a Pagar (cron xx:25 e xx:55) ----------------
-// Mesmo processo do Contas a Receber: lê o extrato Sicoob dos últimos 20 dias × contas a pagar do Bling e dá baixa SOZINHO
-// só no que é ligação segura (x.forte em pagarConciliar). O resto fica na tela "Situação dos pagamentos" para confirmar.
-const PAG_CRUZ_DIAS = 20, PAG_CRUZ_MAX = 3;
-async function pagarAutoCruzar(env) {
-  const hoje = hojeLocal();
-  const r = await pagarConciliar(env, somaDias(hoje, -PAG_CRUZ_DIAS), hoje);
-  if (!r.ok) throw new Error(r.erro || 'conciliação falhou');
-  const fortes = (r.debitos || []).filter(x => x.forte && x.status === 'baixar' && x.conta && x.conta.id);
-  const lote = fortes.slice(0, PAG_CRUZ_MAX);
-  const tipoTxt = { pix: 'PIX', boleto: 'Boleto', taxa: 'Tarifa', outro: 'Débito' };
-  const res = lote.length ? await pagarBaixar(env, { usuario: 'automático', auto: true, itens: lote.map(x => ({ chave: x.chave, contaId: x.conta.id, valor: x.valor, data: x.data, juro: 0,
-    historico: ('Pago no Sicoob em ' + brData(x.data) + ' (' + (tipoTxt[x.tipo] || 'Débito') + (x.nome ? ' para ' + x.nome : '') + ') - baixa automática pelo cruzamento Sicoob x Bling (app Mais Acessível): ' + x.motivo) })) }) : { itens: [] };
+// ---------------- Cruzamento automático do Contas a Pagar: UMA leitura por horário (13h e 19h) ----------------
+// Regra do Raul (11/12/2026): exclusivamente 2 horários, puxa tudo de uma vez e atualiza o Bling.
+// 13h15/19h15: lê o extrato Sicoob dos últimos 20 dias × contas a pagar do Bling UMA vez e monta a fila do que é ligação segura
+// (x.forte em pagarConciliar). Já baixa as primeiras; as rodadas seguintes (xx:20 e xx:25) só esvaziam a fila no Bling, SEM ler o
+// Sicoob de novo (o Worker grátis tem limite de chamadas por rodada). Se a leitura falhar, não insiste: fica para o próximo horário.
+const PAG_CRUZ_DIAS = 20, PAG_CRUZ_1A = 3, PAG_CRUZ_LOTE = 10;
+function horaLocalAgora() { return new Date(Date.now() - 3 * 3600e3).getUTCHours(); }
+async function pagarAutoCruzar(env, opt) {
+  opt = opt || {};
+  const hoje = hojeLocal(), slot = hoje + '-' + horaLocalAgora();
   const st = (await env.BLING_KV.get('pagar:cruz', 'json')) || {};
+  let fila, leu = false, fortesN = st.fortes || 0;
+  if (!opt.forcar && st.slot === slot) {
+    fila = st.fila || [];
+    if (!fila.length) return { ok: true, pulado: 'já feito neste horário' };
+  } else {
+    let r;
+    try { r = await pagarConciliar(env, somaDias(hoje, -PAG_CRUZ_DIAS), hoje); if (!r.ok) throw new Error(r.erro || 'conciliação falhou'); }
+    catch (e) {   // não insiste no mesmo horário: grava o horário como feito, com o erro
+      await env.BLING_KV.put('pagar:cruz', JSON.stringify(Object.assign({}, st, { slot, ts: Date.now(), dia: hoje, fila: [], feitas: 0, restantes: 0, erros: [String(e.message || e).slice(0, 200)] })));
+      throw e;
+    }
+    leu = true;
+    const tipoTxt = { pix: 'PIX', boleto: 'Boleto', taxa: 'Tarifa', outro: 'Débito' };
+    const fortes = (r.debitos || []).filter(x => x.forte && x.status === 'baixar' && x.conta && x.conta.id);
+    fortesN = fortes.length;
+    fila = fortes.map(x => ({ chave: x.chave, contaId: x.conta.id, valor: x.valor, data: x.data, juro: 0, fornecedor: x.conta.fornecedor || '', motivo: x.motivo || '',
+      historico: ('Pago no Sicoob em ' + brData(x.data) + ' (' + (tipoTxt[x.tipo] || 'Débito') + (x.nome ? ' para ' + x.nome : '') + ') - baixa automática pelo cruzamento Sicoob x Bling (app Mais Acessível): ' + x.motivo) }));
+  }
+  const lote = fila.slice(0, leu ? PAG_CRUZ_1A : PAG_CRUZ_LOTE), resto = fila.slice(lote.length);
+  const res = lote.length ? await pagarBaixar(env, { usuario: 'automático', auto: true, itens: lote.map(x => ({ chave: x.chave, contaId: x.contaId, valor: x.valor, data: x.data, juro: 0, historico: x.historico })) }) : { itens: [] };
   const ok = (res.itens || []).filter(i => i.ok), erros = (res.itens || []).filter(i => !i.ok).map(i => i.erro);
-  const hist = (st.hist || []).concat(ok.map(i => { const x = lote.find(l => String(l.conta.id) === String(i.contaId)) || { conta: {} };
-    return { em: Date.now(), contaId: i.contaId, valor: x.valor, data: x.data, fornecedor: x.conta.fornecedor || '', motivo: x.motivo || '', res: i.res }; })).slice(-60);
-  await env.BLING_KV.put('pagar:cruz', JSON.stringify({ ts: Date.now(), dia: hoje, fortes: fortes.length, feitas: ok.length, restantes: fortes.length - lote.length, erros: erros.slice(0, 5), hist }));
+  const hist = (st.hist || []).concat(ok.map(i => { const x = lote.find(l => String(l.contaId) === String(i.contaId)) || {};
+    return { em: Date.now(), contaId: i.contaId, valor: x.valor, data: x.data, fornecedor: x.fornecedor || '', motivo: x.motivo || '', res: i.res }; })).slice(-60);
+  await env.BLING_KV.put('pagar:cruz', JSON.stringify({ slot, ts: Date.now(), leitura: leu ? Date.now() : st.leitura, dia: hoje, fortes: fortesN,
+    feitas: (leu ? 0 : st.feitas || 0) + ok.length, restantes: resto.length, fila: resto, erros: erros.slice(0, 5), hist }));
   if (erros.length) await registrarErro(env, 'Cruzamento automático (pagar): ' + erros[0]);
-  return { ok: !erros.length, feitas: ok.length, restantes: fortes.length - lote.length, erros };
+  return { ok: !erros.length, feitas: ok.length, restantes: resto.length, erros };
 }
 
 // fornecedor pelo CPF/CNPJ; sem documento (tarifas) usa o contato do próprio banco
@@ -3668,7 +3686,7 @@ async function pagarLancar(env, b) {
 // Decisão do Raul (10/11/2026): não depende de autorização. Nunca lança duas vezes: marca a chave do débito e confere no Bling
 // se já existe conta com o mesmo vencimento e o mesmo valor (lançada à mão).
 const PAG_AUTO_MAX = 6;
-const PAG_AUTO_HORAS = [13, 18];
+const PAG_AUTO_HORAS = [17];   // tarifas: UMA vez por dia às 17h — lê o extrato uma vez, lança e baixa tudo (Raul, 11/12/2026)
 const CRUZ_HORAS = [13, 19];   // cruzamentos Sicoob × Bling (receber e pagar): só nessas horas (Raul, 03/12/2026)   // horário de Brasília (Raul, 11/11/2026)
 const PAG_AUTO_DIAS = 35;   // olha o extrato dos últimos 35 dias (pega o que ficou para trás)
 // Regra do Raul (11/11/2026): automático SÓ para tarifa de valor múltiplo de R$ 1,60 (tarifa de boleto) → categoria Tarifa bancária.
@@ -3678,27 +3696,36 @@ async function pagarTaxasAuto(env, opt) {
   opt = opt || {};
   const hoje = hojeLocal(), de = somaDias(hoje, -PAG_AUTO_DIAS);
   const st = (await env.BLING_KV.get('pagar:auto', 'json')) || {};
-  const slot = hoje + '-' + new Date(Date.now() - 3 * 3600e3).getUTCHours();
-  if (!opt.forcar && st.slot === slot && st.fim) return { ok: true, pulado: 'já feito nesta rodada' };
-  const { debitos } = await lerDebitos(env, de, hoje);
-  const pend = debitos.filter(x => x.tipo === 'taxa' && tarifaBoleto(x) && !x.ignorado && !x.lancado && !x.vinculo);
-  let existentes = [];
-  if (pend.length) existentes = await pagarListar(env, 'dataVencimento', de, hoje, 2);
-  const itens = [];
-  for (const x of pend) {
-    const igual = existentes.find(c => soData(c.vencimento) === x.data && Math.abs(r2(c.valor) - x.valor) < 0.01);
-    if (igual) { await salvarMarca(env, x.chave, { contaId: String(igual.id), por: 'automático (já existia no Bling)' }); continue; }
-    itens.push({ chave: x.chave, data: x.data, valor: x.valor, categoriaId: PAG_CAT.tarifa, tipo: 'taxa',
-      historico: 'Sicoob ' + brData(x.data) + ' - ' + x.desc + (x.compl ? ' - ' + x.compl : '') + ' (automático)' });
+  const slot = hoje + '-' + horaLocalAgora();
+  if (!opt.forcar && st.slot === slot && st.fim) return { ok: true, pulado: 'já feito neste horário' };
+  let itens, leu = false;
+  if (!opt.forcar && st.slot === slot && Array.isArray(st.fila)) itens = st.fila;   // continuação: só lança o que ficou na fila, sem ler o Sicoob de novo
+  else {
+    let debitos;
+    try { ({ debitos } = await lerDebitos(env, de, hoje)); }
+    catch (e) {   // Sicoob fora/limitado: não insiste hoje (as tarifas ficam para amanhã — a janela é de 35 dias)
+      await env.BLING_KV.put('pagar:auto', JSON.stringify({ dia: hoje, slot, fim: true, ultimo: Date.now(), feitos: st.dia === hoje ? st.feitos || 0 : 0, erros: [String(e.message || e).slice(0, 200)] }));
+      throw e;
+    }
+    leu = true;
+    const pend = debitos.filter(x => x.tipo === 'taxa' && tarifaBoleto(x) && !x.ignorado && !x.lancado && !x.vinculo);
+    let existentes = [];
+    if (pend.length) existentes = await pagarListar(env, 'dataVencimento', de, hoje, 2);
+    itens = [];
+    for (const x of pend) {
+      const igual = existentes.find(c => soData(c.vencimento) === x.data && Math.abs(r2(c.valor) - x.valor) < 0.01);
+      if (igual) { await salvarMarca(env, x.chave, { contaId: String(igual.id), por: 'automático (já existia no Bling)' }); continue; }
+      itens.push({ chave: x.chave, data: x.data, valor: x.valor, categoriaId: PAG_CAT.tarifa, tipo: 'taxa',
+        historico: 'Sicoob ' + brData(x.data) + ' - ' + x.desc + (x.compl ? ' - ' + x.compl : '') + ' (automático)' });
+    }
   }
-  const lote = itens.slice(0, PAG_AUTO_MAX);
+  const lote = itens.slice(0, PAG_AUTO_MAX), resto = itens.slice(lote.length);
   const r = lote.length ? await pagarLancar(env, { itens: lote, usuario: 'automático' }) : { ok: true, itens: [] };
   const erros = (r.itens || []).filter(x => !x.ok);
-  const fim = itens.length <= PAG_AUTO_MAX;
-  await env.BLING_KV.put('pagar:auto', JSON.stringify({ dia: hoje, slot, fim, ultimo: Date.now(), feitos: (st.dia === hoje ? st.feitos || 0 : 0) + (r.itens || []).filter(x => x.ok).length,
-    erros: erros.map(e => e.erro).slice(0, 5) }));
+  await env.BLING_KV.put('pagar:auto', JSON.stringify({ dia: hoje, slot, fim: !resto.length, fila: resto, leitura: leu ? Date.now() : st.leitura, ultimo: Date.now(),
+    feitos: (st.dia === hoje ? st.feitos || 0 : 0) + (r.itens || []).filter(x => x.ok).length, erros: erros.map(e => e.erro).slice(0, 5) }));
   if (erros.length) await registrarErro(env, 'Tarifas automáticas: ' + erros[0].erro);
-  return { ok: !erros.length, lancados: (r.itens || []).filter(x => x.ok).length, restantes: Math.max(0, itens.length - lote.length), erros: erros.map(e => e.erro) };
+  return { ok: !erros.length, lancados: (r.itens || []).filter(x => x.ok).length, restantes: resto.length, erros: erros.map(e => e.erro) };
 }
 
 // POST /pagar/marcar {chave, ignorar?:bool, tipo?:'pix'|'boleto'|'credito'|'taxa'|'outro'|'', contaId?:id|null, usuario}
