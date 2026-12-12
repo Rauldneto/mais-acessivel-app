@@ -22399,6 +22399,36 @@ function raDesenhar(){
     fechar();};
 }
 setInterval(raChecar,60e3);setTimeout(raChecar,8000);
+// Retorno de boletos Sicoob: aviso no app (Raul e Renata) até clicar em "Já vi" — complementa a notificação do Chrome
+var RT={ult:0,r:null};
+function rtChecar(forcar){
+  if(!raPode()||(!forcar&&Date.now()-RT.ult<4*60e3))return;RT.ult=Date.now();
+  var eu=String(STATE.usuarioLogado||'').toLowerCase().trim();
+  blgApi('/retornos').then(function(j){
+    var r=((j&&j.retornos)||[]).filter(function(x){return Date.now()-x.quando<3*86400e3&&!(x.vistos||{})[eu]&&(!x.para||x.para.indexOf(eu)>=0);})[0]||null;
+    RT.r=r;rtDesenhar();}).catch(function(){});
+}
+function rtDesenhar(){
+  var el=document.getElementById('rtAviso'),r=RT.r;
+  if(!r){if(el)el.remove();return;}
+  tefCss();
+  if(!document.getElementById('rtCss')){var st=document.createElement('style');st.id='rtCss';st.textContent='#rtAviso{border-top-color:#2563EB;max-width:380px}#rtAviso .ln{display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:12.5px}';document.head.appendChild(st);}
+  if(!el){el=document.createElement('div');el.id='rtAviso';el.className='tef-toast';document.body.appendChild(el);}
+  var m=function(v){return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});};
+  var esc=function(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
+  var n=r.itens.length,quem=Object.keys(r.vistos||{});
+  el.innerHTML='<h4><span>📄 Retorno de boletos Sicoob · '+n+' pago'+(n>1?'s':'')+' · '+m(r.total)+'</span></h4>'+
+    '<p style="font-size:12px;color:#475569">'+new Date(r.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+
+    (r.modo==='real'?' · baixados no Bling':' · <b style="color:#B91C1C">SIMULAÇÃO: não baixados no Bling</b>')+'</p>'+
+    '<p>'+r.itens.slice(0,6).map(function(c){return '<span class="ln"><span>NF '+esc(c.numero)+' · '+esc(String(c.cliente).slice(0,26))+'</span><b>'+m(c.valor)+'</b></span>';}).join('')+(n>6?'<span style="color:#64748b;font-size:12px">+'+(n-6)+' outro(s)</span>':'')+'</p>'+
+    (quem.length?'<p style="font-size:11.5px;color:#15803d">Já viu: '+esc(quem.join(', '))+'</p>':'')+
+    '<div class="bt"><button class="pri" data-t="ok">✅ Já vi</button><button data-t="ver">Abrir Baixa Contas a Receber</button></div>';
+  el.onclick=function(e){var b=e.target.closest('button');if(!b)return;
+    var id=r.id;RT.r=null;rtDesenhar();
+    blgApi('/retornos/visto',{method:'POST',body:{id:id,usuario:STATE.usuarioLogado||''}}).catch(function(){}).then(function(){rtChecar(true);});
+    if(b.dataset.t==='ver'){BLG.view='';irParaModulo('mod17');}};
+}
+setInterval(rtChecar,60e3);setTimeout(rtChecar,9000);
 function blgCsvSipag(txt){
   var L=String(txt||'').replace(/^﻿/,'').split(/\r?\n/),hi=-1;
   for(var i=0;i<Math.min(L.length,15);i++){if(/Data da transa/i.test(L[i])&&/autoriza/i.test(L[i])){hi=i;break;}}
@@ -23232,7 +23262,7 @@ function pushIniciar(){
     try{localStorage.setItem('pushAdiado',String(Date.now()));}catch(x){}el.remove();};
   document.body.appendChild(el);
 }
-try{if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.tipo==='abrirChat'){irParaModulo('mod25');return;}if(e.data&&e.data.tipo==='abrirOcorrencias'){irParaModulo('mod32');return;}if(e.data&&e.data.tipo==='abrirConciliacao'){BLG.view='';irParaModulo(iniPode('mod17')?'mod17':iniPode('mod22')?'mod22':'inicio');}});}catch(e){}
+try{if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',function(e){if(e.data&&e.data.tipo==='abrirChat'){irParaModulo('mod25');return;}if(e.data&&e.data.tipo==='abrirOcorrencias'){irParaModulo('mod32');return;}if(e.data&&e.data.tipo==='abrirRetornos'){irParaModulo(iniPode('mod17')?'mod17':'inicio');rtChecar(true);return;}if(e.data&&e.data.tipo==='abrirConciliacao'){BLG.view='';irParaModulo(iniPode('mod17')?'mod17':iniPode('mod22')?'mod22':'inicio');}});}catch(e){}
 
 function pagToast(novos){
   tefCss();

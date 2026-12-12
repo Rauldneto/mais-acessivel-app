@@ -135,6 +135,7 @@ const DIAS_CONTAS = 180;                  // contas a receber em aberto emitidas
 
 export default {
   async scheduled(evento, env, ctx) {
+    ctx.waitUntil(retornoFechar(env).catch(e => registrarErro(env, 'Aviso do retorno de boletos: ' + String(e.message || e))));
     ctx.waitUntil(verificarUso(env).catch(() => {}));   // de hora em hora: confere o consumo do plano grátis do Cloudflare
     // 13h e 18h: a rodada é do ECONF automático (envio à Sefaz); nas outras, conferência de PIX e boletos
     if (await econfAgendado(env).catch(e => { registrarErro(env, 'ECONF automático: ' + String(e.message || e)); return false; })) return;
@@ -200,7 +201,7 @@ export default {
       const caminho = new URL(req.url).pathname;
       const modoAuth = env.MODO_AUTH === 'obrigatorio' ? 'obrigatorio' : 'aviso';
       // /push/ultimos é chamado pelo service worker (sem login): confere a chave do navegador na própria rota
-      const L = caminho === '/push/ultimos' ? { papel: 'push' } : await conferirLogin(req);
+      const L = (caminho === '/push/ultimos' || caminho === '/push/visto') ? { papel: 'push' } : await conferirLogin(req);
       const ehAdmin = ROTAS_ADMIN.includes(caminho);
       const falta = !L.papel ? L.motivo : (ehAdmin && L.papel !== 'admin' ? 'rota só de administrador' : '');
       quemLogin = (L.quem && (L.quem.email || L.quem.uid)) || '';
@@ -408,6 +409,15 @@ export default {
       if (url.pathname === '/pagar/conta') return resp(await pagarContaPorId(env, url.searchParams.get('id')));
       if (url.pathname === '/uso') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('uso:estado', 'json')) || { semToken: !env.CF_API_TOKEN }));
       if (url.pathname === '/uso/verificar' && req.method === 'POST') return resp(Object.assign({ ok: true }, await verificarUso(env, true)));
+      if (url.pathname === '/push/visto' && req.method === 'POST') {   // botão "Já vi" da notificação (service worker, sem login): vale a chave do navegador
+        const pch = String(req.headers.get('x-push-chave') || '');
+        const dono = /^[0-9a-f]{64}$/.test(pch) ? await (async () => { const h = await sha256hex(pch); return ((await env.BLING_KV.get('push:subs', 'json')) || []).find(x => x.ch === h); })() : null;
+        if (!dono) return resp({ ok: false, erro: 'Chave de aviso inválida. Abra o app.' }, 401);
+        const b = (await req.json().catch(() => ({}))) || {};
+        return resp(await retornoVisto(env, b.id, dono.usuario));
+      }
+      if (url.pathname === '/retornos') return resp({ ok: true, retornos: ((await env.BLING_KV.get('retornos', 'json')) || []).slice(0, 30), aberto: await env.BLING_KV.get('retorno:aberto', 'json') });
+      if (url.pathname === '/retornos/visto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornoVisto(env, b.id, b.usuario || quemLogin)); }
       if (url.pathname === '/push/chave') return resp({ ok: true, chave: (await vapid(env)).pub });
       if (url.pathname === '/push/inscrever' && req.method === 'POST') {
         const b = (await req.json().catch(() => ({}))) || {};
@@ -1491,11 +1501,12 @@ async function logAcao(env, a) {
   const lista = (await env.BLING_KV.get('acoes', 'json')) || [];
   lista.push(Object.assign({ quando: Date.now() }, a));
   await env.BLING_KV.put('acoes', JSON.stringify(lista.slice(-300)));
+  if (a.acao === 'boleto_pago') await retornoAcumular(env, a).catch(() => {});
   // pagamento confirmado → notificação no Chrome de todos os inscritos (mesmo com o app fechado)
   if (a.acao === 'pix_pago' || a.acao === 'boleto_pago') {
     const t = Date.parse(a.horario || '');
     if (isNaN(t) || Date.now() - t < 2 * 86400e3) {   // não avisa pagamento antigo achado em conferência retroativa
-      try { await pushAvisar(env, { tipo: a.tipo, numero: a.numero || '', valor: Number(a.valor || 0), cliente: a.cliente || a.pagador || '', forma: a.acao === 'boleto_pago' ? 'boleto' : 'PIX' }, await destinosAviso(env, a)); } catch (e) {}
+      try { await pushAvisar(env, { tipo: a.tipo, numero: a.numero || '', valor: Number(a.valor || 0), cliente: a.cliente || a.pagador || '', forma: a.acao === 'boleto_pago' ? 'boleto' : 'PIX' }, await destinosAviso(env, a, a.acao === 'boleto_pago')); } catch (e) {}
     }
   }
 }
@@ -1587,8 +1598,9 @@ function usuarioEhVendedor(usuario, vendedor) {
   const anda = (resto, i) => !resto || tk.slice(i).some((t, j) => resto.startsWith(t) ? anda(resto.slice(t.length), i + j + 1) : (t.startsWith(resto) && resto.length >= 3));
   return anda(nu.slice(tk[0].length), 1);
 }
-async function destinosAviso(env, a) {
-  const quem = new Set(String(env.AVISO_TODOS || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean));
+async function destinosAviso(env, a, semTodos) {
+  // semTodos (boleto): Raul e Renata recebem o RESUMO do retorno (com "Já vi"), não um aviso por boleto
+  const quem = new Set(semTodos ? [] : String(env.AVISO_TODOS || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean));
   if (a.usuarioPix) quem.add(String(a.usuarioPix).toLowerCase());
   let vend = a.vendedor || '';
   if (!vend && a.id) {
@@ -1602,6 +1614,41 @@ async function destinosAviso(env, a) {
     for (const u of usuarios) if (usuarioEhVendedor(u, vend)) quem.add(u);
   }
   return [...quem];
+}
+// ---------------- Retorno de boletos Sicoob: resumo para Raul e Renata, com "Já vi" ----------------
+// Cada boleto pago entra num lote aberto; 5 min sem boleto novo, o lote vira um "retorno" e é avisado.
+async function retornoAcumular(env, a) {
+  const ab = (await env.BLING_KV.get('retorno:aberto', 'json')) || { itens: [], inicio: Date.now() };
+  ab.itens.push({ numero: a.numero || '', cliente: a.cliente || a.pagador || '', valor: Number(a.valor || 0), nn: a.nossoNumero || '', detalhe: String(a.detalhe || '').slice(0, 220) });
+  ab.ult = Date.now();
+  await env.BLING_KV.put('retorno:aberto', JSON.stringify(ab));
+}
+async function retornoFechar(env, forcar) {
+  const ab = await env.BLING_KV.get('retorno:aberto', 'json');
+  if (!ab || !ab.itens || !ab.itens.length) return null;
+  if (!forcar && Date.now() - Number(ab.ult || 0) < 4 * 60e3) return null;
+  await env.BLING_KV.delete('retorno:aberto');
+  const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
+  const total = Math.round(ab.itens.reduce((t, x) => t + x.valor, 0) * 100) / 100;
+  const r = { id: 'ret' + Date.now(), quando: Date.now(), modo, itens: ab.itens, total, para: String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean), vistos: {} };
+  const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
+  lista.unshift(r);
+  await env.BLING_KV.put('retornos', JSON.stringify(lista.slice(0, 60)));
+  const n = r.itens.length;
+  const corpo = n + (n > 1 ? ' boletos pagos' : ' boleto pago') + ' · R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) +
+    (modo === 'real' ? ' · baixados no Bling' : ' · ⚠️ SIMULAÇÃO: não baixados no Bling') + '\n' +
+    r.itens.slice(0, 4).map(x => 'NF ' + x.numero + ' ' + String(x.cliente).slice(0, 22) + ' R$ ' + x.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })).join('\n') + (n > 4 ? '\n+' + (n - 4) + ' outro(s)' : '');
+  try { await pushAvisar(env, { retorno: r.id, uso: true, titulo: '📄 Retorno de boletos Sicoob', cliente: corpo, numero: '', valor: total, forma: '' }, r.para); } catch (e) {}
+  return r;
+}
+async function retornoVisto(env, id, usuario) {
+  const u = String(usuario || '').toLowerCase().trim();
+  if (!u) return { ok: false, erro: 'Sem usuário' };
+  const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
+  const r = lista.find(x => x.id === id);
+  if (!r) return { ok: false, erro: 'Retorno não encontrado' };
+  if (!r.vistos[u]) { r.vistos[u] = Date.now(); await env.BLING_KV.put('retornos', JSON.stringify(lista)); }
+  return { ok: true, vistos: r.vistos };
 }
 // Mudança em configuração importante: avisa o Raul (no Chrome/celular) quando NÃO foi ele nem o Claude que mudou.
 // Também fica registrada nas Ações. AVISO_MUDANCA = quem recebe (padrão: raul).

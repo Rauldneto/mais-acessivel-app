@@ -68,6 +68,12 @@ self.addEventListener('push', function(e) {
       var titulo = a.titulo ? a.titulo : a.teste ? '🔔 Teste de aviso' : a.uso ? '⚠️ Limite do servidor' : '💰 Pagamento confirmado';
       var ref = a.numero ? (a.tipo === 'nota' ? 'NF ' : 'Pedido ') + a.numero + ' · ' : '';
       var corpo = a.uso ? a.cliente : a.teste ? (a.cliente || 'Os avisos de pagamento estão funcionando neste computador.') : ref + 'R$ ' + brl(a.valor) + (a.cliente ? ' · ' + a.cliente : '') + (a.forma ? ' (' + a.forma + ')' : '');
+      if (a.retorno) {   // retorno de boletos Sicoob: fica na tela até clicar e tem o botão "Já vi"
+        await self.registration.showNotification(titulo, { body: corpo, tag: a.id, icon: 'logo.jpg', requireInteraction: true,
+          actions: [{ action: 'visto', title: '✅ Já vi' }, { action: 'abrir', title: 'Abrir no app' }],
+          data: { url: new URL('./#retornos', self.registration.scope).href, tipo: 'abrirRetornos', retorno: a.retorno } });
+        continue;
+      }
       await self.registration.showNotification(titulo, { body: corpo, tag: a.id, icon: 'logo.jpg', data: { url: new URL('./#bling', self.registration.scope).href } });
     }
     await vistosGravar(vistos);
@@ -76,6 +82,13 @@ self.addEventListener('push', function(e) {
 });
 self.addEventListener('notificationclick', function(e) {
   e.notification.close();
+  var dd = e.notification.data || {};
+  if (dd.retorno && e.action === 'visto') {   // "Já vi": registra no servidor quem viu, sem abrir o app
+    e.waitUntil((async function() {
+      try { var u = await pushServidor(), ch = await pushChave(); if (u) await fetch(u + '/push/visto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-push-chave': ch }, body: JSON.stringify({ id: dd.retorno }) }); } catch (err) {}
+    })());
+    return;
+  }
   var alvo = (e.notification.data && e.notification.data.url) || self.registration.scope;
   e.waitUntil((async function() {
     var abas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
