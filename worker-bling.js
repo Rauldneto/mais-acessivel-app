@@ -418,6 +418,7 @@ export default {
         return resp(await retornoVisto(env, b.id, dono.usuario));
       }
       if (url.pathname === '/receber/duplicidade') return resp(req.method === 'POST' ? await vigiarDuplicidade(env, true) : Object.assign({ ok: true }, (await env.BLING_KV.get('dup:ultima', 'json')) || {}));
+      if (url.pathname === '/retornos/reconstruir' && req.method === 'POST') return resp(await retornosReconstruir(env, Number(((await req.json().catch(() => ({}))) || {}).dias || 45)));
       if (url.pathname === '/retornos') return resp({ ok: true, retornos: ((await env.BLING_KV.get('retornos', 'json')) || []).slice(0, 30), aberto: await env.BLING_KV.get('retorno:aberto', 'json') });
       if (url.pathname === '/retornos/visto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornoVisto(env, b.id, b.usuario || quemLogin)); }
       if (url.pathname === '/push/chave') return resp({ ok: true, chave: (await vapid(env)).pub });
@@ -1692,6 +1693,41 @@ async function retornoFechar(env, forcar) {
     r.itens.slice(0, 4).map(x => (x.status === 'pendente' || x.status === 'erro' ? '❌ ' : '') + (x.numero ? 'NF ' + x.numero : 'Boleto ' + x.nn) + ' ' + String(x.cliente).slice(0, 22) + ' R$ ' + brl2(x.pago)).join('\n') + (n > 4 ? '\n+' + (n - 4) + ' outro(s)' : '');
   try { await pushAvisar(env, { retorno: r.id, uso: true, titulo: (ruins ? '⚠️ ' : '📄 ') + 'Retorno de boletos Sicoob nº ' + seq, cliente: corpo, numero: '', valor: total, forma: '' }, r.para); } catch (e) {}
   return r;
+}
+// Reconstrói o histórico de retornos a partir do que o app já guardava (boletos liquidados por dia de crédito)
+async function retornosReconstruir(env, dias) {
+  const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
+  const ja = new Set(lista.filter(r => r.dia).map(r => r.dia));
+  const hoje = hojeLocal(), novos = [];
+  for (let k = Math.min(Number(dias || 45), 90); k >= 1; k--) {
+    const dia = somaDias(hoje, -k);
+    if (ja.has(dia)) continue;
+    const l = (await env.BLING_KV.get('bolliq:' + dia, 'json')) || [];
+    if (!l.length) continue;
+    const itens = [];
+    for (const y of l) {
+      const marca = await env.BLING_KV.get('bolpago:' + y.nn);
+      const pend = marca === 'pendente' ? await env.BLING_KV.get('bolpend:' + y.nn, 'json') : null;
+      const status = marca === 'pendente' ? (pend && pend.resolvido ? 'baixado' : 'pendente') : marca === 'bling-conta' ? 'bling-conta' : marca === 'ja-recebida' ? 'ja-recebida' : (y.contaId || /^\d+$/.test(String(marca || ''))) ? 'baixado' : 'pendente';
+      itens.push({ nn: y.nn, seu: y.seu || '', numero: y.numero || '', contaId: y.contaId || (/^\d+$/.test(String(marca || '')) ? Number(marca) : 0), cliente: y.nome || '', pagador: y.nome || '', doc: y.doc || '',
+        venc: y.venc || '', liq: y.liq || '', credito: y.credito || dia, atraso: diasAtraso(y.liq, y.venc), valorTitulo: Number(y.titulo || 0), pago: Number(y.pago || 0),
+        mora: r2(Number(y.juros || 0) + Number(y.multa || 0)), multa: Number(y.multa || 0), desconto: Number(y.desconto || 0), tarifa: Number(y.tarifa || 0), status,
+        resultado: status === 'pendente' ? 'NÃO BATEU com conta do Bling' + (pend && pend.motivo ? ': ' + pend.motivo : '') + ' — veja em "Boletos sem vínculo".'
+          : status === 'bling-conta' ? 'Boleto da Bling Conta: a própria Bling dá a baixa.' : status === 'ja-recebida' ? 'A conta já estava Recebida no Bling (nada feito).'
+          : 'Vinculado à conta ' + (y.contaId || marca) + ' do Bling' + (pend && pend.resolvido ? ' (vinculado à mão em "Boletos sem vínculo")' : '') + '.',
+        fonte: 'histórico (reconstruído)' });
+    }
+    const cont = {}; itens.forEach(x => { cont[x.status] = (cont[x.status] || 0) + 1; });
+    novos.push({ id: 'retd' + dia.replace(/-/g, ''), dia, inicio: Date.parse(dia + 'T09:00:00-03:00'), quando: Date.parse(dia + 'T09:00:00-03:00'), modo: '', reconstruido: true,
+      itens, total: r2(itens.reduce((t, x) => t + x.pago, 0)), cont, para: [], vistos: {} });
+  }
+  if (!novos.length) return { ok: true, novos: 0 };
+  const todos = lista.concat(novos).sort((a, b) => b.quando - a.quando);
+  // numeração pela ordem cronológica
+  todos.slice().reverse().forEach((r, i) => { r.num = i + 1; });
+  await env.BLING_KV.put('retorno:seq', String(todos.length));
+  await env.BLING_KV.put('retornos', JSON.stringify(todos.slice(0, 200)));
+  return { ok: true, novos: novos.length };
 }
 async function retornoVisto(env, id, usuario) {
   const u = String(usuario || '').toLowerCase().trim();
