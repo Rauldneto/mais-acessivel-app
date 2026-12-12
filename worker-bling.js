@@ -3277,7 +3277,26 @@ function categoriaTaxa(desc) {
 }
 async function chaveDebito(t) { return (await sha256hex([t.data, t.valor.toFixed(2), t.doc, t.desc, t.ndoc, t.seq].join('|'))).slice(0, 20); }
 
+// ===== Extrato Sicoob: UMA leitura serve para tudo =====
+// Todas as rotinas (tarifas, baixa do Contas a Pagar, baixa do Contas a Receber, telas do app) pedem o extrato por aqui.
+// O servidor busca o MÊS INTEIRO uma vez, guarda por 50 min e entrega a cada rotina só os dias que ela pediu.
+// Assim, num mesmo horário, o Sicoob é consultado 1 vez por mês de extrato (2 se tiver linha agrupada), não uma por rotina.
+const EXTR_CACHE_MIN = 50, EXTR_MEM = {};
 async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
+  const chave = 'extr:' + ano + '-' + String(mes).padStart(2, '0') + ':' + (semAgrupar ? 's' : 'a');
+  const hoje = hojeLocal(), mesAtual = hoje.slice(0, 7) === ano + '-' + String(mes).padStart(2, '0');
+  const dFim = mesAtual ? +hoje.slice(8) : new Date(Date.UTC(+ano, +mes, 0)).getUTCDate();
+  let c = EXTR_MEM[chave];
+  if (!c || Date.now() - c.em > EXTR_CACHE_MIN * 60000) c = await env.BLING_KV.get(chave, 'json').catch(() => null);
+  if (!c || Date.now() - c.em > EXTR_CACHE_MIN * 60000 || c.dFim < Math.min(+d2, dFim)) {
+    const lista = await sicoobExtratoApi(env, mes, ano, 1, dFim, semAgrupar);
+    c = { em: Date.now(), dFim, lista };
+    await env.BLING_KV.put(chave, JSON.stringify(c), { expirationTtl: EXTR_CACHE_MIN * 60 }).catch(() => {});
+  }
+  EXTR_MEM[chave] = c;
+  return (c.lista || []).filter(t => { const d = soData(t.data || t.dataLote); if (!d) return true; const n = +d.slice(8); return n >= +d1 && n <= +d2; });
+}
+async function sicoobExtratoApi(env, mes, ano, d1, d2, semAgrupar) {
   if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) throw new Error('Sicoob ainda não ativado no Worker.');
   // disjuntor: depois de 429 (limite) ou 5xx (Sicoob fora do ar), nenhuma rotina consulta o extrato até a pausa acabar
   const pausa = await env.BLING_KV.get('sicoob:pausa:extrato', 'json').catch(() => null);
