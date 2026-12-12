@@ -304,7 +304,9 @@ export default {
       }
       if (url.pathname === '/modo' && req.method === 'POST') {
         const b = (await req.json().catch(() => ({}))) || {};
-        const modo = b.modo === 'real' ? 'real' : 'simulacao';
+        // só muda com pedido explícito (antes, uma chamada sem corpo virava SIMULAÇÃO sem ninguém perceber — 07/12/2026)
+        if (b.modo !== 'real' && b.modo !== 'simulacao') return resp({ ok: false, erro: 'Informe modo: real ou simulacao.' }, 400);
+        const modo = b.modo;
         await env.BLING_KV.put('modo', modo);
         await logAcao(env, { acao: 'modo', modo, detalhe: 'Baixa automática no Bling: ' + (modo === 'real' ? 'MODO REAL (executa no Bling)' : 'SIMULAÇÃO') + (b.usuario ? ' — por ' + String(b.usuario).slice(0, 60) : '') });
         return resp({ ok: true, modo });
