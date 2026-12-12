@@ -153,6 +153,14 @@ export default {
     if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 15 && minAgora < 30) {
       ctx.waitUntil(pagarAutoCruzar(env).catch(e => registrarErro(env, 'Cruzamento automático (pagar): ' + String(e.message || e)))); return;
     }
+    // Vigia: a baixa automática NÃO pode ficar em simulação sem o Raul saber (aviso 1x por dia, 08h)
+    if (horaAgora === 8 && minAgora < 10) {
+      const k = 'vigia:modo:' + hojeLocal();
+      if (!(await env.BLING_KV.get(k)) && ((await env.BLING_KV.get('modo')) || 'simulacao') !== 'real') {
+        await env.BLING_KV.put(k, '1', { expirationTtl: 2 * 86400 });
+        ctx.waitUntil(avisarMudanca(env, '⚠️ Atenção: a baixa automática no Bling está em SIMULAÇÃO — os pagamentos reconhecidos NÃO estão sendo baixados.', 'vigia'));
+      }
+    }
     // 08h10: relatório do que venceu no dia útil anterior e não foi pago (aviso para Raul e Renata no app)
     if (horaAgora === 8 && minAgora >= 10) {
       const ra = await env.BLING_KV.get('relatraso:' + hojeLocal(), 'json');
@@ -166,6 +174,7 @@ export default {
       .then(() => verificarBoletos(env)).catch(e => registrarErro(env, 'Boletos: ' + String(e.message || e))));
   },
   async fetch(req, env, ctx) {
+    let quemLogin = '';   // e-mail/uid de quem chamou (login do app), para registrar quem mudou o quê
     const origem = req.headers.get('Origin') || '';
     const okOrigem = ORIGENS.includes(origem);
     const cors = {
@@ -194,11 +203,13 @@ export default {
       const L = caminho === '/push/ultimos' ? { papel: 'push' } : await conferirLogin(req);
       const ehAdmin = ROTAS_ADMIN.includes(caminho);
       const falta = !L.papel ? L.motivo : (ehAdmin && L.papel !== 'admin' ? 'rota só de administrador' : '');
+      quemLogin = (L.quem && (L.quem.email || L.quem.uid)) || '';
       if (falta) {
         const item = { em: new Date().toISOString(), rota: req.method + ' ' + caminho, motivo: falta, modo: modoAuth,
           quem: (L.quem && (L.quem.email || L.quem.uid)) || '', ip: req.headers.get('CF-Connecting-IP') || '', pais: (req.cf && req.cf.country) || '', ua: String(req.headers.get('User-Agent') || '').slice(0, 80) };
         console.log(JSON.stringify({ seg: 'SEM ACESSO', ...item }));
         ctx.waitUntil(registrarSemAcesso(env, item));
+        if (ehAdmin && req.method === 'POST') ctx.waitUntil(avisarMudanca(env, '🚫 Tentativa BLOQUEADA de alterar configuração (' + caminho + ')' + (item.quem ? ' por ' + item.quem : ' sem login') + (item.ip ? ' · IP ' + item.ip + (item.pais ? ' (' + item.pais + ')' : '') : ''), item.quem || 'desconhecido'));
         if (modoAuth === 'obrigatorio') return resp({ ok: false, erro: 'Entre no app Mais Acessível para usar esta função (' + falta + ').', login: true }, (L.papel || L.quem) ? 403 : 401);
       }
       if (caminho === '/seguranca/log') {
@@ -226,6 +237,7 @@ export default {
         return resp({ ok: true, url: AUTH_URL + '?response_type=code&client_id=' + encodeURIComponent(env.BLING_CLIENT_ID) + '&state=' + state });
       }
       if (url.pathname === '/oauth/troca' && req.method === 'POST') {
+        ctx.waitUntil(avisarMudanca(env, '⚠️ A conexão com o Bling foi refeita (nova autorização) — por ' + (quemLogin || 'desconhecido'), quemLogin));
         const b = await req.json();
         if (!b || !b.code || !b.state) return resp({ ok: false, erro: 'Faltou code/state' }, 400);
         const st = await env.BLING_KV.get('state:' + b.state);
@@ -307,7 +319,10 @@ export default {
         // só muda com pedido explícito (antes, uma chamada sem corpo virava SIMULAÇÃO sem ninguém perceber — 07/12/2026)
         if (b.modo !== 'real' && b.modo !== 'simulacao') return resp({ ok: false, erro: 'Informe modo: real ou simulacao.' }, 400);
         const modo = b.modo;
+        const antes = (await env.BLING_KV.get('modo')) || 'simulacao';
         await env.BLING_KV.put('modo', modo);
+        const quemMudou = String(b.usuario || '').trim() || quemLogin || 'desconhecido (sem usuário)';
+        if (antes !== modo) ctx.waitUntil(avisarMudanca(env, '⚠️ Baixa automática no Bling mudou para ' + (modo === 'real' ? 'MODO REAL' : 'SIMULAÇÃO (não baixa mais no Bling)') + ' — por ' + quemMudou, quemMudou));
         await logAcao(env, { acao: 'modo', modo, detalhe: 'Baixa automática no Bling: ' + (modo === 'real' ? 'MODO REAL (executa no Bling)' : 'SIMULAÇÃO') + (b.usuario ? ' — por ' + String(b.usuario).slice(0, 60) : '') });
         return resp({ ok: true, modo });
       }
@@ -480,7 +495,10 @@ export default {
       if (url.pathname === '/econf/pendentes') {
         return resp(Object.assign({ ok: true }, await econfPendentes(env)));
       }
-      if (url.pathname === '/econf/certificado' && req.method === 'POST') return resp(await econfGuardarCertificado(env, await req.json().catch(() => null)));
+      if (url.pathname === '/econf/certificado' && req.method === 'POST') {
+        ctx.waitUntil(avisarMudanca(env, '⚠️ Certificado digital (ECONF) foi trocado no servidor — por ' + (quemLogin || 'desconhecido'), quemLogin));
+        return resp(await econfGuardarCertificado(env, await req.json().catch(() => null)));
+      }
       if (url.pathname === '/econf/painel') return resp(Object.assign({ ok: true }, await econfPainel(env)));
       if (url.pathname === '/tef/alertas') {
         const l = (await env.BLING_KV.get('tef:alertas', 'json')) || [];
@@ -1584,6 +1602,15 @@ async function destinosAviso(env, a) {
     for (const u of usuarios) if (usuarioEhVendedor(u, vend)) quem.add(u);
   }
   return [...quem];
+}
+// Mudança em configuração importante: avisa o Raul (no Chrome/celular) quando NÃO foi ele nem o Claude que mudou.
+// Também fica registrada nas Ações. AVISO_MUDANCA = quem recebe (padrão: raul).
+async function avisarMudanca(env, texto, quem) {
+  const q = String(quem || '').toLowerCase();
+  await logAcao(env, { acao: 'mudanca_config', detalhe: texto, quem: quem || '' }).catch(() => {});
+  if (/^(raul|rauldias|claude)\b/.test(q) || q.startsWith('rauldias@')) return;
+  const para = String(env.AVISO_MUDANCA || 'raul').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+  try { await pushAvisar(env, { uso: true, titulo: '🔐 Mudança no app Mais Acessível', cliente: texto, numero: '', valor: 0, forma: '' }, para); } catch (e) {}
 }
 async function pushAvisar(env, aviso, so) {
   const fila = (await env.BLING_KV.get('push:fila', 'json')) || [];
