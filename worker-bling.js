@@ -418,7 +418,7 @@ export default {
         return resp(await retornoVisto(env, b.id, dono.usuario));
       }
       if (url.pathname === '/receber/duplicidade') return resp(req.method === 'POST' ? await vigiarDuplicidade(env, true) : Object.assign({ ok: true }, (await env.BLING_KV.get('dup:ultima', 'json')) || {}));
-      if (url.pathname === '/retornos/reconstruir' && req.method === 'POST') return resp(await retornosReconstruir(env, Number(((await req.json().catch(() => ({}))) || {}).dias || 45)));
+      if (url.pathname === '/retornos/reconstruir' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornosReconstruir(env, Number(b.dias || 45), !!b.refazer)); }
       if (url.pathname === '/retornos') return resp({ ok: true, retornos: ((await env.BLING_KV.get('retornos', 'json')) || []).slice(0, 30), aberto: await env.BLING_KV.get('retorno:aberto', 'json') });
       if (url.pathname === '/retornos/visto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornoVisto(env, b.id, b.usuario || quemLogin)); }
       if (url.pathname === '/push/chave') return resp({ ok: true, chave: (await vapid(env)).pub });
@@ -1695,10 +1695,14 @@ async function retornoFechar(env, forcar) {
   return r;
 }
 // Reconstrói o histórico de retornos a partir do que o app já guardava (boletos liquidados por dia de crédito)
-async function retornosReconstruir(env, dias) {
+async function retornosReconstruir(env, dias, refazer) {
   const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
   const ja = new Set(lista.filter(r => r.dia).map(r => r.dia));
   const hoje = hojeLocal(), novos = [];
+  // o que foi feito com cada boleto (log de ações): baixa real, simulação ou erro
+  const feito = {};
+  ((await env.BLING_KV.get('acoes', 'json')) || []).forEach(a => { if (a.acao === 'baixa' && a.nossoNumero) feito[a.nossoNumero] = a; });
+  if (refazer) { for (let i = lista.length - 1; i >= 0; i--) if (lista[i].reconstruido) lista.splice(i, 1); ja.clear(); lista.filter(r => r.dia).forEach(r => ja.add(r.dia)); }
   for (let k = Math.min(Number(dias || 45), 90); k >= 1; k--) {
     const dia = somaDias(hoje, -k);
     if (ja.has(dia)) continue;
@@ -1708,13 +1712,18 @@ async function retornosReconstruir(env, dias) {
     for (const y of l) {
       const marca = await env.BLING_KV.get('bolpago:' + y.nn);
       const pend = marca === 'pendente' ? await env.BLING_KV.get('bolpend:' + y.nn, 'json') : null;
-      const status = marca === 'pendente' ? (pend && pend.resolvido ? 'baixado' : 'pendente') : marca === 'bling-conta' ? 'bling-conta' : marca === 'ja-recebida' ? 'ja-recebida' : (y.contaId || /^\d+$/.test(String(marca || ''))) ? 'baixado' : 'pendente';
+      const fz = feito[y.nn];
+      let status = marca === 'pendente' ? (pend && pend.resolvido ? 'baixado' : 'pendente') : marca === 'bling-conta' ? 'bling-conta' : marca === 'ja-recebida' ? 'ja-recebida' : (y.contaId || /^\d+$/.test(String(marca || ''))) ? 'vinculado' : 'pendente';
+      if (status === 'vinculado' && fz) status = fz.modo !== 'real' ? 'simulado' : /^ERRO/i.test(String(fz.resultado || '')) ? 'erro' : /^ok/i.test(String(fz.resultado || '')) ? 'baixado' : 'ja-recebida';
       itens.push({ nn: y.nn, seu: y.seu || '', numero: y.numero || '', contaId: y.contaId || (/^\d+$/.test(String(marca || '')) ? Number(marca) : 0), cliente: y.nome || '', pagador: y.nome || '', doc: y.doc || '',
         venc: y.venc || '', liq: y.liq || '', credito: y.credito || dia, atraso: diasAtraso(y.liq, y.venc), valorTitulo: Number(y.titulo || 0), pago: Number(y.pago || 0),
         mora: r2(Number(y.juros || 0) + Number(y.multa || 0)), multa: Number(y.multa || 0), desconto: Number(y.desconto || 0), tarifa: Number(y.tarifa || 0), status,
         resultado: status === 'pendente' ? 'NÃO BATEU com conta do Bling' + (pend && pend.motivo ? ': ' + pend.motivo : '') + ' — veja em "Boletos sem vínculo".'
           : status === 'bling-conta' ? 'Boleto da Bling Conta: a própria Bling dá a baixa.' : status === 'ja-recebida' ? 'A conta já estava Recebida no Bling (nada feito).'
-          : 'Vinculado à conta ' + (y.contaId || marca) + ' do Bling' + (pend && pend.resolvido ? ' (vinculado à mão em "Boletos sem vínculo")' : '') + '.',
+          : status === 'simulado' ? 'SIMULAÇÃO: a baixa NÃO foi feita no Bling. ' + ((fz && fz.detalhe) || '')
+          : status === 'erro' ? 'ERRO na baixa: ' + String((fz && fz.resultado) || '') + ' — ' + ((fz && fz.detalhe) || '')
+          : status === 'baixado' && fz ? String(fz.resultado || 'ok') + ' — ' + (fz.detalhe || '')
+          : 'Vinculado à conta ' + (y.contaId || marca) + ' do Bling' + (pend && pend.resolvido ? ' (vinculado à mão em "Boletos sem vínculo")' : '') + ' (registro antigo, sem o detalhe da baixa).',
         fonte: 'histórico (reconstruído)' });
     }
     const cont = {}; itens.forEach(x => { cont[x.status] = (cont[x.status] || 0) + 1; });
