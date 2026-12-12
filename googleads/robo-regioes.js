@@ -218,8 +218,13 @@ function aplicaAprovadas(ss, tz) {
   });
 }
 function campanha(nome) {
-  var it = AdsApp.campaigns().withCondition("campaign.name = '" + String(nome).replace(/'/g, "\\'") + "'").get();
-  if (!it.hasNext()) throw new Error('campanha não encontrada: ' + nome); return it.next();
+  var cond = "campaign.name = '" + String(nome).replace(/'/g, "\\'") + "'";
+  var it = AdsApp.campaigns().withCondition(cond).get();
+  if (it.hasNext()) return it.next();
+  // Performance Max não aparece em AdsApp.campaigns(): procurar também lá (só pausar/ativar/orçamento)
+  it = AdsApp.performanceMaxCampaigns().withCondition(cond).get();
+  if (it.hasNext()) return it.next();
+  throw new Error('campanha não encontrada: ' + nome);
 }
 function semAc(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 function executa(ac) {
