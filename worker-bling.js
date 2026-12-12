@@ -1909,13 +1909,15 @@ async function executarBaixa(env, contaId, valor, data, reg) {
   // se alguém já baixou essa conta no Bling (à mão), não baixa de novo
   const atual = ((await bling(env, '/contas/receber/' + contaId).catch(() => null)) || {}).data;
   if (atual && ![1, 3].includes(Number(atual.situacao))) return 'já estava baixada no Bling (nada feito)';
-  // campos do Bling (API v3, ContasBaixarContaDTO): valorRecebido = parte da conta que está sendo quitada;
-  // juros, acréscimo (multa) e desconto vão separados — igual ao recebimento que a Bling Conta grava.
+  // campos do Bling (API v3, ContasBaixarContaDTO): valorRecebido = TOTAL que entrou (parcela + juros + multa − desconto);
+  // juros, acréscimo (multa) e desconto vão informados à parte. Conferido em 11/12/2026: com valorRecebido só da parcela,
+  // o Bling deixava a conta "parcialmente recebida" com saldo = juros (o retorno do Sicoob no Bling grava o total).
   // A tarifa do boleto NÃO entra aqui: já é lançada sozinha como "Tarifa bancária" a partir do extrato (não duplica).
   const cent = v => Math.round(Number(v || 0) * 100) / 100;
   const hist = reg.historico ? ((reg.historicoConta && atual && atual.historico ? String(atual.historico).trim() + ' - ' : '') + reg.historico)
     : ('PIX ' + (reg.txid || 'direto') + ' - app Mais Acessível');
-  const corpo = { data, usarDataVencimento: false, portador: { id: PORTADOR_SICOOB }, historico: hist.slice(0, 1990), valorRecebido: cent(valor),
+  const corpo = { data, usarDataVencimento: false, portador: { id: PORTADOR_SICOOB }, historico: hist.slice(0, 1990),
+    valorRecebido: cent(Number(valor || 0) + Number((reg.juros != null ? reg.juros : reg.juro) || 0) + Number(reg.acrescimo || 0) - Number(reg.desconto || 0)),
     juros: cent(reg.juros != null ? reg.juros : reg.juro), acrescimo: cent(reg.acrescimo), desconto: cent(reg.desconto), tarifa: 0 };
   const cat = atual && atual.categoria && atual.categoria.id;
   if (cat) corpo.categoria = { id: cat };
