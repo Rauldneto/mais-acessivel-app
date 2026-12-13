@@ -22481,7 +22481,9 @@ function retTela(){
     if(ab){
       h+='<tr><td colspan="8" style="padding:10px 6px 16px;background:#fff">'+
         '<div style="font-size:12px;color:#475569;margin-bottom:8px">Retorno nº '+(r.num||'—')+' · lido entre '+dh(r.inicio)+' e '+dh(r.quando)+(r.reconstruido?' · reconstruído do histórico do app':' · modo '+(r.modo==='real'?'Real':'Simulação'))+
-        (vistos.length?' · visto por '+vistos.map(function(u){return blgEsc(u)+' ('+dh(r.vistos[u])+')';}).join(', '):'')+'</div>';
+        (vistos.length?' · visto por '+vistos.map(function(u){return blgEsc(u)+' ('+dh(r.vistos[u])+')';}).join(', '):'')+
+        (r.conferido?' · <b>conferido no Bling em '+dh(r.conferido)+'</b>':r.conferirEm?' · conferência no Bling às '+dh(r.conferirEm):'')+
+        ' <button class="blg-btn" data-a="rtConferir" data-k="'+blgEsc(r.id)+'" style="padding:3px 10px;margin-left:6px">🔎 Conferir no Bling agora</button></div>';
       r.itens.forEach(function(x){
         var st=ST[x.status]||['• '+(x.status||'—'),'#334155','#f8fafc'],ruim=x.status==='pendente'||x.status==='erro';
         var lin=function(k,v){return '<div><span style="color:#64748b">'+k+':</span> <b>'+v+'</b></div>';};
@@ -23762,6 +23764,7 @@ function blgAcao(a){
   if(a==='rtAbrir'){RTB.aberto=RTB.aberto===BLG._k?null:BLG._k;blgDraw();return;}
   if(a==='rtVisto'){var idv=BLG._k;blgApi('/retornos/visto',{method:'POST',body:{id:idv,usuario:STATE.usuarioLogado||''}}).then(function(){retCarregar();retChecar(true);});return;}
   if(a==='rtAtualizar'){retCarregar();return;}
+  if(a==='rtConferir'){var idc=BLG._k;blgApi('/retornos/conferir',{method:'POST',body:{id:idc}}).then(function(r){alert(r&&r.ok?('Conferido no Bling: '+r.baixadas+' baixada(s)'+(r.abertas?' · ⚠️ '+r.abertas+' ainda em aberto':' · tudo baixado ✅')):('Não consegui conferir: '+((r&&r.erro)||'erro')));retCarregar();});return;}
   if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
   if(a==='retroativo'){BLG.retroCarr=true;blgDraw();blgApi('/pagamentos/retroativo',{method:'POST',body:{dias:10}}).then(function(r){BLG.retroCarr=false;BLG.retroMsg=r&&r.ok?('Últimos '+r.dias+' dias: '+r.novos+' pagamento(s) vinculado(s) sozinho(s), '+r.pendentes+' para você vincular.'):('Erro: '+((r&&r.erro)||'?'));blgCarregar(true);}).catch(function(e){BLG.retroCarr=false;BLG.retroMsg='Erro: '+e;blgDraw();});return;}
   if(a==='marcar'){var pp=(BLG.pend||[])[BLG._i];if(!pp)return;if(BLG.stage[pp.e2e]===BLG._k)delete BLG.stage[pp.e2e];else BLG.stage[pp.e2e]=BLG._k;blgDraw();return;}

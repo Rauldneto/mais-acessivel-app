@@ -136,6 +136,7 @@ const DIAS_CONTAS = 180;                  // contas a receber em aberto emitidas
 export default {
   async scheduled(evento, env, ctx) {
     ctx.waitUntil(retornoFechar(env).catch(e => registrarErro(env, 'Aviso do retorno de boletos: ' + String(e.message || e))));
+    ctx.waitUntil(retornoConferir(env).catch(e => registrarErro(env, 'Conferência do retorno no Bling: ' + String(e.message || e))));   // 30 min depois de cada retorno, 1 vez
     if (new Date().getUTCMinutes() >= 50 && new Date().getUTCMinutes() < 55) ctx.waitUntil(vigiarDuplicidade(env).catch(e => registrarErro(env, 'Vigia de duplicidade: ' + String(e.message || e))));
     ctx.waitUntil(verificarUso(env).catch(() => {}));   // de hora em hora: confere o consumo do plano grátis do Cloudflare
     ctx.waitUntil(vigiarPonte(env).catch(() => {}));    // a cada 5 min: a ponte do Sicoob (VPS) responde? A1 perto de vencer?
@@ -159,7 +160,7 @@ export default {
     // Vigia: a baixa automática NÃO pode ficar em simulação sem o Raul saber (aviso 1x por dia, 08h)
     if (horaAgora === 8 && minAgora < 10) {
       const k = 'vigia:modo:' + hojeLocal();
-      if (!(await env.BLING_KV.get(k)) && ((await env.BLING_KV.get('modo')) || 'simulacao') !== 'real') {
+      if (!(await env.BLING_KV.get(k)) && 'real' !== 'real') {
         await env.BLING_KV.put(k, '1', { expirationTtl: 2 * 86400 });
         ctx.waitUntil(avisarMudanca(env, '⚠️ Atenção: a baixa automática no Bling está em SIMULAÇÃO — os pagamentos reconhecidos NÃO estão sendo baixados.', 'vigia'));
       }
@@ -313,16 +314,17 @@ export default {
       if (url.pathname === '/pagamentos') {
         let acoes = (await env.BLING_KV.get('acoes', 'json')) || [];
         if (acoes.some(x => x.acao === 'erro')) { acoes = acoes.filter(x => x.acao !== 'erro'); await env.BLING_KV.put('acoes', JSON.stringify(acoes)); }
-        const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
+        const modo = 'real';
         const ult = await env.BLING_KV.get('pix:ultimaVerificacao');
         return resp({ ok: true, modo, ultimaVerificacao: ult ? Number(ult) : 0, acoes: acoes.slice(-100).reverse() });
       }
       if (url.pathname === '/modo' && req.method === 'POST') {
         const b = (await req.json().catch(() => ({}))) || {};
         // só muda com pedido explícito (antes, uma chamada sem corpo virava SIMULAÇÃO sem ninguém perceber — 07/12/2026)
-        if (b.modo !== 'real' && b.modo !== 'simulacao') return resp({ ok: false, erro: 'Informe modo: real ou simulacao.' }, 400);
+        // Regra do Raul (13/12/2026): NÃO existe mais simulação. A baixa automática é sempre real; ninguém liga simulação pelo app.
+        if (b.modo !== 'real') return resp({ ok: false, erro: 'A simulação foi desativada: a baixa automática é sempre real.' }, 400);
         const modo = b.modo;
-        const antes = (await env.BLING_KV.get('modo')) || 'simulacao';
+        const antes = 'real';
         await env.BLING_KV.put('modo', modo);
         const quemMudou = String(b.usuario || '').trim() || quemLogin || 'desconhecido (sem usuário)';
         if (antes !== modo) ctx.waitUntil(avisarMudanca(env, '⚠️ Baixa automática no Bling mudou para ' + (modo === 'real' ? 'MODO REAL' : 'SIMULAÇÃO (não baixa mais no Bling)') + ' — por ' + quemMudou, quemMudou));
@@ -420,6 +422,7 @@ export default {
         return resp(await retornoVisto(env, b.id, dono.usuario));
       }
       if (url.pathname === '/receber/duplicidade') return resp(req.method === 'POST' ? await vigiarDuplicidade(env, true) : Object.assign({ ok: true }, (await env.BLING_KV.get('dup:ultima', 'json')) || {}));
+      if (url.pathname === '/retornos/conferir' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp((await retornoConferir(env, b.id)) || { ok: false, erro: 'Retorno não encontrado.' }); }
       if (url.pathname === '/retornos/reconstruir' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornosReconstruir(env, Number(b.dias || 45), !!b.refazer)); }
       if (url.pathname === '/retornos') return resp({ ok: true, retornos: ((await env.BLING_KV.get('retornos', 'json')) || []).slice(0, 30), aberto: await env.BLING_KV.get('retorno:aberto', 'json') });
       if (url.pathname === '/retornos/visto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornoVisto(env, b.id, b.usuario || quemLogin)); }
@@ -1737,12 +1740,12 @@ async function retornoFechar(env, forcar) {
   if (!ab || !ab.itens || !ab.itens.length) return null;
   if (!forcar && Date.now() - Number(ab.ult || 0) < 4 * 60e3) return null;
   await env.BLING_KV.delete('retorno:aberto');
-  const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
+  const modo = 'real';
   const total = Math.round(ab.itens.reduce((t, x) => t + Number(x.pago || x.valor || 0), 0) * 100) / 100;
   const seq = Number((await env.BLING_KV.get('retorno:seq')) || 0) + 1;
   await env.BLING_KV.put('retorno:seq', String(seq));
   const cont = {}; ab.itens.forEach(x => { cont[x.status || 'ok'] = (cont[x.status || 'ok'] || 0) + 1; });
-  const r = { id: 'ret' + Date.now(), num: seq, inicio: ab.inicio, quando: Date.now(), modo, itens: ab.itens, total, cont, para: String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean), vistos: {} };
+  const r = { id: 'ret' + Date.now(), num: seq, inicio: ab.inicio, quando: Date.now(), conferirEm: Date.now() + 30 * 60e3, modo, itens: ab.itens, total, cont, para: String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean), vistos: {} };
   const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
   lista.unshift(r);
   await env.BLING_KV.put('retornos', JSON.stringify(lista.slice(0, 200)));
@@ -1754,6 +1757,32 @@ async function retornoFechar(env, forcar) {
   try { await pushAvisar(env, { retorno: r.id, uso: true, titulo: (ruins ? '⚠️ ' : '📄 ') + 'Retorno de boletos Sicoob nº ' + seq, cliente: corpo, numero: '', valor: total, forma: '' }, r.para); } catch (e) {}
   return r;
 }
+// Conferência do retorno no Bling: UMA vez, 30 min depois do retorno, olha cada conta no Bling (1 consulta por boleto) e avisa
+// Raul e Renata se ficou tudo baixado ou o que ficou em aberto. Fora disso, só confere quando alguém pede (rota /retornos/conferir).
+async function retornoConferir(env, id) {
+  const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
+  const r = id ? lista.find(x => x.id === id) : lista.find(x => x.conferirEm && !x.conferido && Date.now() >= x.conferirEm);
+  if (!r) return null;
+  let baixadas = 0, abertas = [];
+  for (const it of r.itens || []) {
+    if (!it.contaId || it.status === 'bling-conta') continue;
+    const ct = ((await bling(env, '/contas/receber/' + it.contaId).catch(() => null)) || {}).data;
+    if (!ct) continue;
+    const sit = Number(ct.situacao);
+    it.blingSit = sit; it.conferidoEm = Date.now();
+    if (sit === 2) { baixadas++; if (it.status !== 'baixado') { it.status = 'ja-recebida'; it.resultado = 'Conferido no Bling em ' + brData(hojeLocal()) + ': a conta está Recebida.'; } }
+    else { abertas.push(it); if (it.status === 'baixado' || it.status === 'simulado') { it.status = 'pendente'; it.resultado = 'Conferido no Bling: a conta continua ' + (sit === 3 ? 'PARCIALMENTE recebida' : 'EM ABERTO') + ' — dar baixa.'; } }
+  }
+  r.cont = {}; (r.itens || []).forEach(x => { r.cont[x.status || 'ok'] = (r.cont[x.status || 'ok'] || 0) + 1; });
+  r.conferido = Date.now();
+  await env.BLING_KV.put('retornos', JSON.stringify(lista.slice(0, 200)));
+  const brl2 = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  const corpo = abertas.length ? '⚠️ ' + abertas.length + ' conta(s) ainda NÃO baixada(s) no Bling:\n' + abertas.slice(0, 5).map(x => (x.numero ? 'NF ' + x.numero : 'Boleto ' + x.nn) + ' ' + String(x.cliente).slice(0, 22) + ' R$ ' + brl2(x.pago)).join('\n')
+    : '✅ Todas as ' + baixadas + ' conta(s) deste retorno estão baixadas no Bling.';
+  try { await pushAvisar(env, { retorno: r.id, uso: true, titulo: (abertas.length ? '⚠️ ' : '✅ ') + 'Retorno nº ' + r.num + ' conferido no Bling', cliente: corpo, numero: '', valor: r.total, forma: '' }, r.para && r.para.length ? r.para : String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean)); } catch (e) {}
+  return { ok: true, id: r.id, baixadas, abertas: abertas.length };
+}
+
 // Reconstrói o histórico de retornos a partir do que o app já guardava (boletos liquidados por dia de crédito)
 async function retornosReconstruir(env, dias, refazer) {
   const lista = (await env.BLING_KV.get('retornos', 'json')) || [];
@@ -1990,7 +2019,7 @@ async function conciliarManual(env, b) {
 }
 
 async function planejarAcoes(env, reg, valor, p, pagosDoc, origem) {
-  const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
+  const modo = 'real';
   const totalPago = Math.round(pagosDoc.reduce((s, x) => s + Number(x.valor || 0), 0) * 100) / 100;
   const base = { modo, tipo: reg.tipo, id: reg.id, numero: reg.numero, cliente: reg.cliente, txid: reg.txid, valor, horario: p.horario, pagador: (p.pagador && p.pagador.nome) || '' };
   const data = diaLocal(p.horario);
@@ -2981,7 +3010,7 @@ async function tratarBoletoReal(env, x0, ctx) {
   if (m.tipo === 'auto' && m.conta.situacao === 2) {
     // já estava recebida no Bling (baixa manual): só registra, nada a fazer
     await env.BLING_KV.put('bolpago:' + x.nossoNumero, 'ja-recebida', { expirationTtl: 400 * 86400 });
-    await logAcao(env, { modo: (await env.BLING_KV.get('modo')) || 'simulacao', origem: 'boleto', acao: 'boleto_pago', tipo: 'nota', numero: m.conta.numero, cliente: m.conta.cliente, valor: x.pago,
+    await logAcao(env, { modo: 'real', origem: 'boleto', acao: 'boleto_pago', tipo: 'nota', numero: m.conta.numero, cliente: m.conta.cliente, valor: x.pago,
       detalhe: 'Boleto ' + x.nossoNumero + ' de R$ ' + x.pago.toFixed(2) + ' liquidado em ' + brData(x.dataLiquidacao) + ' — a conta já estava Recebida no Bling (nada a fazer).' });
     await retornoRegistrar(env, x, m, 'ja-recebida', { resultado: 'A conta já estava Recebida no Bling (baixa feita antes, à mão ou por outro processo) — nada feito.' }).catch(() => {});
     return 'ja';
@@ -3004,7 +3033,7 @@ async function tratarBoletoReal(env, x0, ctx) {
 }
 
 async function executarPlanoBoleto(env, x, m, como) {
-  const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
+  const modo = 'real';
   const conta = m.conta;
   const pl = planoBoleto(x, conta);
   const base = { modo, origem: 'boleto', tipo: conta.origemTipo === 'venda' ? 'pedido' : 'nota', id: conta.origemId, numero: conta.numero, cliente: conta.cliente,
@@ -3062,7 +3091,7 @@ async function boletosPainel(env) {
   for (const nn of ids.slice(-60).reverse()) { const x = await env.BLING_KV.get('bolpend:' + nn, 'json'); if (x && !x.resolvido) { delete x.dados; pendentes.push(x); } }
   const acoes = ((await env.BLING_KV.get('acoes', 'json')) || []).filter(a => a.origem === 'boleto').slice(-150).reverse();
   const st = (await env.BLING_KV.get('bol:estado', 'json')) || { jobs: {} };
-  const modo = (await env.BLING_KV.get('modo')) || 'simulacao';
+  const modo = 'real';
   return { ok: true, modo, ultimo: st.ultimo || 0, dias: Object.values(st.jobs || {}).map(j => ({ dia: j.dia, etapa: j.etapa, msg: j.msg || '' })), pendentes, acoes };
 }
 
@@ -4736,7 +4765,7 @@ async function receberAuto(env) {
   const dia = st.ultimo === hoje ? ontem : hoje;
   if (fimDeSemana(dia)) { await env.BLING_KV.put('recauto', JSON.stringify(Object.assign({}, st, { ultimo: dia, ts: Date.now() }))); return { pulou: 'fim de semana' }; }
   // o cruzamento automático também obedece a chave Real/Simulação (antes baixava mesmo em simulação)
-  if (((await env.BLING_KV.get('modo')) || 'simulacao') !== 'real') { await env.BLING_KV.put('recauto', JSON.stringify(Object.assign({}, st, { ultimo: dia, ts: Date.now(), simulacao: true }))); return { dia, simulacao: true }; }
+  if ('real' !== 'real') { await env.BLING_KV.put('recauto', JSON.stringify(Object.assign({}, st, { ultimo: dia, ts: Date.now(), simulacao: true }))); return { dia, simulacao: true }; }
   const r = await receberDia(env, dia, true);
   const fortes = (r.sicoob || []).filter(x => !x.par && x.baixar && x.baixar.forte && x.tipo !== 'cartao').slice(0, 5);
   let feitas = 0;
