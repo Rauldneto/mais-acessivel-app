@@ -1211,6 +1211,14 @@ const TOK_MEM = {};   // tokens do Sicoob na memória do servidor (economiza gra
 // Insistir enquanto está limitado só prolonga o bloqueio — foi o que travou o extrato e o DDA em dez/2026.
 const SICOOB_ESPERA_429 = 15 * 60;
 function chaveBloqSicoob(env, escopo) { return 'sicoob:bloq429:' + String(clientSicoob(env, escopo)).slice(0, 8); }
+// Alerta ativo: quando o Sicoob trava (limite, fora do ar ou credencial recusada), avisa o Raul no celular — 1 vez por dia por motivo.
+async function alertaSicoob(env, motivo, texto) {
+  const k = 'alerta:sicoob:' + motivo + ':' + hojeLocal();
+  if (await env.BLING_KV.get(k).catch(() => null)) return;
+  await env.BLING_KV.put(k, '1', { expirationTtl: 86400 }).catch(() => {});
+  const para = String(env.AVISO_MUDANCA || 'raul').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+  try { await pushAvisar(env, { uso: true, titulo: '⚠️ Sicoob parou de responder ao app', cliente: texto, numero: '', valor: 0, forma: '' }, para); } catch (e) {}
+}
 function horaBR(ms) { return new Date(ms).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); }
 async function sicoobToken(env, escopo) {
   escopo = escopo || ESCOPO_PIX;
@@ -1222,7 +1230,7 @@ async function sicoobToken(env, escopo) {
     const kv = await env.BLING_KV.get(chave, 'json').catch(() => null);
     if (kv && kv.access && Date.now() < kv.exp) { TOK_MEM[chave] = kv; return kv.access; }
     const bl = await env.BLING_KV.get(chaveBloqSicoob(env, escopo), 'json').catch(() => null);
-    if (bl && Date.now() < bl.ate) throw new Error('Sicoob limitou os acessos (429 — muitas tentativas). O app espera e tenta de novo sozinho depois das ' + horaBR(bl.ate) + '.');
+    if (bl && Date.now() < bl.ate) throw new Error((bl.motivo === 'credencial' ? 'O Sicoob recusou a credencial do app "JDFER Baixa Contas a Pagar" (401). Verificar no Portal Sicoob Developers.' : 'Sicoob limitou os acessos (429 — muitas tentativas).') + ' O app tenta de novo sozinho depois das ' + horaBR(bl.ate) + '.');
   }
   let r, txt = '', j = {};
   for (let t = 0; t < 2; t++) {
@@ -1235,8 +1243,15 @@ async function sicoobToken(env, escopo) {
   }
   if (r.status === 429 && cco) {
     const ate = Date.now() + SICOOB_ESPERA_429 * 1000;
-    await env.BLING_KV.put(chaveBloqSicoob(env, escopo), JSON.stringify({ ate, escopo }), { expirationTtl: SICOOB_ESPERA_429 }).catch(() => {});
+    await env.BLING_KV.put(chaveBloqSicoob(env, escopo), JSON.stringify({ ate, escopo, motivo: 'limite' }), { expirationTtl: SICOOB_ESPERA_429 }).catch(() => {});
+    await alertaSicoob(env, 'limite', 'O Sicoob limitou os acessos do app do extrato/DDA (429). As baixas automáticas ficam pausadas e voltam sozinhas.');
     throw new Error('Sicoob limitou os acessos (429 — muitas tentativas). O app espera e tenta de novo sozinho depois das ' + horaBR(ate) + '.');
+  }
+  if (r.status === 401 && cco && /invalid client/i.test(txt)) {   // credencial do app recusada: insistir não resolve — pausa 2 h e avisa
+    const ate = Date.now() + 2 * 3600e3;
+    await env.BLING_KV.put(chaveBloqSicoob(env, escopo), JSON.stringify({ ate, escopo, motivo: 'credencial' }), { expirationTtl: 2 * 3600 }).catch(() => {});
+    await alertaSicoob(env, 'credencial', 'O Sicoob RECUSOU a credencial do app "JDFER Baixa Contas a Pagar" (401 Invalid client). Extrato, tarifas e baixas automáticas pararam. Verifique no Portal Sicoob Developers se o app está Ativo.');
+    throw new Error('O Sicoob recusou a credencial do app "JDFER Baixa Contas a Pagar" (401 Invalid client). Verificar no Portal Sicoob Developers se o app está ativo. Nova tentativa depois das ' + horaBR(ate) + '.');
   }
   if (!r.ok || !j.access_token) {
     const info = 'status ' + r.status + ' · servidor ' + (r.headers.get('server') || '?') + ' · ' + (j.error_description || j.error || txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160));
@@ -3306,7 +3321,7 @@ async function sicoobExtratoApi(env, mes, ano, d1, d2, semAgrupar) {
   let tok, base = SICOOB_CCO, escopo = ESCOPO_EXTRATO;
   try { tok = await sicoobToken(env, escopo); }
   catch (e) {
-    if (/\b429\b|limitou/.test(String(e.message || e))) throw e;   // limite do Sicoob: não é falta de liberação
+    if (/\b429\b|limitou|401|credencial/.test(String(e.message || e))) throw e;   // limite ou credencial recusada: não é falta de liberação
     try { escopo = 'cco_extrato'; base = SICOOB_CCO_V3; tok = await sicoobToken(env, escopo); }
     catch (e2) { throw new Error((env.SICOOB_CLIENT_ID_CCO ? 'O app "JDFER Extrato" do Sicoob ainda não está liberado (aprovação no Sicoobnet pendente?). ' : 'Falta o app do Sicoob com a API Conta Corrente (variável SICOOB_CLIENT_ID_CCO). ') + 'Detalhe: ' + (e.message || e)); }
   }
@@ -3314,8 +3329,8 @@ async function sicoobExtratoApi(env, mes, ano, d1, d2, semAgrupar) {
   let r = await sicoobFetch(env, base + '/extrato/' + mes + '/' + ano + q, {
     headers: { Authorization: 'Bearer ' + tok, client_id: clientSicoob(env, escopo), Accept: 'application/json' },
   });
-  if (r.status === 429) { const ate = await pausar('Sicoob limitou as consultas', 15); throw new Error('O Sicoob limitou as consultas do extrato (429). O app pausa e tenta sozinho depois das ' + horaBR(ate) + '.'); }
-  if (r.status >= 500) { const ate = await pausar('Sicoob fora do ar (' + r.status + ')', 10); throw new Error('Extrato do Sicoob fora do ar (' + r.status + '). O app pausa e tenta sozinho depois das ' + horaBR(ate) + '.'); }
+  if (r.status === 429) { const ate = await pausar('Sicoob limitou as consultas', 15); await alertaSicoob(env, 'limite', 'O Sicoob limitou as consultas do extrato (429). O app pausou e tenta de novo sozinho.'); throw new Error('O Sicoob limitou as consultas do extrato (429). O app pausa e tenta sozinho depois das ' + horaBR(ate) + '.'); }
+  if (r.status >= 500) { const ate = await pausar('Sicoob fora do ar (' + r.status + ')', 10); await alertaSicoob(env, 'fora', 'O extrato do Sicoob está fora do ar (' + r.status + '). As baixas automáticas tentam de novo no próximo horário.'); throw new Error('Extrato do Sicoob fora do ar (' + r.status + '). O app pausa e tenta sozinho depois das ' + horaBR(ate) + '.'); }
   if (r.status === 401) { // token guardado foi invalidado pelo Sicoob (ex.: virada do dia): pede um novo e tenta de novo
     delete TOK_MEM[chaveTokenSicoob(env, escopo)]; await env.BLING_KV.delete(chaveTokenSicoob(env, escopo));
     tok = await sicoobToken(env, escopo);
@@ -3775,7 +3790,7 @@ async function sicoobPag(env, escopo, metodo, caminho, corpo, extra) {
   if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID_CCO) throw new Error('Falta o app do Sicoob com a API "Cobrança Bancária Pagamentos" (variável SICOOB_CLIENT_ID_CCO).');
   let tok;
   try { tok = await sicoobToken(env, escopo); }
-  catch (e) { if (/\b429\b|limitou/.test(String(e.message || e))) throw e; throw new Error('O app do Sicoob ainda não tem a API "Cobrança Bancária Pagamentos" (' + escopo + '). Detalhe: ' + (e.message || e)); }
+  catch (e) { if (/\b429\b|limitou|401|credencial/.test(String(e.message || e))) throw e; throw new Error('O app do Sicoob ainda não tem a API "Cobrança Bancária Pagamentos" (' + escopo + '). Detalhe: ' + (e.message || e)); }
   const fazer = t => sicoobFetch(env, SICOOB_PAG + caminho, { method: metodo,
     headers: Object.assign({ Authorization: 'Bearer ' + t, client_id: clientSicoob(env, escopo), Accept: 'application/json' }, corpo ? { 'Content-Type': 'application/json' } : {}, extra || {}),
     body: corpo ? JSON.stringify(corpo) : undefined });
