@@ -365,7 +365,8 @@ export default {
       if (url.pathname === '/pagamentos/verificar' && req.method === 'POST') {
         const r = await verificarPagamentos(env);
         let boletos = null;
-        try { boletos = await verificarBoletos(env, true); } catch (e) { boletos = { erro: String(e.message || e) }; }
+        // retorno de boletos: só às 9h dos dias úteis (Raul, 13/12/2026) — o "Verificar agora" confere só o PIX
+        boletos = { aviso: 'Retorno de boletos só às 9h dos dias úteis.' };
         return resp(Object.assign({ ok: true, boletos }, r));
       }
       if (url.pathname === '/pagamentos/retroativo' && req.method === 'POST') {
@@ -2939,11 +2940,18 @@ function resumoSim(sim) {
 }
 
 // ---- leitura diária (cron) — mesmo log de ações dos PIX ----
+// RETORNO DE BOLETOS: UMA vez por dia útil, a partir das 9h (Raul, 13/12/2026 — não mais de 30 em 30 min).
+// Às 9h pede ao Sicoob os boletos pagos de hoje e dos 3 dias úteis anteriores; as rodadas seguintes do cron (5 em 5 min) só
+// terminam esse mesmo retorno (o Sicoob gera o arquivo e o app baixa no Bling). Terminou → não lê de novo até o dia útil seguinte.
 async function verificarBoletos(env, forcar) {
-  if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) return { aviso: 'Sicoob não ativado' };
-  const st = (await env.BLING_KV.get('bol:estado', 'json')) || { jobs: {}, ultimo: 0 };
-  if (!forcar && Date.now() - (st.ultimo || 0) < BOL_INTERVALO && !Object.values(st.jobs).some(j => j.etapa === 'aguardando' || j.etapa === 'tratar' || j.etapa === 'baixar')) return { pulou: true };
+  if ((!env.SICOOB_MTLS && !env.SICOOB_PONTE_URL) || !env.SICOOB_CLIENT_ID) return { aviso: 'Sicoob não ativado' };
   const hoje = hojeLocal();
+  if (!forcar) {
+    if (fimDeSemana(hoje) || horaLocalAgora() < 9) return { pulou: 'retorno só às 9h dos dias úteis' };
+    if ((await env.BLING_KV.get('bol:retorno:dia')) === hoje) return { pulou: 'retorno de hoje já feito' };
+  }
+  const st = (await env.BLING_KV.get('bol:estado', 'json')) || { jobs: {}, ultimo: 0 };
+  if (st.diaRetorno !== hoje) { st.jobs = {}; st.diaRetorno = hoje; }   // novo dia: começa o retorno do zero
   // hoje, ontem e anteontem: liquidações entram no dia e às vezes só aparecem no dia seguinte
   const dias = [hoje, somaDias(hoje, -1), somaDias(hoje, -2), somaDias(hoje, -3)].filter(d => !fimDeSemana(d));
   for (const k of Object.keys(st.jobs)) if (!dias.includes(k)) delete st.jobs[k];
@@ -2953,8 +2961,7 @@ async function verificarBoletos(env, forcar) {
     let job = st.jobs[dia];
     // dia ainda "vivo": pede de novo a cada leitura (hora em hora) para pegar liquidações novas
     // dia com erro: tenta de novo depois de 30 min (qualquer dia da janela)
-    if (!job || (['feito', 'vazio'].includes(job.etapa) && Date.now() - (job.pedidoEm || 0) > 60 * 60e3 && dia >= somaDias(hoje, -1))
-        || (job.etapa === 'erro' && Date.now() - (job.pedidoEm || 0) > 30 * 60e3))
+    if (!job || (job.etapa === 'erro' && Date.now() - (job.pedidoEm || 0) > 30 * 60e3))
       job = st.jobs[dia] = { dia, etapa: 'novo', pedidoEm: Date.now() };
     if (passos >= 2) break;
     // o Sicoob só processa um pedido por vez: não abre outro dia enquanto um está aguardando o arquivo
@@ -2976,6 +2983,13 @@ async function verificarBoletos(env, forcar) {
   }
   st.ultimo = Date.now();
   await env.BLING_KV.put('bol:estado', JSON.stringify(st));
+  // retorno do dia concluído (todos os dias lidos) — ou passou do meio-dia: encerra até o próximo dia útil
+  const js = Object.values(st.jobs);
+  if (!forcar && ((js.length && js.every(j => ['feito', 'vazio'].includes(j.etapa))) || horaLocalAgora() >= 12)) {
+    await env.BLING_KV.put('bol:retorno:dia', hoje, { expirationTtl: 2 * 86400 });
+    const err = js.filter(j => j.etapa === 'erro' || !['feito', 'vazio'].includes(j.etapa));
+    if (err.length) await registrarErro(env, 'Retorno de boletos (9h): ' + err.length + ' dia(s) não concluído(s) — ' + (err[0].msg || err[0].etapa));
+  }
   if (novos) await abertosVelho(env);
   return { novos, pendentes, dias: Object.values(st.jobs).map(j => ({ dia: j.dia, etapa: j.etapa, msg: j.msg || '', qtd: (j.itens || []).length })) };
 }
