@@ -1875,9 +1875,26 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
     abas = (abas || []).filter(function(t) { return /sicoob\.com\.br/.test(t.url || ''); });
     if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
     abas.sort(function(a, b) { return (/extrato/i.test(b.url) ? 1 : 0) - (/extrato/i.test(a.url) ? 1 : 0) || (b.lastAccessed || 0) - (a.lastAccessed || 0); });
-    var i = 0, melhor = null;
-    (function prox() {
-      if (i >= abas.length) { responder(melhor ? { ok: true, texto: melhor.texto, url: melhor.url } : { ok: false, erro: 'sem_extrato' }); return; }
+    var i = 0, melhor = null, dda = null;
+    // DDA: a mesma consulta (GET, só leitura) que a tela "Consulta de boletos a pagar" faz — últimos 10 dias + próximos 10 dias
+    var fmt = function(d) { return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); };
+    var de = fmt(new Date(Date.now() - 10 * 864e5)), ate = fmt(new Date(Date.now() + 10 * 864e5)), cnpj = String(msg.cnpj || '').replace(/\D/g, '');
+    var fim = function(r) { r.dda = dda; r.ddaDe = de; r.ddaAte = ate; responder(r); };
+    var lerDda = function(cb) {
+      if (!cnpj) { cb(); return; }
+      chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', args: [de, ate, cnpj], func: function(de, ate, cnpj) {
+        var u = '/sicoobnet/api/dda/listar-boleto?cpfCnpjPagador=&codSituacao=1&codSituacao=99&dataInicio=' + de + '&dataFim=' + ate + '&cpfCnpj=' + cnpj + '&bolAceite=1&bolAceite=0';
+        return fetch(u, { credentials: 'include', headers: { accept: 'application/json' } }).then(function(r) { return r.ok ? r.json() : { erro: 'HTTP ' + r.status }; }).catch(function(e) { return { erro: String(e) }; });
+      } }, function(res) {
+        void chrome.runtime.lastError;
+        var v = res && res[0] && res[0].result;
+        dda = Array.isArray(v) ? v : { erro: (v && v.erro) || 'sem resposta' };
+        cb();
+      });
+    };
+    lerDda(function() { prox(); });
+    function prox() {
+      if (i >= abas.length) { fim(melhor ? { ok: true, texto: melhor.texto, url: melhor.url } : { ok: false, erro: 'sem_extrato' }); return; }
       var t = abas[i++];
       chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: function() { return document.body ? document.body.innerText : ''; } }, function(res) {
         void chrome.runtime.lastError;
@@ -1885,10 +1902,10 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
           var tx = String((r && r.result) || ''), n = (tx.match(/\d{2}\/\d{2}\/\d{4}/g) || []).length;
           if (/SALDO|D[ÉE]B|CR[ÉE]D|PIX/i.test(tx) && n > 1 && (!melhor || n > melhor.n)) melhor = { texto: tx.slice(0, 400000), url: t.url, n: n };
         });
-        if (melhor && /extrato/i.test(melhor.url)) { responder({ ok: true, texto: melhor.texto, url: melhor.url }); return; }
+        if (melhor && /extrato/i.test(melhor.url)) { fim({ ok: true, texto: melhor.texto, url: melhor.url }); return; }
         prox();
       });
-    })();
+    }
   });
   return true;
 });

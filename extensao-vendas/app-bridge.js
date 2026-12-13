@@ -50,9 +50,10 @@
     var req = e.data;
     if (req.type === 'ibExtratoLer') {
       try {
-        chrome.runtime.sendMessage({ tipo: 'ib_extrato_ler' }, function(r) {
+        chrome.runtime.sendMessage({ tipo: 'ib_extrato_ler', cnpj: req.cnpj || '' }, function(r) {
           var er = chrome.runtime.lastError;
-          window.postMessage({ source: 'ma-ext', type: 'ibExtratoResp', reqId: req.reqId, ok: !er && !!(r && r.ok), texto: (r && r.texto) || '', erro: er ? 'extensao' : ((r && r.erro) || '') }, '*');
+          window.postMessage({ source: 'ma-ext', type: 'ibExtratoResp', reqId: req.reqId, ok: !er && !!(r && r.ok), texto: (r && r.texto) || '', erro: er ? 'extensao' : ((r && r.erro) || ''),
+            dda: (r && r.dda) || null, ddaDe: (r && r.ddaDe) || '', ddaAte: (r && r.ddaAte) || '' }, '*');
         });
       } catch (err) { window.postMessage({ source: 'ma-ext', type: 'ibExtratoResp', reqId: req.reqId, ok: false, erro: 'extensao' }, '*'); }
     }

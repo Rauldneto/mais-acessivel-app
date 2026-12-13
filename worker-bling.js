@@ -413,6 +413,7 @@ export default {
       if (url.pathname === '/pagar/lancar' && req.method === 'POST') return resp(await pagarLancar(env, (await req.json().catch(() => ({}))) || {}));
       // Conciliação DDA (celular/tablet): DDA do dia × contas a pagar do Bling; pagar pelo Sicoob e baixar no Bling
       if (url.pathname === '/dda/painel') return resp(await ddaPainel(env, url.searchParams.get('dia'), url.searchParams.get('ate')));
+      if (url.pathname === '/dda/ib' && req.method === 'POST') return resp(await ddaIbSalvar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/dda/manual' && req.method === 'POST') return resp(await ddaManualSalvar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ib' && req.method === 'POST') return resp(await extratoIbImportar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ofx' && req.method === 'POST') return resp(await extratoOfxImportar(env, (await req.json().catch(() => ({}))) || {}));
@@ -4064,6 +4065,13 @@ async function ddaPainel(env, dia, ateP) {
   if (abertos) {
     agendados = await ddaListar(env, de, somaDias(ate, 5), 2).catch(() => []);
     liquidados = await ddaListar(env, de, ate < hoje ? ate : hoje, 3).catch(() => []);
+  } else if (await ddaIbRecente(env)) {
+    // DDA lido do Internet Banking pela extensão (consulta do próprio banco, com o login do usuário) — é atualizado a cada leitura
+    const ib = await ddaIbRecente(env); fonte = 'ib';
+    const L = ib.lista.filter(b => b.venc && b.venc >= de && (b.venc <= ate || b.sit === 2));
+    abertos = L.filter(b => b.sit === 1).map(b => Object.assign({}, b, { lidoEm: ib.em }));
+    agendados = L.filter(b => b.sit === 2).map(b => Object.assign({}, b, { lidoEm: ib.em }));
+    liquidados = L.filter(b => b.sit === 3).map(b => Object.assign({}, b, { lidoEm: ib.em }));
   } else {
     fonte = 'print';
     const man = (await env.BLING_KV.get('dda:manual', 'json')) || [];
@@ -4105,6 +4113,28 @@ async function ddaPainel(env, dia, ateP) {
   return { ok: true, dia, ate, hoje, fonte, apiErro, linhas, pendentes: pend.filter(p => !p.resolvido).slice(-50).reverse(), faltamNomes: info.faltam,
     pagarLigado: env.DDA_PAGAR === 'sim' && !!env.DDA_PIN, limiteDia: Number(env.DDA_LIMITE_DIA || 30000),
     pagoHoje: Number(((await env.BLING_KV.get('dda:dia:' + hoje, 'json')) || {}).total || 0) };
+}
+
+// DDA lido do Internet Banking (extensão chama a mesma consulta GET que a tela "Consulta de boletos a pagar" usa).
+// KV dda:ib = { em, por, de, ate, lista:[ddaNorm] } — substituído inteiro a cada leitura (sempre o retrato mais novo do banco).
+async function ddaIbRecente(env) {
+  const ib = await env.BLING_KV.get('dda:ib', 'json').catch(() => null);
+  return ib && ib.lista && Date.now() - ib.em < 3 * 86400e3 ? ib : null;
+}
+async function ddaIbSalvar(env, b) {
+  const raw = Array.isArray(b.boletos) ? b.boletos.slice(0, 500) : null;
+  if (!raw) return { ok: false, erro: 'Nenhum boleto recebido.' };
+  const lista = raw.map(x => {
+    const desc = String(x.descTipoSituacaoBoleto || ''), cod = Number(x.codTipoSituacaoBoleto || 0);
+    const sit = /liquid|pag|baix/i.test(desc) ? 3 : (/agend/i.test(desc) || cod === 99 || cod === 2) ? 2 : 1;
+    return { cb: String(x.numCodigoBarras || '').replace(/\D/g, ''), linha: '', doc: dig(x.numCpfCnpjBeneficiario), nome: String(x.nomeBeneficiario || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      valor: r2(numBR(x.valorBoleto)), venc: soData(String(x.dataVencimentoBoleto || '').slice(0, 10)), limite: '', emissao: '', ndoc: String(x.numDocumento || '').trim().slice(0, 40),
+      situacao: desc || 'Em Aberto', pagoNoBanco: sit === 3, juros: false, sit, ib: true };
+  }).filter(x => x.cb && x.valor && x.venc);
+  const reg = { em: Date.now(), por: String(b.usuario || '').slice(0, 60), de: soData(b.de) || '', ate: soData(b.ate) || '', lista };
+  await env.BLING_KV.put('dda:ib', JSON.stringify(reg), { expirationTtl: 15 * 86400 });
+  const tot = r2(lista.filter(x => x.sit === 1).reduce((s, x) => s + x.valor, 0));
+  return { ok: true, qtd: lista.length, abertos: lista.filter(x => x.sit === 1).length, agendados: lista.filter(x => x.sit === 2).length, totalAberto: tot, de: reg.de, ate: reg.ate, em: reg.em };
 }
 
 // Lista do DDA lida dos prints do app Sicoob (enquanto a API do DDA está bloqueada). KV dda:manual = [{k,nome,doc,valor,venc,linha,em,por,pago}]
