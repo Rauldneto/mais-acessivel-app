@@ -59,7 +59,7 @@ const FB_PROJETO = 'maisacessivel-1d0ad';
 const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 // Rotas que só o administrador pode chamar
-const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag'];
+const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
 function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
@@ -163,6 +163,8 @@ export default {
       ctx.waitUntil(pagarAutoCruzar(env).catch(e => registrarErro(env, 'Cruzamento automático (pagar): ' + String(e.message || e)))); return;
     }
     // Vigia: a baixa automática NÃO pode ficar em simulação sem o Raul saber (aviso 1x por dia, 08h)
+    // Vigia do certificado A1: confere a validade 1x por dia (8h) e, faltando 5 dias ou menos, avisa o Raul com o passo a passo
+    if (horaAgora === 8 && minAgora >= 10 && minAgora < 15) ctx.waitUntil(vigiarCertificado(env).catch(e => registrarErro(env, 'Vigia do certificado: ' + String(e.message || e))));
     if (horaAgora === 8 && minAgora < 10) {
       const k = 'vigia:modo:' + hojeLocal();
       if (!(await env.BLING_KV.get(k)) && 'real' !== 'real') {
@@ -426,6 +428,14 @@ export default {
       if (url.pathname === '/receber/duplicidade') return resp(req.method === 'POST' ? await vigiarDuplicidade(env, true) : Object.assign({ ok: true }, (await env.BLING_KV.get('dup:ultima', 'json')) || {}));
       if (url.pathname === '/retornos/conferir' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp((await retornoConferir(env, b.id)) || { ok: false, erro: 'Retorno não encontrado.' }); }
       if (url.pathname === '/retornos/reconstruir' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornosReconstruir(env, Number(b.dias || 45), !!b.refazer)); }
+      if (url.pathname === '/certificado/status') return resp(Object.assign({ ok: true }, url.searchParams.get('agora') ? await vigiarCertificado(env, true) : ((await env.BLING_KV.get('cert:status', 'json')) || await vigiarCertificado(env, true))));
+      if (url.pathname === '/certificado/mtls' && req.method === 'POST') {   // registra a validade do novo certificado mTLS depois da troca na Cloudflare
+        const b = (await req.json().catch(() => ({}))) || {};
+        if (!/^\d{4}-\d{2}-\d{2}/.test(String(b.validade || ''))) return resp({ ok: false, erro: 'Informe validade (AAAA-MM-DD).' }, 400);
+        await env.BLING_KV.put('cert:mtls:validade', String(b.validade));
+        ctx.waitUntil(avisarMudanca(env, '⚠️ Validade do certificado mTLS registrada como ' + b.validade + ' — por ' + (b.usuario || quemLogin || 'desconhecido'), b.usuario || quemLogin));
+        return resp(Object.assign({ ok: true }, await vigiarCertificado(env, true)));
+      }
       if (url.pathname === '/retornos') return resp({ ok: true, retornos: ((await env.BLING_KV.get('retornos', 'json')) || []).slice(0, 30), aberto: await env.BLING_KV.get('retorno:aberto', 'json') });
       if (url.pathname === '/retornos/visto' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(await retornoVisto(env, b.id, b.usuario || quemLogin)); }
       if (url.pathname === '/push/chave') return resp({ ok: true, chave: (await vapid(env)).pub });
@@ -1846,6 +1856,47 @@ async function retornoVisto(env, id, usuario) {
   if (!r) return { ok: false, erro: 'Retorno não encontrado' };
   if (!r.vistos[u]) { r.vistos[u] = Date.now(); await env.BLING_KV.put('retornos', JSON.stringify(lista)); }
   return { ok: true, vistos: r.vistos };
+}
+// ---------------- Vigia do certificado digital A1 da JDFER ----------------
+// O mesmo A1 é usado em vários lugares; quando faltar CERT_AVISO_DIAS (padrão 5) ou menos, avisa todo dia até ser trocado.
+const CERT_ONDE = [
+  { k: 'windows', onde: '1) Windows do PC do Raul', como: 'Instale o novo A1: dois cliques no arquivo .pfx e digite a senha.' },
+  { k: 'sicoob', onde: '2) Portal Sicoob Developers (FAZER ANTES DA PONTE)', como: 'Entre no aplicativo da JDFER e envie o novo certificado (chave pública .cer/.pem). Sem isso o Sicoob recusa PIX, boletos, retorno e pagamentos.' },
+  { k: 'ponte', onde: '3) Ponte Sicoob (servidor Lightsail, IP fixo)', como: 'No PC: rode pc/exportar-a1-ponte.ps1; no terminal do Lightsail: sudo ponte-cert ~/arquivo.pfx. Usado por PIX, boletos, retorno, extrato e DDA.' },
+  { k: 'mtls', onde: '4) Cloudflare — certificado mTLS do Worker (SICOOB_MTLS)', como: 'Subir o novo certificado na Cloudflare e trocar o binding do Worker "bling". Usado na conexão com a Sefaz (TEF/ECONF). Peça ao Claude.' },
+  { k: 'econf', onde: '5) Assinatura do ECONF (TEF) guardada no servidor', como: 'No PC: rode de novo o CONFIGURAR-ECONF-AUTOMATICO.' },
+  { k: 'bling', onde: '6) Bling (fora do app)', como: 'Bling → Configurações → Certificado digital → enviar o novo (emissão de NF-e).' }
+];
+async function vigiarCertificado(env, forcar) {
+  const hoje = hojeLocal();
+  if (!forcar && await env.BLING_KV.get('cert:vigia:' + hoje)) return (await env.BLING_KV.get('cert:status', 'json')) || null;
+  const fontes = [];
+  const dd = iso => Math.floor((Date.parse(iso) - Date.now()) / 86400e3);
+  // ponte (VPS) informa os dias que faltam
+  try {
+    const base = String(env.SICOOB_PONTE_URL || '').trim().replace(/\/api\/fwd\/?$/, '');
+    if (base && !/vercel\.app/.test(base)) { const r = await fetch(base + '/saude'); const j = await r.json().catch(() => null); if (j && typeof j.certDias === 'number') fontes.push({ k: 'ponte', dias: j.certDias }); }
+  } catch (e) {}
+  // ECONF (A1 guardado no servidor)
+  try { const a1 = await econfCarregarA1(env); if (a1 && a1.validade) fontes.push({ k: 'econf', dias: dd(a1.validade), validade: a1.validade }); } catch (e) {}
+  // certificado mTLS da Cloudflare (validade registrada quando foi enviado)
+  const mt = (await env.BLING_KV.get('cert:mtls:validade')) || env.CERT_MTLS_VALIDADE || '2027-01-12T12:40:54Z';
+  fontes.push({ k: 'mtls', dias: dd(mt), validade: mt });
+  const menor = fontes.reduce((m, f) => Math.min(m, f.dias), 9999);
+  const limite = Number(env.CERT_AVISO_DIAS || 5);
+  const venc = new Date(Date.now() + menor * 86400e3 + 3 * 3600e3);
+  const st = { ts: Date.now(), menorDias: menor, vence: (fontes.find(f => f.dias === menor) || {}).validade || venc.toISOString().slice(0, 10), fontes, limite, avisar: menor <= limite, onde: CERT_ONDE };
+  await env.BLING_KV.put('cert:status', JSON.stringify(st));
+  await env.BLING_KV.put('cert:vigia:' + hoje, '1', { expirationTtl: 2 * 86400 });
+  if (st.avisar) {
+    const dt = String(st.vence).slice(0, 10).split('-').reverse().join('/');
+    const corpo = (menor < 0 ? 'VENCEU há ' + (-menor) + ' dia(s)' : menor === 0 ? 'VENCE HOJE' : 'Vence em ' + menor + ' dia(s), ' + dt) + '. Atualize nesta ordem:\n' +
+      CERT_ONDE.map(o => o.onde.replace(/ \(.*\)$/, '')).join('\n') + '\nAbra o app para o passo a passo de cada um.';
+    await logAcao(env, { acao: 'certificado', detalhe: 'Certificado A1 da JDFER: ' + corpo.replace(/\n/g, ' · ') }).catch(() => {});
+    try { await pushAvisar(env, { uso: true, titulo: '🔐 Certificado A1 da JDFER: ' + (menor <= 0 ? 'VENCIDO/HOJE' : 'faltam ' + menor + ' dia(s)'), cliente: corpo, numero: '', valor: 0, forma: '' },
+      String(env.AVISO_CERT || 'raul').toLowerCase().split(',').map(x => x.trim()).filter(Boolean)); } catch (e) {}
+  }
+  return st;
 }
 // Mudança em configuração importante: avisa o Raul (no Chrome/celular) quando NÃO foi ele nem o Claude que mudou.
 // Também fica registrada nas Ações. AVISO_MUDANCA = quem recebe (padrão: raul).

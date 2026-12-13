@@ -22446,6 +22446,29 @@ function retDesenhar(){
     if(b.dataset.t==='ver'){BLG.view='ret';RTB.aberto=id;irParaModulo('mod17');retCarregar();}};
 }
 setInterval(retChecar,60e3);setTimeout(retChecar,9000);
+// ---- Aviso do certificado A1 (só Raul): faltando 5 dias ou menos, mostra onde e como atualizar ----
+var CERTV={ult:0,st:null};
+function certPode(){return /^raul/.test(String(STATE.usuarioLogado||'').toLowerCase());}
+function certChecar(){
+  if(!certPode()||Date.now()-CERTV.ult<30*60e3)return;CERTV.ult=Date.now();
+  blgApi('/certificado/status').then(function(j){CERTV.st=j&&j.avisar?j:null;certDesenhar();}).catch(function(){});
+}
+function certDesenhar(){
+  var el=document.getElementById('certAviso'),st=CERTV.st,dia=new Date().toISOString().slice(0,10);
+  var visto=false;try{visto=localStorage.getItem('certVisto:'+dia)==='1';}catch(e){}
+  if(!st||visto){if(el)el.remove();return;}
+  tefCss();
+  if(!el){el=document.createElement('div');el.id='certAviso';el.className='tef-toast';el.style.cssText='border-top-color:#7c3aed;max-width:440px;top:18px;bottom:auto';document.body.appendChild(el);}
+  var n=st.menorDias,dt=String(st.vence||'').slice(0,10).split('-').reverse().join('/');
+  var esc=function(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
+  el.innerHTML='<h4><span>🔐 Certificado A1 da JDFER '+(n<0?'<b style="color:#b91c1c">VENCEU há '+(-n)+' dia(s)</b>':n===0?'<b style="color:#b91c1c">VENCE HOJE</b>':'vence em <b>'+n+' dia(s)</b> ('+esc(dt)+')')+'</span></h4>'+
+    '<p style="font-size:12.5px;color:#475569">Quando chegar o certificado novo, atualize <b>nesta ordem</b> (o mesmo A1 é usado em todos):</p>'+
+    '<ol style="margin:4px 0 8px 18px;padding:0;font-size:12.5px;line-height:1.45">'+(st.onde||[]).map(function(o){return '<li style="margin-bottom:4px"><b>'+esc(o.onde.replace(/^\d\)\s*/,''))+'</b><br><span style="color:#475569">'+esc(o.como)+'</span></li>';}).join('')+'</ol>'+
+    '<p style="font-size:11.5px;color:#64748b">Validade hoje: '+(st.fontes||[]).map(function(f){return esc({ponte:'ponte',econf:'ECONF',mtls:'Cloudflare'}[f.k]||f.k)+' '+f.dias+' dia(s)';}).join(' · ')+'</p>'+
+    '<div class="bt"><button class="pri" data-t="ok">Ok, lembrar amanhã</button></div>';
+  el.onclick=function(e){if(!e.target.closest('button'))return;try{localStorage.setItem('certVisto:'+dia,'1');}catch(x){}el.remove();};
+}
+setInterval(certChecar,5*60e3);setTimeout(certChecar,15000);
 // ---- Sub-aba "📥 Retorno": histórico de todos os retornos de boletos Sicoob, com tudo que cada um trouxe ----
 function retCarregar(){RTB.carr=true;if(BLG.view==='ret')blgDraw();
   blgApi('/retornos').then(function(j){RTB.lista=(j&&j.retornos)||[];RTB.lote=(j&&j.aberto)||null;RTB.carr=false;RTB.erro='';
