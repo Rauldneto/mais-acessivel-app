@@ -20262,6 +20262,7 @@ function psCarregar(){
   blgApi('/pagar/conciliar?de='+p[0]+'&ate='+p[1]).then(function(r){PS.carr=false;if(!r||!r.ok){PS.erro=(r&&r.erro)||'Falhou';PS.dados=null;}else PS.dados=r;psDraw();})
     .catch(function(e){PS.carr=false;PS.erro='Não consegui falar com o servidor: '+e.message;psDraw();});
   blgApi('/pagar/cruz').then(function(r){PS.cruz=r&&r.ok?r:null;psDraw();}).catch(function(){});
+  blgApi('/extrato/ofx').then(function(r){PS.ofx=r&&r.ok&&r.em?r:null;psDraw();}).catch(function(){});
   if(!PS.dda&&!PS.ddaCarr)psCarregarDda();
 }
 function psCarregarDda(){
@@ -20302,6 +20303,10 @@ function psDraw(){
   h+='<div class="ps-auto">🤖 <b>Baixa automática</b>: o servidor lê o extrato do Sicoob uma vez às 13h e uma vez às 19h e baixa sozinho só o que tem <b>ligação segura</b>.'+
      (cz&&cz.ts?' Última rodada: '+new Date(cz.ts).toLocaleString('pt-BR').slice(0,17)+' — '+(cz.feitas||0)+' baixa(s)'+(cz.restantes?' · '+cz.restantes+' na fila':'')+(cz.erros&&cz.erros.length?' · <b style="color:#b91c1c">erro: '+cpgEsc(cz.erros[0])+'</b>':''):' Ainda não rodou (depois da publicação do servidor).')+
      ' <button class="ps-btn s mini" data-ps="cruzAgora">Rodar agora</button></div>';
+  var ox=PS.ofx;
+  h+='<div class="ps-ofx"><div>📄 <b>Extrato por arquivo (OFX)</b>: enquanto a leitura automática do Sicoob estiver bloqueada, baixe o OFX no Internet Banking (Extrato › Exportar OFX) e importe aqui — as baixas das 13h15/19h15 e as tarifas das 17h usam este arquivo.'+
+     (ox?'<br><small>Último importado: <b>'+new Date(ox.em).toLocaleString('pt-BR').slice(0,17)+'</b>'+(ox.por?' por '+cpgEsc(ox.por):'')+' · de '+cpgD(ox.de)+' a '+cpgD(ox.ate)+' · '+ox.debitos+' saída(s)</small>':'<br><small>Nenhum OFX importado ainda.</small>')+
+     '</div><label class="ps-btn p" style="cursor:pointer">'+(PS.ofxCarr?'⏳ Importando…':'📄 Importar extrato (OFX)')+'<input type="file" id="psOfx" accept=".ofx,.OFX,application/x-ofx,text/plain" style="display:none"></label></div>';
   if(PS.carr&&!PS.dados)h+='<div class="ps-carr"><span class="blg-spin"></span> Lendo o extrato do Sicoob e o Contas a Pagar do Bling…</div>';
   if(PS.erro)h+='<div class="cpg-msg bad">'+cpgEsc(PS.erro)+'</div>';
   if(PS.msg)h+='<div class="cpg-msg '+PS.msgTipo+'">'+PS.msg+'</div>';
@@ -20373,6 +20378,10 @@ function psFim(r,acao){
 function psLigar(){
   var w=CPG.root;if(!w)return;
   w.querySelectorAll('[data-view]').forEach(function(b){b.onclick=function(){CPG.view=b.getAttribute('data-view');if(CPG.view==='det'){cpgDraw();if(!CPG.dados&&!CPG.carregando)cpgCarregar();}else{psDraw();if(!PS.dados&&!PS.carr)psCarregar();}};});
+  var fo=w.querySelector('#psOfx');if(fo)fo.onchange=function(){var f=fo.files&&fo.files[0];if(!f)return;PS.ofxCarr=true;psDraw();
+    var rd=new FileReader();rd.onload=function(){blgApi('/extrato/ofx',{method:'POST',body:{ofx:String(rd.result||''),usuario:STATE.usuarioLogado||''}}).then(function(r){PS.ofxCarr=false;
+      PS.msg=r&&r.ok?('✅ Extrato importado: '+r.debitos+' saída(s) e '+r.creditos+' entrada(s), de '+cpgD(r.de)+' a '+cpgD(r.ate)+'. Conferindo com o Bling…'):('❌ '+cpgEsc((r&&r.erro)||'Não consegui importar.'));PS.msgTipo=r&&r.ok?'ok':'bad';PS.dados=null;CPG.dados=null;psCarregar();})
+      .catch(function(e){PS.ofxCarr=false;PS.msg='❌ '+cpgEsc(e.message);PS.msgTipo='bad';psDraw();});};rd.readAsText(f,'ISO-8859-1');};
   var i=w.querySelector('#psBusca');if(i)i.oninput=function(){PS.busca=i.value;clearTimeout(PS.tb);PS.tb=setTimeout(function(){var pos=i.selectionStart;psDraw();var n=w.querySelector('#psBusca');if(n){n.focus();try{n.setSelectionRange(pos,pos);}catch(e){}}},300);};
   w.querySelectorAll('[data-ps]').forEach(function(b){b.onclick=function(){
     var a=b.getAttribute('data-ps'),k=b.getAttribute('data-k');
@@ -20398,6 +20407,7 @@ function psCss(){
   '.ps-per{display:flex;flex-wrap:wrap;gap:6px}.ps-per button{height:34px;padding:0 13px;border-radius:999px;border:1px solid #CBD2D9;background:#fff;color:#2F3640;font:500 12.5px inherit;font-family:inherit;cursor:pointer}.ps-per button.on{background:#1B1F24;color:#fff;border-color:#1B1F24}.ps-per button.pend:not(.on){border-color:#B45309;color:#B45309}'+
   '.ps-auto{background:linear-gradient(90deg,#E6F6F4,#F4FBFA);border:1px solid #B7E3DC;border-radius:12px;padding:10px 14px;color:#134E48;font-size:12.5px;line-height:1.5}'+
   '.ps-carr{display:flex;gap:8px;align-items:center;color:#4A535E}'+
+  '.ps-ofx{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:linear-gradient(90deg,#F5F3FF,#FAF9FF);border:1px solid #DDD6FE;border-radius:12px;padding:10px 14px;color:#3b0764;font-size:12.5px;line-height:1.5}.ps-ofx>div{flex:1;min-width:240px}'+
   '.ps-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.ps-card{text-align:left;display:flex;flex-direction:column;gap:5px;padding:13px 15px;border-radius:14px;background:#fff;border:1px solid #E2E6EA;cursor:pointer;font:inherit;color:inherit;box-shadow:0 2px 8px rgba(15,23,42,.05);transition:transform .12s,box-shadow .12s}'+
   '.ps-card:hover{transform:translateY(-1px);box-shadow:0 6px 16px rgba(15,23,42,.09)}.ps-card.on{border:2px solid var(--c);box-shadow:0 6px 18px color-mix(in srgb,var(--c) 22%,transparent)}'+
   '.ps-card .t{font-size:12.5px;font-weight:700;color:var(--c);display:flex;gap:7px;align-items:center}.ps-card .t i{width:9px;height:9px;border-radius:50%;background:var(--c)}.ps-card .n{font-size:27px;font-weight:800;display:flex;gap:8px;align-items:baseline}.ps-card .n small{font-size:12.5px;font-weight:500;color:#4A535E}.ps-card .s{font-size:11.5px;color:#5B6470}'+

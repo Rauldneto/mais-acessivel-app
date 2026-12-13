@@ -149,6 +149,15 @@ export default {
       if (!(st.slot === hojeLocal() + '-' + horaAgora && st.fim)) { ctx.waitUntil(pagarTaxasAuto(env).catch(e => registrarErro(env, 'Tarifas automáticas: ' + String(e.message || e)))); return; }
     }
     const minAgora = new Date().getUTCMinutes();
+    // Lembrete (Raul, 13/12/2026): enquanto a API do extrato está bloqueada, às 12h e 18h dos dias úteis pede para importar o OFX
+    if ((horaAgora === 12 || horaAgora === 18) && minAgora < 10 && !fimDeSemana(hojeLocal())) {
+      const k = 'lembrete:ofx:' + hojeLocal() + '-' + horaAgora;
+      if (!(await env.BLING_KV.get(k))) {
+        await env.BLING_KV.put(k, '1', { expirationTtl: 86400 });
+        const bloq = !!(await env.BLING_KV.get(chaveBloqSicoob(env, ESCOPO_EXTRATO)).catch(() => null)) || !(await env.BLING_KV.get('extr:' + hojeLocal().slice(0, 7) + ':a').catch(() => null));
+        if (bloq) ctx.waitUntil(pushAvisar(env, { uso: true, titulo: '📄 Importar extrato do Sicoob (' + horaAgora + 'h)', cliente: 'A leitura automática do extrato está bloqueada. Baixe o OFX no Internet Banking (Extrato › Exportar OFX) e importe em Contas a pagar › Situação dos pagamentos.', numero: '', valor: 0, forma: '' }, ['raul']).catch(() => {}));
+      }
+    }
     // MANHÃ DOS DIAS ÚTEIS, a partir das 9h, nesta ordem (Raul, 13/12/2026): 1º o RETORNO dos boletos (pagos em dia e com atraso → baixa);
     // 2º a conferência dos boletos em aberto; 3º o relatório do que venceu e não foi pago. Cada etapa só começa quando a anterior terminou.
     if (horaAgora >= 9 && horaAgora < 12 && !fimDeSemana(hojeLocal())) {
@@ -405,6 +414,8 @@ export default {
       // Conciliação DDA (celular/tablet): DDA do dia × contas a pagar do Bling; pagar pelo Sicoob e baixar no Bling
       if (url.pathname === '/dda/painel') return resp(await ddaPainel(env, url.searchParams.get('dia'), url.searchParams.get('ate')));
       if (url.pathname === '/dda/manual' && req.method === 'POST') return resp(await ddaManualSalvar(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/extrato/ofx' && req.method === 'POST') return resp(await extratoOfxImportar(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/extrato/ofx') { const i = await env.BLING_KV.get('extr:ofx:info', 'json'); return resp(Object.assign({ ok: true }, i || {})); }
       if (url.pathname === '/pagar/cruz' && req.method === 'POST') return resp(await pagarAutoCruzar(env, { forcar: true }));
       if (url.pathname === '/pagar/cruz') { const c = (await env.BLING_KV.get('pagar:cruz', 'json')) || {}; return resp(Object.assign({ ok: true }, c, { fila: undefined })); }
       if (url.pathname === '/dda/diag') return resp(await ddaDiag(env));
@@ -3432,12 +3443,48 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
   let c = EXTR_MEM[chave];
   if (!c || Date.now() - c.em > EXTR_CACHE_MIN * 60000) c = await env.BLING_KV.get(chave, 'json').catch(() => null);
   if (!c || Date.now() - c.em > EXTR_CACHE_MIN * 60000 || c.dFim < Math.min(+d2, dFim)) {
-    const lista = await sicoobExtratoApi(env, mes, ano, 1, dFim, semAgrupar);
+    let lista;
+    try { lista = await sicoobExtratoApi(env, mes, ano, 1, dFim, semAgrupar); }
+    catch (e) {   // API do extrato fora (app inativo, limite, Sicoob fora): usa o extrato OFX importado pelo Raul, se houver
+      const o = await env.BLING_KV.get('extr:ofx:' + ano + '-' + String(mes).padStart(2, '0'), 'json').catch(() => null);
+      if (!o || !o.lista) throw e;
+      return o.lista.filter(t => { const d = soData(t.data); if (!d) return false; const n = +d.slice(8); return n >= +d1 && n <= +d2; });
+    }
     c = { em: Date.now(), dFim, lista };
     await env.BLING_KV.put(chave, JSON.stringify(c), { expirationTtl: EXTR_CACHE_MIN * 60 }).catch(() => {});
   }
   EXTR_MEM[chave] = c;
   return (c.lista || []).filter(t => { const d = soData(t.data || t.dataLote); if (!d) return true; const n = +d.slice(8); return n >= +d1 && n <= +d2; });
+}
+// ===== Extrato por arquivo OFX (exportado do Internet Banking do Sicoob) =====
+// Enquanto a API do extrato estiver bloqueada, o Raul importa o OFX (lembrete às 12h e 18h dos dias úteis) e TODAS as rotinas
+// (baixa do Contas a Pagar 13h15/19h15, tarifas 17h, telas) usam esse arquivo no lugar da API. O OFX não traz CNPJ: menos ligação segura.
+function ofxCampo(bloco, tag) { const m = bloco.match(new RegExp('<' + tag + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; }
+async function extratoOfxImportar(env, b) {
+  const txt = String(b.ofx || '');
+  if (!/<OFX>/i.test(txt) || !/<STMTTRN>/i.test(txt)) return { ok: false, erro: 'Arquivo não parece um extrato OFX (falta <STMTTRN>).' };
+  const blocos = txt.split(/<STMTTRN>/i).slice(1).map(x => x.split(/<\/STMTTRN>/i)[0]);
+  const porMes = {}; let deb = 0, cred = 0, min = '', max = '';
+  for (const bl of blocos) {
+    const dt = ofxCampo(bl, 'DTPOSTED'), v = Number(String(ofxCampo(bl, 'TRNAMT')).replace(',', '.'));
+    if (!/^\d{8}/.test(dt) || !v) continue;
+    const data = dt.slice(0, 4) + '-' + dt.slice(4, 6) + '-' + dt.slice(6, 8);
+    const memo = ofxCampo(bl, 'MEMO'), nome = ofxCampo(bl, 'NAME');
+    const t = { data, valor: String(v), tipo: v < 0 ? 'DEBITO' : 'CREDITO', descricao: (memo || nome).slice(0, 120),
+      descInfComplementar: (nome && nome !== memo ? nome : '').slice(0, 200), numeroDocumento: ofxCampo(bl, 'CHECKNUM') || ofxCampo(bl, 'REFNUM') || ofxCampo(bl, 'FITID'), cpfCnpj: '', fonte: 'ofx' };
+    (porMes[data.slice(0, 7)] = porMes[data.slice(0, 7)] || []).push(t);
+    if (v < 0) deb++; else cred++;
+    if (!min || data < min) min = data; if (!max || data > max) max = data;
+  }
+  const meses = Object.keys(porMes);
+  if (!meses.length) return { ok: false, erro: 'Nenhum lançamento encontrado no arquivo.' };
+  for (const m of meses) {
+    await env.BLING_KV.put('extr:ofx:' + m, JSON.stringify({ em: Date.now(), lista: porMes[m] }), { expirationTtl: 45 * 86400 });
+    await env.BLING_KV.delete('extr:' + m + ':a').catch(() => {}); await env.BLING_KV.delete('extr:' + m + ':s').catch(() => {});
+  }
+  const info = { em: Date.now(), por: String(b.usuario || '').slice(0, 60), de: min, ate: max, debitos: deb, creditos: cred, meses };
+  await env.BLING_KV.put('extr:ofx:info', JSON.stringify(info));
+  return Object.assign({ ok: true }, info);
 }
 async function sicoobExtratoApi(env, mes, ano, d1, d2, semAgrupar) {
   if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID) throw new Error('Sicoob ainda não ativado no Worker.');
