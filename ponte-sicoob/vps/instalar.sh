@@ -130,6 +130,7 @@ mkdir -p /etc/systemd/system/caddy.service.d
 printf '[Unit]\nStartLimitIntervalSec=0\n[Service]\nRestart=always\nRestartSec=5\n' > /etc/systemd/system/caddy.service.d/ponte.conf
 systemctl daemon-reload
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+chown -R caddy:caddy /var/log/caddy   # o validate (como root) cria o log; o Caddy precisa escrever nele
 systemctl enable caddy >/dev/null; systemctl restart caddy
 
 if [[ -s $CRED/a1.pfx ]]; then
