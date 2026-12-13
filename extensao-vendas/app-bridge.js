@@ -48,6 +48,14 @@
   window.addEventListener('message', function(e) {
     if (e.source !== window || !e.data || e.data.source !== 'ma-app') return;
     var req = e.data;
+    if (req.type === 'ibExtratoLer') {
+      try {
+        chrome.runtime.sendMessage({ tipo: 'ib_extrato_ler' }, function(r) {
+          var er = chrome.runtime.lastError;
+          window.postMessage({ source: 'ma-ext', type: 'ibExtratoResp', reqId: req.reqId, ok: !er && !!(r && r.ok), texto: (r && r.texto) || '', erro: er ? 'extensao' : ((r && r.erro) || '') }, '*');
+        });
+      } catch (err) { window.postMessage({ source: 'ma-ext', type: 'ibExtratoResp', reqId: req.reqId, ok: false, erro: 'extensao' }, '*'); }
+    }
     if (req.type === 'cenprotCredGet') {
       try {
         chrome.storage.local.get(['cenprotUsuario', 'cenprotSenha'], function(st) {

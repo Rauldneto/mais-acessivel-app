@@ -1864,3 +1864,31 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   return false;
 });
 chrome.notifications.onClicked.addListener(function(id) { if (id === 'verNova') { chrome.notifications.clear(id); } });
+
+
+// ── v2.9.6: Extrato do Internet Banking Sicoob (só LEITURA) ──
+// O app pede; a extensão acha a aba ib.sicoob.com.br aberta (com o login do usuário) e devolve o TEXTO da tela.
+// Não clica, não digita, não navega e não baixa nada no banco.
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.tipo !== 'ib_extrato_ler') return false;
+  chrome.tabs.query({ url: ['https://ib.sicoob.com.br/*', 'https://*.sicoob.com.br/*'] }, function(abas) {
+    abas = (abas || []).filter(function(t) { return /sicoob\.com\.br/.test(t.url || ''); });
+    if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
+    abas.sort(function(a, b) { return (/extrato/i.test(b.url) ? 1 : 0) - (/extrato/i.test(a.url) ? 1 : 0) || (b.lastAccessed || 0) - (a.lastAccessed || 0); });
+    var i = 0, melhor = null;
+    (function prox() {
+      if (i >= abas.length) { responder(melhor ? { ok: true, texto: melhor.texto, url: melhor.url } : { ok: false, erro: 'sem_extrato' }); return; }
+      var t = abas[i++];
+      chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, func: function() { return document.body ? document.body.innerText : ''; } }, function(res) {
+        void chrome.runtime.lastError;
+        (res || []).forEach(function(r) {
+          var tx = String((r && r.result) || ''), n = (tx.match(/\d{2}\/\d{2}\/\d{4}/g) || []).length;
+          if (/SALDO|D[ÉE]B|CR[ÉE]D|PIX/i.test(tx) && n > 1 && (!melhor || n > melhor.n)) melhor = { texto: tx.slice(0, 400000), url: t.url, n: n };
+        });
+        if (melhor && /extrato/i.test(melhor.url)) { responder({ ok: true, texto: melhor.texto, url: melhor.url }); return; }
+        prox();
+      });
+    })();
+  });
+  return true;
+});

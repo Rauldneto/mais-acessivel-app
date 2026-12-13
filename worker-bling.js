@@ -414,6 +414,7 @@ export default {
       // Conciliação DDA (celular/tablet): DDA do dia × contas a pagar do Bling; pagar pelo Sicoob e baixar no Bling
       if (url.pathname === '/dda/painel') return resp(await ddaPainel(env, url.searchParams.get('dia'), url.searchParams.get('ate')));
       if (url.pathname === '/dda/manual' && req.method === 'POST') return resp(await ddaManualSalvar(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/extrato/ib' && req.method === 'POST') return resp(await extratoIbImportar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ofx' && req.method === 'POST') return resp(await extratoOfxImportar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ofx') { const i = await env.BLING_KV.get('extr:ofx:info', 'json'); return resp(Object.assign({ ok: true }, i || {})); }
       if (url.pathname === '/pagar/cruz' && req.method === 'POST') return resp(await pagarAutoCruzar(env, { forcar: true }));
@@ -3447,7 +3448,11 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
     try { lista = await sicoobExtratoApi(env, mes, ano, 1, dFim, semAgrupar); }
     catch (e) {   // API do extrato fora (app inativo, limite, Sicoob fora): usa o extrato OFX importado pelo Raul, se houver
       const o = await env.BLING_KV.get('extr:ofx:' + ano + '-' + String(mes).padStart(2, '0'), 'json').catch(() => null);
-      if (!o || !o.lista) throw e;
+      if (!o || !o.lista) {   // mês sem arquivo, mas há extrato manual recente (de outro mês): segue sem esse mês em vez de travar tudo
+        const inf = await env.BLING_KV.get('extr:ofx:info', 'json').catch(() => null);
+        if (inf && Date.now() - inf.em < 3 * 86400e3) return [];
+        throw e;
+      }
       return o.lista.filter(t => { const d = soData(t.data); if (!d) return false; const n = +d.slice(8); return n >= +d1 && n <= +d2; });
     }
     c = { em: Date.now(), dFim, lista };
@@ -3476,13 +3481,49 @@ async function extratoOfxImportar(env, b) {
     if (v < 0) deb++; else cred++;
     if (!min || data < min) min = data; if (!max || data > max) max = data;
   }
+  return salvarExtratoManual(env, porMes, { por: b.usuario, debitos: deb, creditos: cred, de: min, ate: max, fonte: 'ofx' });
+}
+// Extrato lido da tela do Internet Banking (extensão Mais Acessível lê o texto da aba ib.sicoob.com.br com o login do Raul)
+// Formato da tela: "01/12/2026 / 21717824 / DÉB.TRANSF.CONTAS ... / FAV.: BARUC ... / ... / NF 4828 - 24.554,19D"
+function ibParse(txt) {
+  const L = String(txt || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean), out = [];
+  const reVal = /(-\s*)?([\d.]+,\d{2})\s*([CD])\*?$/, reData = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+  for (let i = 0; i < L.length; i++) {
+    const m = L[i].match(reData); if (!m) continue;
+    const doc = L[i + 1] || ''; if (/^SALDO/i.test(doc)) continue;
+    const linhas = []; let val = null, j = i + 2;
+    for (; j < L.length && j < i + 16; j++) {
+      if (reData.test(L[j])) break;
+      const v = L[j].match(reVal);
+      if (v) { const antes = L[j].slice(0, v.index).trim().replace(/\s*-$/, ''); if (antes) linhas.push(antes); val = { num: v[2], cd: v[3] }; break; }
+      linhas.push(L[j]);
+    }
+    if (!val || !linhas.length || /^SALDO/i.test(linhas[0])) continue;
+    out.push({ data: m[3] + '-' + m[2] + '-' + m[1], valor: (val.cd === 'D' ? '-' : '') + val.num, tipo: val.cd === 'D' ? 'DEBITO' : 'CREDITO',
+      descricao: linhas[0].slice(0, 120), descInfComplementar: linhas.slice(1).join(' | ').slice(0, 300), numeroDocumento: doc.slice(0, 40), cpfCnpj: '', fonte: 'ib' });
+    i = j;
+  }
+  return out;
+}
+async function extratoIbImportar(env, b) {
+  const lista = ibParse(b.texto);
+  if (!lista.length) return { ok: false, erro: 'Não achei lançamentos na tela do extrato. Abra Extrato no Internet Banking (com os lançamentos aparecendo) e tente de novo.' };
+  const porMes = {}; let deb = 0, cred = 0, min = '', max = '';
+  for (const t of lista) { (porMes[t.data.slice(0, 7)] = porMes[t.data.slice(0, 7)] || []).push(t); if (t.tipo === 'DEBITO') deb++; else cred++; if (!min || t.data < min) min = t.data; if (!max || t.data > max) max = t.data; }
+  return salvarExtratoManual(env, porMes, { por: b.usuario, debitos: deb, creditos: cred, de: min, ate: max, fonte: 'ib' });
+}
+async function salvarExtratoManual(env, porMes, inf) {
   const meses = Object.keys(porMes);
-  if (!meses.length) return { ok: false, erro: 'Nenhum lançamento encontrado no arquivo.' };
+  if (!meses.length) return { ok: false, erro: 'Nenhum lançamento encontrado.' };
   for (const m of meses) {
-    await env.BLING_KV.put('extr:ofx:' + m, JSON.stringify({ em: Date.now(), lista: porMes[m] }), { expirationTtl: 45 * 86400 });
+    // junta com o que já havia do mês: dias fora do período lido agora continuam (a tela/arquivo pode ter só alguns dias)
+    const ant = await env.BLING_KV.get('extr:ofx:' + m, 'json').catch(() => null);
+    const fica = ((ant && ant.lista) || []).filter(t => t.data < inf.de || t.data > inf.ate);
+    const lista = fica.concat(porMes[m]).sort((x, y) => x.data < y.data ? -1 : x.data > y.data ? 1 : 0);
+    await env.BLING_KV.put('extr:ofx:' + m, JSON.stringify({ em: Date.now(), lista }), { expirationTtl: 45 * 86400 });
     await env.BLING_KV.delete('extr:' + m + ':a').catch(() => {}); await env.BLING_KV.delete('extr:' + m + ':s').catch(() => {});
   }
-  const info = { em: Date.now(), por: String(b.usuario || '').slice(0, 60), de: min, ate: max, debitos: deb, creditos: cred, meses };
+  const info = { em: Date.now(), por: String(inf.por || '').slice(0, 60), de: inf.de, ate: inf.ate, debitos: inf.debitos, creditos: inf.creditos, meses, fonte: inf.fonte };
   await env.BLING_KV.put('extr:ofx:info', JSON.stringify(info));
   return Object.assign({ ok: true }, info);
 }
