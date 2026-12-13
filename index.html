@@ -6062,6 +6062,20 @@ function ctlDraw(){
   var bl=cfg.bling||{},blTag=['ctl-ne','—'],blInfo='Sua assinatura normal';
   if(bl.venc){var dv=Math.ceil((new Date(bl.venc+'T12:00:00').getTime()-Date.now())/864e5);blTag=dv<0?['ctl-al','Venceu']:dv<=7?['ctl-at','Vence em '+dv+'d']:['ctl-ok','Em dia'];}
   if(bl.valor||bl.venc)blInfo=(bl.valor?'R$ '+Number(bl.valor).toFixed(2).replace('.',',')+'/mês':'')+(bl.venc?' · vence '+bl.venc.split('-').reverse().slice(0,2).join('/'):'');
+  // AWS Lightsail (servidor com IP fixo da ponte Sicoob): mensalidade em US$ e créditos de boas-vindas que vão sendo consumidos
+  var aw=cfg.aws||{},awTag=['ctl-ne','Configurar'],awInfo='Servidor IP fixo da ponte Sicoob · clique em ✏️ e informe os créditos';
+  if(aw.data){
+    var awMes=Number(aw.mensal)||5,awDias=(Date.now()-aw.data)/864e5,awResta=Math.max(0,(Number(aw.creditos)||0)-awMes/30.4*awDias);
+    var awVal=aw.validade?Math.ceil((new Date(aw.validade+'T12:00:00').getTime()-Date.now())/864e5):null;
+    if(awVal!==null&&awVal<0)awResta=0;
+    if(awResta>0){
+      awTag=awVal!==null&&awVal<=30?['ctl-at','Créditos vencem em '+awVal+'d']:['ctl-ok','Nos créditos'];
+      awInfo='Ponte Sicoob · '+ctlUS(awMes)+'/mês · créditos ~'+ctlUS(awResta)+' (~'+Math.floor(awResta/awMes)+' meses)'+(aw.validade?' · valem até '+aw.validade.split('-').reverse().join('/'):'');
+    }else{
+      awTag=['ctl-at',ctlUS(awMes)+'/mês'];
+      awInfo='Ponte Sicoob · cobrado no cartão'+(CTL.dolar?' · ~'+ctlRS(awMes)+'/mês':'');
+    }
+  }
   function sv(nome,t,info,link,extra){return '<div class="ctl-sv"><span class="n">'+nome+'</span><span class="ctl-tag '+t[0]+'">'+t[1]+'</span><span class="i">'+info+'</span>'+(extra||'')+(link?'<a href="'+link+'" target="_blank">↗</a>':'')+'</div>';}
   h+='<div class="ctl-card" style="padding:6px 16px"><div class="ctl-st">Outros serviços</div>'+
     sv('🔥 Firebase',['ctl-ok','Grátis'],'Plano Spark · 1 GB guardado, 10 GB/mês','https://console.firebase.google.com/project/maisacessivel-1d0ad/usage')+
@@ -6069,7 +6083,9 @@ function ctlDraw(){
     sv('🐙 GitHub Pages',['ctl-ok','Grátis'],'App com '+(tam?(tam/1048576).toFixed(1).replace('.',','):'~1,5')+' MB · 100 GB/mês','https://github.com/rauldneto/mais-acessivel-app')+
     sv('🔎 BrasilAPI / CNPJ.ws',['ctl-ok','Grátis'],'Limite de 3 consultas por minuto',null)+
     sv('📊 Bling',blTag,blInfo,'https://www.bling.com.br/','<button class="ed" data-a="bling" title="Editar">✏️</button>')+
-    sv('🧩 Chrome Web Store',['ctl-ok','Pago 1x'],'US$ 5 uma única vez',null);
+    sv('🧩 Chrome Web Store',['ctl-ok','Pago 1x'],'US$ 5 uma única vez',null)+
+    sv('🟧 AWS Lightsail',awTag,awInfo,'https://lightsail.aws.amazon.com/ls/webapp/home/instances','<button class="ed" data-a="aws" title="Editar">✏️</button><a href="https://us-east-1.console.aws.amazon.com/billing/home#/" target="_blank" title="Faturamento da AWS" style="margin-right:4px">💲</a>');
+  if(CTL.form==='aws')h+='<div class="ctl-form" style="margin-bottom:10px"><div><label>Mensalidade (US$)</label><input id="ctlAwMes" type="number" step="0.01" min="0" value="'+(aw.mensal||5)+'" style="width:90px"></div><div><label>Créditos restantes hoje (US$)</label><input id="ctlAwCred" type="number" step="0.01" min="0" value="'+(aw.data?(Math.max(0,(Number(aw.creditos)||0)-(Number(aw.mensal)||5)/30.4*((Date.now()-aw.data)/864e5))).toFixed(2):'')+'" placeholder="ex.: 200"></div><div><label>Créditos valem até</label><input id="ctlAwVal" type="date" value="'+(aw.validade||'')+'" style="width:145px"></div><button class="ctl-btn" data-a="salvarAws">Salvar</button><button class="ctl-btn sec" data-a="cancelar">Cancelar</button></div>';
   if(CTL.form==='bling')h+='<div class="ctl-form" style="margin-bottom:10px"><div><label>Mensalidade (R$)</label><input id="ctlBlVal" type="number" step="0.01" value="'+(bl.valor||'')+'"></div><div><label>Próximo vencimento</label><input id="ctlBlVenc" type="date" value="'+(bl.venc||'')+'" style="width:145px"></div><button class="ctl-btn" data-a="salvarBling">Salvar</button><button class="ctl-btn sec" data-a="cancelar">Cancelar</button></div>';
   h+='</div>';
   w.innerHTML=h;
@@ -6093,7 +6109,7 @@ async function ctlAcao(a,id){
   var cfg=CTL.cfg=CTL.cfg||{};
   if(a==='atualizar'){ctlCarregar();return;}
   if(a==='det'){CTL.det=!CTL.det;ctlDraw();return;}
-  if(['recarga','saldo','orc','bling','ativar'].indexOf(a)>=0){CTL.form=CTL.form===a?null:a;if(a==='orc')CTL.det=true;ctlDraw();var i=CTL.root.querySelector('.ctl-form input');if(i)i.focus();return;}
+  if(['recarga','saldo','orc','bling','aws','ativar'].indexOf(a)>=0){CTL.form=CTL.form===a?null:a;if(a==='orc')CTL.det=true;ctlDraw();var i=CTL.root.querySelector('.ctl-form input');if(i)i.focus();return;}
   if(a==='cancelar'){CTL.form=null;ctlDraw();return;}
   function num(idEl){return parseFloat(String(document.getElementById(idEl).value||'').replace(',','.'));}
   try{
@@ -6117,6 +6133,7 @@ async function ctlAcao(a,id){
       cfg.anthropic={base:base};
     }
     else if(a==='salvarOrc'){var o=num('ctlOrc');if(!(o>0)){alert('Digite um valor maior que zero');return;}cfg.orcamento=o;}
+    else if(a==='salvarAws'){var am=num('ctlAwMes'),ac=num('ctlAwCred');if(!(am>=0)){alert('Digite a mensalidade em dólar, ex.: 5');return;}cfg.aws={mensal:am||5,creditos:ac>0?ac:0,data:Date.now(),validade:document.getElementById('ctlAwVal').value||null};}
     else if(a==='salvarBling'){cfg.bling={valor:num('ctlBlVal')||null,venc:document.getElementById('ctlBlVenc').value||null};}
     else if(a==='salvarUrl'){
       var u=(document.getElementById('ctlUrl').value||'').trim();
