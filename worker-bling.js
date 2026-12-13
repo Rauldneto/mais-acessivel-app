@@ -1775,10 +1775,19 @@ async function retornosReconstruir(env, dias, refazer) {
       const fz = feito[y.nn];
       let status = marca === 'pendente' ? (pend && pend.resolvido ? 'baixado' : 'pendente') : marca === 'bling-conta' ? 'bling-conta' : marca === 'ja-recebida' ? 'ja-recebida' : (y.contaId || /^\d+$/.test(String(marca || ''))) ? 'vinculado' : 'pendente';
       if (status === 'vinculado' && fz) status = fz.modo !== 'real' ? 'simulado' : /^ERRO/i.test(String(fz.resultado || '')) ? 'erro' : /^ok/i.test(String(fz.resultado || '')) ? 'baixado' : 'ja-recebida';
+      // simulação executada depois (ou erro refeito): vale o resultado da execução
+      if ((status === 'simulado' || status === 'erro') && fz && fz.executado && !/^ERRO/i.test(String(fz.executado))) status = /já estava baixada/i.test(fz.executado) ? 'ja-recebida' : 'baixado';
+      // ainda simulado/erro: confere na hora no Bling se a conta já está Recebida (baixada à mão, pelo retorno no Bling ou executada sem registro)
+      let conferidoBling = '';
+      const cid = y.contaId || (/^\d+$/.test(String(marca || '')) ? Number(marca) : 0);
+      if ((status === 'simulado' || status === 'erro') && cid) {
+        const ct = ((await bling(env, '/contas/receber/' + cid).catch(() => null)) || {}).data;
+        if (ct && Number(ct.situacao) === 2) { status = 'ja-recebida'; conferidoBling = 'Conferido no Bling em ' + brData(hoje) + ': a conta está Recebida.'; }
+      }
       itens.push({ nn: y.nn, seu: y.seu || '', numero: y.numero || '', contaId: y.contaId || (/^\d+$/.test(String(marca || '')) ? Number(marca) : 0), cliente: y.nome || '', pagador: y.nome || '', doc: y.doc || '',
         venc: y.venc || '', liq: y.liq || '', credito: y.credito || dia, atraso: diasAtraso(y.liq, y.venc), valorTitulo: Number(y.titulo || 0), pago: Number(y.pago || 0),
         mora: r2(Number(y.juros || 0) + Number(y.multa || 0)), multa: Number(y.multa || 0), desconto: Number(y.desconto || 0), tarifa: Number(y.tarifa || 0), status,
-        resultado: status === 'pendente' ? 'NÃO BATEU com conta do Bling' + (pend && pend.motivo ? ': ' + pend.motivo : '') + ' — veja em "Boletos sem vínculo".'
+        resultado: conferidoBling ? conferidoBling : status === 'pendente' ? 'NÃO BATEU com conta do Bling' + (pend && pend.motivo ? ': ' + pend.motivo : '') + ' — veja em "Boletos sem vínculo".'
           : status === 'bling-conta' ? 'Boleto da Bling Conta: a própria Bling dá a baixa.' : status === 'ja-recebida' ? 'A conta já estava Recebida no Bling (nada feito).'
           : status === 'simulado' ? 'SIMULAÇÃO: a baixa NÃO foi feita no Bling. ' + ((fz && fz.detalhe) || '')
           : status === 'erro' ? 'ERRO na baixa: ' + String((fz && fz.resultado) || '') + ' — ' + ((fz && fz.detalhe) || '')
