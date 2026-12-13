@@ -149,9 +149,14 @@ export default {
       if (!(st.slot === hojeLocal() + '-' + horaAgora && st.fim)) { ctx.waitUntil(pagarTaxasAuto(env).catch(e => registrarErro(env, 'Tarifas automáticas: ' + String(e.message || e)))); return; }
     }
     const minAgora = new Date().getUTCMinutes();
-    if (horaAgora === 9 && !((minAgora >= 10 && minAgora < 15) || (minAgora >= 40 && minAgora < 45))) {
+    // MANHÃ DOS DIAS ÚTEIS, a partir das 9h, nesta ordem (Raul, 13/12/2026): 1º o RETORNO dos boletos (pagos em dia e com atraso → baixa);
+    // 2º a conferência dos boletos em aberto; 3º o relatório do que venceu e não foi pago. Cada etapa só começa quando a anterior terminou.
+    if (horaAgora >= 9 && horaAgora < 12 && !fimDeSemana(hojeLocal())) {
+      if ((await env.BLING_KV.get('bol:retorno:dia')) !== hojeLocal()) { ctx.waitUntil(verificarBoletos(env).catch(e => registrarErro(env, 'Retorno de boletos (9h): ' + String(e.message || e)))); return; }
       const st = (await env.BLING_KV.get('bolabertos', 'json')) || {};
       if (!(st.dia === hojeLocal() && st.fim)) { ctx.waitUntil(conferirBoletosAbertos(env).catch(e => registrarErro(env, 'Boletos em aberto (09h): ' + String(e.message || e)))); return; }
+      const ra = await env.BLING_KV.get('relatraso:' + hojeLocal(), 'json');
+      if (!ra) { ctx.waitUntil(relatorioAtraso(env).catch(e => registrarErro(env, 'Relatório de atraso: ' + String(e.message || e)))); return; }
     }
     // Contas a Pagar: cruzamento extrato Sicoob × Bling só às 13h e às 19h. Lê o Sicoob UMA vez (13h15/19h15); xx:20 e xx:25 só terminam as baixas da fila.
     if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 15 && minAgora < 30) {
@@ -165,11 +170,7 @@ export default {
         ctx.waitUntil(avisarMudanca(env, '⚠️ Atenção: a baixa automática no Bling está em SIMULAÇÃO — os pagamentos reconhecidos NÃO estão sendo baixados.', 'vigia'));
       }
     }
-    // 08h10: relatório do que venceu no dia útil anterior e não foi pago (aviso para Raul e Renata no app)
-    if (horaAgora === 8 && minAgora >= 10) {
-      const ra = await env.BLING_KV.get('relatraso:' + hojeLocal(), 'json');
-      if (!ra) { ctx.waitUntil(relatorioAtraso(env).catch(e => registrarErro(env, 'Relatório de atraso (08h10): ' + String(e.message || e)))); return; }
-    }
+    // (o relatório de atraso saiu das 08h10: agora vem depois do retorno e da conferência das 9h — ver acima)
     // Contas a Receber: cruzamento (PIX na chave, TED, boletos) só às 13h e às 19h (rodadas das :30 às :59). PIX gerado pelo app segue a cada 5 min.
     if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 30) {
       ctx.waitUntil(receberAuto(env).catch(e => registrarErro(env, 'Cruzamento automático: ' + String(e.message || e)))); return;
@@ -4478,7 +4479,7 @@ async function receberAbater(env, b) {
   await env.BLING_KV.delete('recAbertas').catch(() => {});
   return { ok: r.ok, resultado: r.resultado, partes, sobra: resto };
 }
-// ---- Relatório diário (08h10): contas que venceram no dia útil anterior e não foram pagas ----
+// ---- Relatório diário (dias úteis, depois do retorno e da conferência das 9h): contas que venceram no dia útil anterior e não foram pagas ----
 // Vencimento em fim de semana/feriado vale até o próximo dia útil, então o "dia anterior" inclui os vencimentos
 // que caíram entre o penúltimo e o último dia útil. Cartão fica de fora (quem paga é a maquininha).
 async function relatorioAtraso(env, dia) {
