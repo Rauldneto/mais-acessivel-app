@@ -337,17 +337,18 @@ export default {
         if (!alvo.length) return resp({ ok: false, erro: 'Nada pendente de executar para este ' + (b.tipo === 'nota' ? 'nota' : 'pedido') + '.' });
         const res = [];
         for (const a of alvo) {
-          const reg = { tipo: a.tipo, id: a.id, numero: a.numero, cliente: a.cliente, txid: a.txid || '' };
+          // boleto com juros/multa/desconto: a baixa leva os mesmos valores que a simulação anotou (senão a conta fica sem os juros)
+          const reg = { tipo: a.tipo, id: a.id, numero: a.numero, cliente: a.cliente, txid: a.txid || '', juros: a.juros, acrescimo: a.acrescimo, desconto: a.desconto, historico: a.historico, conferir: true };
           let r;
           try { r = a.acao === 'baixa' ? await executarBaixa(env, a.contaId, a.valorBaixa, a.data, reg) : await executarContasPedido(env, reg, a.valorBaixa, a.data); }
           catch (e) { r = 'ERRO: ' + String(e.message || e).slice(0, 200); }
           a.executado = r; res.push(r);
-          await logAcao(env, { modo: 'real', acao: a.acao, tipo: a.tipo, id: a.id, numero: a.numero, cliente: a.cliente, valor: a.valor, detalhe: a.detalhe + ' (executado depois, a partir da simulação' + (b.usuario ? ' — ' + String(b.usuario).slice(0, 60) : '') + ')', resultado: r });
+          await logAcao(env, { modo: 'real', acao: a.acao, tipo: a.tipo, id: a.id, numero: a.numero, cliente: a.cliente, valor: a.valor, detalhe: a.detalhe + ' (executado depois, a partir da simulação' + (b.usuario ? ' — ' + String(b.usuario).slice(0, 60) : '') + ')', resultado: r }).catch(() => {});   // limite do KV não pode esconder que a baixa já foi feita
         }
         const lista = (await env.BLING_KV.get('acoes', 'json')) || [];
         for (const a of alvo) { const x = lista.find(y => y.quando === a.quando && y.acao === a.acao && y.contaId === a.contaId && String(y.id) === String(a.id)); if (x) x.executado = a.executado; }
-        await env.BLING_KV.put('acoes', JSON.stringify(lista.slice(-300)));
-        await abertosVelho(env);
+        await env.BLING_KV.put('acoes', JSON.stringify(lista.slice(-300))).catch(() => {});
+        await abertosVelho(env).catch(() => {});
         return resp({ ok: true, resultados: res });
       }
       if (url.pathname === '/diag/bling-escrita') {
