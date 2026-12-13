@@ -1,0 +1,42 @@
+# Ponte Sicoob — HTTPS automático (Let's Encrypt). __HOST__ é trocado pelo instalador (IP.sslip.io).
+{
+	admin off
+}
+
+__HOST__ {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Cache-Control no-store
+	}
+	@fwd {
+		method POST
+		path /api/fwd
+	}
+	handle @fwd {
+		request_body {
+			max_size 256KB
+		}
+		reverse_proxy 127.0.0.1:8787 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+	@saude {
+		method GET
+		path /saude
+	}
+	handle @saude {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		respond 404
+	}
+	log {
+		output file /var/log/caddy/ponte.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+		format json
+	}
+}

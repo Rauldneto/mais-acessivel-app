@@ -138,6 +138,7 @@ export default {
     ctx.waitUntil(retornoFechar(env).catch(e => registrarErro(env, 'Aviso do retorno de boletos: ' + String(e.message || e))));
     if (new Date().getUTCMinutes() >= 50 && new Date().getUTCMinutes() < 55) ctx.waitUntil(vigiarDuplicidade(env).catch(e => registrarErro(env, 'Vigia de duplicidade: ' + String(e.message || e))));
     ctx.waitUntil(verificarUso(env).catch(() => {}));   // de hora em hora: confere o consumo do plano grátis do Cloudflare
+    ctx.waitUntil(vigiarPonte(env).catch(() => {}));    // a cada 5 min: a ponte do Sicoob (VPS) responde? A1 perto de vencer?
     // 13h e 18h: a rodada é do ECONF automático (envio à Sefaz); nas outras, conferência de PIX e boletos
     if (await econfAgendado(env).catch(e => { registrarErro(env, 'ECONF automático: ' + String(e.message || e)); return false; })) return;
     // 17h: tarifas de boleto do extrato Sicoob → Contas a Pagar. Lê o extrato UMA vez, lança e baixa tudo (as rodadas seguintes da hora só esvaziam a fila).
@@ -1192,7 +1193,13 @@ async function sicoobFetch(env, url, init) {
   if (!j || j.status == null) throw new Error('Ponte do Sicoob falhou (' + r.status + '): ' + ((j && j.erro) || 'sem resposta'));
   return new Response(j.corpo || '', { status: j.status, headers: { 'Content-Type': (j.headers && j.headers['content-type']) || 'application/json', server: 'ponte/' + ((j.headers && j.headers.server) || '') } });
 }
-function clientSicoob(env, escopo) { return (/^(cco_|pagamentos_)/.test(escopo || '') && env.SICOOB_CLIENT_ID_CCO) || env.SICOOB_CLIENT_ID; }
+// Apps do portal Sicoob: SICOOB_CLIENT_ID (PIX/cobrança) · SICOOB_CLIENT_ID_CCO (extrato, Conta Corrente) ·
+// SICOOB_CLIENT_ID_PAG (opcional: pagamentos/DDA num app separado, com IP cadastrado). Sem _PAG, pagamentos usam o app do extrato.
+function clientSicoob(env, escopo) {
+  escopo = escopo || '';
+  if (/^pagamentos_/.test(escopo)) return env.SICOOB_CLIENT_ID_PAG || env.SICOOB_CLIENT_ID_CCO || env.SICOOB_CLIENT_ID;
+  return (/^cco_/.test(escopo) && env.SICOOB_CLIENT_ID_CCO) || env.SICOOB_CLIENT_ID;
+}
 function pedirTokenSicoob(env, escopo) {
   return sicoobFetch(env, SICOOB_TOKEN, {
     method: 'POST',
@@ -1218,6 +1225,22 @@ async function alertaSicoob(env, motivo, texto) {
   await env.BLING_KV.put(k, '1', { expirationTtl: 86400 }).catch(() => {});
   const para = String(env.AVISO_MUDANCA || 'raul').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
   try { await pushAvisar(env, { uso: true, titulo: '⚠️ Sicoob parou de responder ao app', cliente: texto, numero: '', valor: 0, forma: '' }, para); } catch (e) {}
+}
+// Vigia da ponte (VPS com IP fixo): GET /saude. Se não responder 2 vezes seguidas, ou se o A1 estiver a ≤ 20 dias de vencer, avisa o Raul (1x/dia).
+async function vigiarPonte(env) {
+  if (!env.SICOOB_PONTE_URL) return;
+  const base = String(env.SICOOB_PONTE_URL).trim().replace(/\/api\/fwd\/?$/, '');
+  if (/vercel\.app/.test(base)) return;            // a ponte antiga do Vercel não tem /saude
+  let j = null, st = 0;
+  try { const r = await fetch(base + '/saude', { cf: { cacheTtl: 0 } }); st = r.status; j = await r.json().catch(() => null); } catch (e) {}
+  const falhas = Number((await env.BLING_KV.get('ponte:falhas').catch(() => null)) || 0);
+  if (!j || !j.ok) {
+    if (falhas + 1 >= 2) await alertaSicoob(env, 'ponte', 'A PONTE do Sicoob (servidor com IP fixo) não responde (' + (st || 'sem conexão') + '). Extrato, PIX, cobrança e DDA param. Veja no Lightsail se a máquina está ligada e rode: sudo ponte-status');
+    if (falhas < 5) await env.BLING_KV.put('ponte:falhas', String(falhas + 1), { expirationTtl: 3600 }).catch(() => {});
+    return;
+  }
+  if (falhas) await env.BLING_KV.delete('ponte:falhas').catch(() => {});
+  if (typeof j.certDias === 'number' && j.certDias <= 20) await alertaSicoob(env, 'certificado', 'O certificado A1 da JDFER na ponte vence em ' + j.certDias + ' dia(s). Renove e envie com: sudo ponte-cert arquivo.pfx');
 }
 function horaBR(ms) { return new Date(ms).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); }
 async function sicoobToken(env, escopo) {
@@ -3787,7 +3810,7 @@ const SICOOB_PAG = 'https://api.sicoob.com.br/pagamentos/v3';
 const SICOOB_COOP = 3054;
 const DDA_RAZAO = 'JDFER COMERCIO E SERVICOS LTDA';
 async function sicoobPag(env, escopo, metodo, caminho, corpo, extra) {
-  if (!env.SICOOB_MTLS || !env.SICOOB_CLIENT_ID_CCO) throw new Error('Falta o app do Sicoob com a API "Cobrança Bancária Pagamentos" (variável SICOOB_CLIENT_ID_CCO).');
+  if ((!env.SICOOB_MTLS && !env.SICOOB_PONTE_URL) || !(env.SICOOB_CLIENT_ID_PAG || env.SICOOB_CLIENT_ID_CCO)) throw new Error('Falta o app do Sicoob com a API "Cobrança Bancária Pagamentos" (variável SICOOB_CLIENT_ID_PAG ou SICOOB_CLIENT_ID_CCO).');
   let tok;
   try { tok = await sicoobToken(env, escopo); }
   catch (e) { if (/\b429\b|limitou|401|credencial/.test(String(e.message || e))) throw e; throw new Error('O app do Sicoob ainda não tem a API "Cobrança Bancária Pagamentos" (' + escopo + '). Detalhe: ' + (e.message || e)); }

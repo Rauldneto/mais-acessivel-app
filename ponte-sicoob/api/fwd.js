@@ -44,6 +44,12 @@ function rotaPermitida(u, metodo) {
 let AGENTE = null;
 function agente() {
   if (AGENTE) return AGENTE;
+  // VPS (IP fixo): o servidor.js passa o .pfx já regravado pelo openssl (AES-256), que o Node abre direto
+  if (process.env.PONTE_PFX_ARQ) {
+    const fs = require('fs');
+    AGENTE = new https.Agent({ pfx: fs.readFileSync(process.env.PONTE_PFX_ARQ), passphrase: String(process.env.PONTE_PFX_SENHA || ''), keepAlive: true });
+    return AGENTE;
+  }
   const der = forge.util.decode64(String(process.env.SICOOB_PFX_B64 || '').replace(/\s+/g, ''));
   const p12 = forge.pkcs12.pkcs12FromAsn1(forge.asn1.fromDer(der), String(process.env.SICOOB_PFX_SENHA || '').trim());
   const chaves = (p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[forge.pki.oids.pkcs8ShroudedKeyBag] || []).concat(p12.getBags({ bagType: forge.pki.oids.keyBag })[forge.pki.oids.keyBag] || []);

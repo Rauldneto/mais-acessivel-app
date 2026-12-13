@@ -17,6 +17,12 @@
 - **Ponte Sicoob (Vercel)**: pedido assinado (HMAC com `PONTE_CHAVE` = `SICOOB_PONTE_CHAVE` do Worker),
   vale 2 minutos, não repete, e só para as rotas da lista `PERMITIDO` em `ponte-sicoob/api/fwd.js`.
   `PONTE_SO_ASSINADO = sim` no Vercel recusa o modo antigo. Só o branch `main` publica (sem Preview).
+- **Ponte Sicoob (VPS com IP fixo, dez/2026)**: AWS Lightsail São Paulo, código em `ponte-sicoob/vps/`.
+  Mesmo `fwd.js` (assinatura, rotas fechadas), atrás do Caddy (HTTPS), escutando só em 127.0.0.1.
+  Instalada num **commit fixo** (`sudo bash instalar.sh <commit>`) — um push no GitHub NÃO muda a VPS sozinho.
+  A1, senha e chave ficam em `/etc/ponte-sicoob` (só root) e chegam ao serviço por `LoadCredential`.
+  Firewall: 22/80/443. SSH só com chave. Atualizações de segurança automáticas. Vigia local a cada 2 min
+  e vigia do Worker (`/saude`) que avisa no celular se a ponte cair ou o A1 estiver a ≤ 20 dias de vencer.
 
 ## Ao publicar um Worker pelo painel da Cloudflare
 
