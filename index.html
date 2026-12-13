@@ -20384,6 +20384,9 @@ function psLerIB(){
     if(!d.ok){fim(d.erro==='sem_aba'?'❌ Não achei o Internet Banking do Sicoob aberto. Abra ib.sicoob.com.br neste Chrome, entre e vá em <b>Extrato</b> (escolha o período), depois clique de novo.'
       :d.erro==='sem_extrato'?'❌ O Internet Banking está aberto, mas não vi lançamentos na tela. Vá em <b>Extrato</b>, escolha o período e espere a lista aparecer.'
       :'❌ A extensão não respondeu. Atualize a extensão (v2.9.6 ou mais nova) e recarregue esta página.','bad');return;}
+    var tx=String(d.texto||'');
+    if(/dados sigilosos agora est[aã]o ocultos|Reexibir valores/i.test(tx)&&!/SALDO ANTERIOR/i.test(tx)){fim('❌ No banco os <b>valores estão ocultos</b>. Clique em <b>Reexibir valores</b> (olhinho no topo) e depois abra <b>Extrato</b>.','bad');return;}
+    if(!/SALDO ANTERIOR|SALDO DO DIA/i.test(tx)){fim('❌ O banco está aberto na <b>tela inicial</b>. Clique em <b>Ver extrato</b> (ou Extrato), escolha o período e espere os lançamentos aparecerem; depois clique de novo aqui.','bad');return;}
     window.removeEventListener('message',ouvir);clearTimeout(to);
     blgApi('/extrato/ib',{method:'POST',body:{texto:d.texto,usuario:STATE.usuarioLogado||''}}).then(function(r){PS.ibCarr=false;
       PS.msg=r&&r.ok?('✅ Extrato lido da tela: '+r.debitos+' saída(s) e '+r.creditos+' entrada(s), de '+cpgD(r.de)+' a '+cpgD(r.ate)+'. Conferindo com o Bling…'):('❌ '+cpgEsc((r&&r.erro)||'Não consegui ler.'));PS.msgTipo=r&&r.ok?'ok':'bad';PS.dados=null;CPG.dados=null;psCarregar();})
