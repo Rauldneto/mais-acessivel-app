@@ -1,5 +1,5 @@
 <!-- v5.4-1785154153 -->
-<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite | rh-ponto-mod33-renderRH -->
+<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite | rh-ponto-mod33-renderRH | acl-abas-por-usuario-aclAbasSincronizar -->
 <!-- ANTES DE PUBLICAR QUALQUER MUDANCA NESTE ARQUIVO: busque a versao atual em producao via GitHub API,
      confirme que os marcadores acima (nomes de funcao) ainda existem, e aplique a mudanca por cima dela -
      NUNCA sobrescreva com uma copia local antiga. Um commit em 21/08/2026 (f0ebfff) reverteu por engano
@@ -475,11 +475,12 @@ async function fbSaveUser(id,data){
     method:'PUT',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(data)
   });
+  if(data&&data.uid) await fbAclAbasSet(data.uid,data);
 }
 
 async function fbDeleteUser(id,u){
   if(window.fbInvalidarUsersCache) window.fbInvalidarUsersCache();
-  if(u&&u.uid) await fbAclDel(u.uid);
+  if(u&&u.uid){ await fbAclDel(u.uid); await fbAclAbasSet(u.uid,null); }
   if(u&&u.usuario) await fbLoginEmailSet(u.usuario,null);
   await fetch(FIREBASE_DB+'/'+FIREBASE_USERS_PATH+'/'+id+'.json',{method:'DELETE'});
 }
@@ -490,6 +491,35 @@ async function fbAclSet(uid,role){
   await fetch(FIREBASE_DB+'/acl/'+uid+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(role==='admin'?'admin':'user')});
 }
 async function fbAclDel(uid){ if(uid) await fetch(FIREBASE_DB+'/acl/'+uid+'.json',{method:'DELETE'}); }
+// "aclAbas": uid -> {mod2:true, mod8:true, ...} = abas que o usuário pode usar. As regras do Firebase
+// (firebase-regras.json) conferem esta lista: quem não tem a aba não lê nem grava os dados dela.
+// Só o admin grava aqui. Admin não precisa de lista (acl = 'admin' libera tudo).
+var ABAS_FIXAS=['frete','mod10','mod18','mod25','mod32']; // todos os colaboradores veem
+function aclAbasDe(u){
+  if(!u||u.ativo===false||u.role==='admin') return null;
+  var l=(typeof acxNormalizar==='function'?acxNormalizar(u.abas||[]):(u.abas||[])).concat(ABAS_FIXAS),o={};
+  l.forEach(function(a){a=String(a||'');if(a==='mod1')a='frete';if(a==='mod21')a='mod17';if(/^[A-Za-z0-9_]+$/.test(a)&&a!=='_v2')o[a]=true;});
+  return o;
+}
+async function fbAclAbasSet(uid,u){
+  if(!uid) return;
+  try{
+    var o=aclAbasDe(u);
+    await fetch(FIREBASE_DB+'/aclAbas/'+uid+'.json',o?{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}:{method:'DELETE'});
+  }catch(e){}
+}
+// Ao abrir o app como admin: refaz a lista inteira a partir dos cadastros (cobre quem foi cadastrado antes desta regra)
+async function aclAbasSincronizar(){
+  if(STATE.roleLogado!=='admin') return;
+  try{
+    if(window.fbInvalidarUsersCache) window.fbInvalidarUsersCache();
+    var us=await fbGetUsers(); if(!us) return;
+    var m={};
+    Object.keys(us).forEach(function(k){var u=us[k];if(u&&u.uid){var o=aclAbasDe(u);if(o)m[u.uid]=o;}});
+    var r=await fetch(FIREBASE_DB+'/aclAbas.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)});
+    window._aclAbasOk=r.ok;
+  }catch(e){}
+}
 // "loginEmail": usuário -> e-mail interno de login (único dado que se lê sem estar logado)
 async function fbLoginEmailSet(usuario,email){
   var url=FIREBASE_DB+'/loginEmail/'+FBA.slug(usuario)+'.json';
@@ -24437,6 +24467,7 @@ function rhLigar(){
 }
 
 function renderApp(){
+  if(STATE.roleLogado==='admin'&&!window._aclAbasSync&&(!FBA.ativo()||FBA.logado())){window._aclAbasSync=true;setTimeout(aclAbasSincronizar,2500);}
   if(typeof rppTrilha==='function'){rppTrilha();if(rppAdmin())rppVigiar();else rppVigiarColab();}
   if(typeof chtVigiar==='function')chtVigiar();
   if(typeof ocrVigiar==='function')ocrVigiar();

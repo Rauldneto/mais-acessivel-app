@@ -1,6 +1,6 @@
 # Segurança do app — regras para quem mexer no código
 
-Última revisão: 07/12/2026.
+Última revisão: 14/12/2026.
 
 ## Como o acesso é controlado
 
@@ -23,6 +23,22 @@
   A1, senha e chave ficam em `/etc/ponte-sicoob` (só root) e chegam ao serviço por `LoadCredential`.
   Firewall: 22/80/443. SSH só com chave. Atualizações de segurança automáticas. Vigia local a cada 2 min
   e vigia do Worker (`/saude`) que avisa no celular se a ponte cair ou o A1 estiver a ≤ 20 dias de vencer.
+
+## Banco (Firebase) — acesso por aba (dez/2026)
+
+- Regras em `firebase-regras.json`. **Só valem depois de coladas e publicadas** no console do Firebase
+  (Realtime Database › Regras). Em 14/12/2026 o banco estava aberto sem login: as regras do repositório não estavam publicadas.
+- `acl/{uid}` = `'admin'` ou `'user'` (pode entrar). `aclAbas/{uid}` = `{mod2:true, ...}` (abas liberadas).
+  O app grava `aclAbas` ao salvar um usuário em Configurações e refaz a lista toda sempre que o admin abre o app.
+- Nó sem regra própria (`$no`): qualquer usuário logado (Frete, Cotações, Chat, Chamados, extensão...).
+- Só admin: `rh`, `financeiro` (exceto gravar `fretes/{id}` e `emailLidos`), `formacaoPreco`, `controle` (exceto o registro de uso da IA),
+  `energiaSolar*`, `leilao_sites`, `bling_token`, `tabela_precos`, `acessos` (leitura).
+- Por aba: crédito (mod2), normas (mod7), cotação avulsa (mod4), cotação compra (mod20), frete compra (mod24),
+  impostos (mod31), Google Ads/Site (mod29/mod30).
+- Sem login, de propósito: `catalogos`, `apresentacoes`, `loginEmail/{u}`, `leadsOnline/site` (monitor do site),
+  leitura de `leadsOnline/googleAds` (robô/Actions), `bling/config/workerUrl`, `firewall/maquinas/{pc}` (instalador dos PCs).
+- **Aba nova com dados próprios:** criar o nó em `firebase-regras.json` com a aba (veja `testes/smoke.mjs`, que simula as regras)
+  e republicar as regras. Sem isso o nó cai em `$no` (qualquer logado).
 
 ## Ao publicar um Worker pelo painel da Cloudflare
 

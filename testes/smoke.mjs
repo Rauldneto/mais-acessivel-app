@@ -21,9 +21,37 @@ const srv = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 }).listen(PORTA);
 
-// Banco simulado
+// Banco simulado. uid de cada usuário = o próprio login (o token simulado também).
+// aclAbas já vem preenchido para o colaborador 'teste' (no app de verdade o admin grava ao abrir o app).
 function novoBanco() {
-  return { usuarios: { u1: { usuario: 'teste', ativo: true, role: 'user', abas: ['frete', 'mod10', 'mod8'] }, u2: { usuario: 'raul', ativo: true, role: 'admin' } } };
+  return {
+    usuarios: { u1: { usuario: 'teste', uid: 'teste', ativo: true, role: 'user', abas: ['frete', 'mod10', 'mod8'] }, u2: { usuario: 'raul', uid: 'raul', ativo: true, role: 'admin' } },
+    acl: { raul: 'admin', teste: 'user', gerente: 'user', outro: 'user' },
+    aclAbas: { teste: { frete: true, mod10: true, mod8: true, mod18: true, mod25: true, mod32: true }, gerente: { frete: true, mod10: true, mod18: true, mod25: true, mod32: true }, outro: { frete: true, mod10: true, mod18: true, mod25: true, mod32: true } }
+  };
+}
+
+// ---- Regras do Firebase (firebase-regras.json) aplicadas no banco simulado ----
+// Simulação simples do Realtime Database: .read/.write em cascata (basta um nível liberar),
+// filho com nome vale antes do $curinga, PATCH confere cada caminho gravado. (.validate não é simulado.)
+const REGRAS = JSON.parse(fs.readFileSync(path.join(RAIZ, 'firebase-regras.json'), 'utf8')).rules;
+function snap(db, ps) { const v = ler(db, ps); return { exists: () => v !== null && v !== undefined, val: () => (v === undefined ? null : v), child: p => snap(db, ps.concat(String(p).split('/').filter(Boolean))), parent: () => snap(db, ps.slice(0, -1)) }; }
+function avaliar(expr, ctx) {
+  if (expr === true || expr === false) return expr;
+  const nomes = Object.keys(ctx.vars);
+  try { return !!new Function('auth', 'root', 'data', 'newData', ...nomes, 'return (' + expr + ');')(ctx.auth, ctx.root, ctx.data, ctx.newData, ...nomes.map(n => ctx.vars[n])); } catch (e) { return false; }
+}
+function pode(db, ps, op, uid, novo) {
+  const root = snap(db, []), auth = uid ? { uid } : null, vars = {};
+  let no = REGRAS;
+  for (let i = 0; i <= ps.length; i++) {
+    if (no && no['.' + op] !== undefined && avaliar(no['.' + op], { auth, root, vars, data: snap(db, ps.slice(0, i)), newData: { val: () => novo, exists: () => novo != null, hasChildren: () => true, child: () => ({ isNumber: () => true }), isBoolean: () => true } })) return true;
+    if (i === ps.length || !no) break;
+    const k = ps[i];
+    if (no[k]) no = no[k];
+    else { const cur = Object.keys(no).find(x => x.startsWith('$')); if (cur) { vars[cur] = k; no = no[cur]; } else no = null; }
+  }
+  return false;
 }
 function partes(url) { return new URL(url).pathname.replace(/\.json$/, '').split('/').filter(Boolean); }
 function ler(db, ps) { let d = db; for (const k of ps) { if (!d || typeof d !== 'object' || !(k in d)) return null; d = d[k]; } return d; }
@@ -39,7 +67,7 @@ async function sessao(browser, usuario, role, abas, banco) {
     if (window !== window.top) return; // só a página principal (quadros internos não têm acesso ao localStorage)
     try {
       localStorage.setItem('maisacessivel_session', JSON.stringify(s));
-      localStorage.setItem('maisacessivel_fbauth', JSON.stringify({ uid: 't', email: 't@t', idToken: 't', refreshToken: 'r', exp: Date.now() + 1e9 }));
+      localStorage.setItem('maisacessivel_fbauth', JSON.stringify({ uid: s.usuario, email: 't@t', idToken: s.usuario, refreshToken: 'r', exp: Date.now() + 1e9 }));
     } catch (e) {}
   }, [{ usuario, role, abas }]);
   await ctx.route('**/*', async (route, req) => {
@@ -48,6 +76,12 @@ async function sessao(browser, usuario, role, abas, banco) {
     if (u.includes('firebaseio.com')) {
       const ps = partes(u), m = req.method(); let r = null;
       const corpo = () => { try { return JSON.parse(req.postData() || 'null'); } catch (e) { return null; } };
+      const uid = new URL(u).searchParams.get('auth');
+      const negar = (op, p) => { negados.push(m + ' /' + p.join('/')); return route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Permission denied"}', headers: { 'Access-Control-Allow-Origin': '*' } }); };
+      if (m === 'GET' && !pode(db, ps, 'read', uid)) return negar('read', ps);
+      if (m === 'PUT' || m === 'DELETE') { if (!pode(db, ps, 'write', uid, m === 'PUT' ? corpo() : null)) return negar('write', ps); }
+      if (m === 'POST' && !pode(db, ps.concat('-novo'), 'write', uid, corpo())) return negar('write', ps);
+      if (m === 'PATCH') { const c = corpo() || {}; const ruim = Object.keys(c).find(k => !pode(db, ps.concat(k.split('/')), 'write', uid, c[k])); if (ruim) return negar('write', ps.concat(ruim.split('/'))); }
       if (m === 'GET') r = ler(db, ps);
       else if (m === 'PUT') { r = corpo(); gravar(db, ps, r); }
       else if (m === 'POST') { const k = '-T' + Date.now() + Math.random().toString(36).slice(2, 6); gravar(db, ps.concat(k), corpo()); r = { name: k }; }
@@ -68,12 +102,12 @@ async function sessao(browser, usuario, role, abas, banco) {
     return route.abort();
   });
   const page = await ctx.newPage();
-  const erros = [];
+  const erros = [], negados = [];
   page.on('pageerror', e => erros.push(String(e && e.message || e)));
   page.on('dialog', d => d.dismiss().catch(() => {}));
   await page.goto(`http://localhost:${PORTA}/index.html`);
   await page.waitForTimeout(2500);
-  return { ctx, page, erros };
+  return { ctx, page, erros, negados, db };
 }
 
 async function conferirAbas(rotulo, s, abas) {
@@ -97,6 +131,12 @@ const browser = await chromium.launch({ args: ['--no-sandbox'], executablePath: 
 try {
   const adm = await sessao(browser, 'raul', 'admin', null);
   await conferirAbas('admin', adm, ABAS);
+  // Ao abrir como admin, o app grava em aclAbas as abas de cada usuário (é o que as regras do Firebase conferem)
+  {
+    const aa = adm.db.aclAbas && adm.db.aclAbas.teste;
+    if (!aa || !aa.mod8 || !aa.frete || aa.mod13 || aa.mod2) falhas.push('[admin] aclAbas do colaborador não foi gravado certo: ' + JSON.stringify(aa));
+    if (adm.negados.length) falhas.push('[admin] o banco recusou: ' + [...new Set(adm.negados)].join(', '));
+  }
   // Reportar Problema: formulário e painel
   await adm.page.evaluate(() => { RPP.aba = 'chamados'; irParaModulo('mod18'); });
   await adm.page.waitForTimeout(800);
@@ -176,6 +216,21 @@ try {
   const vePrivado = await col.page.evaluate(() => !!document.querySelector('[data-aba=chamados]'));
   if (vePrivado) falhas.push('[colaborador] está vendo o painel de Chamados do admin');
   if (await col.page.evaluate(() => { irParaModulo('mod33'); return !!document.querySelector('.rh'); })) falhas.push('[colaborador] está vendo a aba RH (só admin)');
+  // Regras do banco: o colaborador não lê dados de abas que não tem, nem de admin
+  {
+    const lidos = await col.page.evaluate(async () => {
+      const r = {};
+      for (const n of ['rh', 'financeiro', 'formacaoPreco', 'controle', 'acessos', 'aclAbas', 'acl', 'historicoAnaliseCredito', 'cotacoesCompra', 'leadsOnline', 'bling_token']) r[n] = (await fetch(FIREBASE_DB + '/' + n + '.json')).status;
+      r.minhaAcl = (await fetch(FIREBASE_DB + '/acl/teste.json')).status;
+      r.produtos = (await fetch(FIREBASE_DB + '/produtos.json')).status;
+      return r;
+    });
+    const abertos = Object.keys(lidos).filter(k => !['minhaAcl', 'produtos'].includes(k) && lidos[k] !== 401);
+    if (abertos.length) falhas.push('[colaborador] conseguiu ler dados protegidos: ' + abertos.join(', '));
+    if (lidos.minhaAcl !== 200 || lidos.produtos !== 200) falhas.push('[colaborador] não conseguiu ler o que precisa: ' + JSON.stringify(lidos));
+    const neg = [...new Set(col.negados)].filter(x => !/\/(rh|financeiro|formacaoPreco|controle|acessos|aclAbas|acl|historicoAnaliseCredito|cotacoesCompra|leadsOnline|bling_token)(\.json)?$/.test(x));
+    if (process.env.SMOKE_NEGADOS) console.log('colaborador negados:', neg);
+  }
   if (await col.page.evaluate(() => { irParaModulo('mod32'); return !!document.querySelector('[data-aba=nova]'); })) falhas.push('[colaborador] está vendo "Nova ocorrência" (só gestor/admin)');
 
   // Ocorrências: gestor registra (com print) → só o colaborador recebe aviso e justifica → gestor encerra
