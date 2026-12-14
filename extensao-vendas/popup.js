@@ -177,7 +177,10 @@ function mostrarCheck(res,tabId,dados,continuar){
   if(cadItem)cadBind(cadItem.cad,tabId,dados,continuar,res);
   var baItem=res.itens.filter(function(i){return i.baruc;})[0];
   document.querySelectorAll('.baCopiar').forEach(function(b){b.onclick=function(){
-    navigator.clipboard.writeText(baTexto(baItem.baruc)).then(function(){b.textContent='✅ Copiado! Cole no WhatsApp da Jéssica';setTimeout(function(){b.textContent='📋 Copiar dados para cadastrar na Baruc';},2500);})
+    var baTxt=baTexto(baItem.baruc);
+    var baFalta=['🧾 '+(baItem.baruc.tipoDoc||'CNPJ')+': (não informado)','📞 Telefone: (não informado)','✉️ E-mail: (não informado)'].some(function(l){return baTxt.indexOf(l)!==-1;});
+    if(baFalta&&!confirm('Atenção: um ou mais campos obrigatórios (CNPJ, telefone, e-mail) estão sem informação. O cadastro chegará incompleto para a Jéssica. Deseja copiar mesmo assim?'))return;
+    navigator.clipboard.writeText(baTxt).then(function(){b.textContent='✅ Copiado! Cole no WhatsApp da Jéssica';setTimeout(function(){b.textContent='📋 Copiar dados para cadastrar na Baruc';},2500);})
       .catch(function(){b.textContent='⚠️ Não consegui copiar';});
   };});
 }
