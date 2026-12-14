@@ -238,13 +238,21 @@ try {
   {
     const banco = novoBanco();
     const adm2 = await sessao(browser, 'raul', 'admin', null, banco);
+    await adm2.ctx.route('https://identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ localId: 'novofuncionario', idToken: 'x', refreshToken: 'r', expiresIn: '3600' }) }));
     const r1 = await adm2.page.evaluate(async () => {
       const espera = ms => new Promise(r => setTimeout(r, ms));
       irParaModulo('mod33'); await espera(800); RH.aba = 'funcs'; rhDraw(); await espera(800);
       document.querySelector('#rhNovoF').click(); await espera(300);
       document.querySelector('#rhFnome').value = 'Colaborador Teste';
-      const sel = document.querySelector('#rhFlogin'); if (!sel || ![...sel.options].some(o => o.value === 'teste')) return 'login do colaborador não aparece na lista';
-      sel.value = 'teste'; document.querySelector('#rhFsalvar').click(); await espera(1200);
+      const lg = document.querySelector('#rhFlogin'); if (!lg) return 'campo do usuário do ponto não apareceu';
+      lg.value = 'teste'; document.querySelector('#rhFsalvar').click(); await espera(1500);
+      if (RH.fEdit) return 'não salvou (usuário existente): ' + RH.msg;
+      // funcionário novo, sem usuário no app: o cadastro já cria o usuário só do ponto
+      document.querySelector('#rhNovoF').click(); await espera(300);
+      document.querySelector('#rhFnome').value = 'Novo Funcionario'; document.querySelector('#rhFnome').dispatchEvent(new Event('input'));
+      if (document.querySelector('#rhFlogin').value !== 'novofuncionario') return 'não sugeriu o usuário pelo nome: ' + document.querySelector('#rhFlogin').value;
+      document.querySelector('#rhFsenha').value = 'senha123'; document.querySelector('#rhFsalvar').click(); await espera(2000);
+      if (RH.fEdit) return 'não salvou (usuário novo): ' + RH.msg;
       return '';
     });
     if (r1) falhas.push('[admin] ponto celular: ' + r1);
@@ -252,6 +260,11 @@ try {
     if (!abasT.includes('mod34')) falhas.push('[admin] ligar ao login não liberou "Meu ponto": ' + JSON.stringify(abasT));
     if (!(banco.rh && banco.rh.meu && banco.rh.meu.teste)) falhas.push('[admin] rh/meu do colaborador não foi gravado');
     if (!(banco.aclAbas.teste && banco.aclAbas.teste.mod34)) falhas.push('[admin] aclAbas sem mod34: ' + JSON.stringify(banco.aclAbas.teste));
+    { const nv = Object.values(banco.usuarios).find(u => u.usuario === 'novofuncionario');
+      if (!nv || !nv.soPonto || nv.uid !== 'novofuncionario') falhas.push('[admin] cadastro não criou o usuário só do ponto: ' + JSON.stringify(nv));
+      if (JSON.stringify(banco.aclAbas.novofuncionario) !== '{"mod34":true}') falhas.push('[admin] usuário só do ponto com abas a mais: ' + JSON.stringify(banco.aclAbas.novofuncionario));
+      if (banco.acl.novofuncionario !== 'user') falhas.push('[admin] usuário só do ponto sem acl');
+      if (!(banco.rh.meu && banco.rh.meu.novofuncionario)) falhas.push('[admin] rh/meu do usuário novo não gravou'); }
     // link exclusivo: /ponto/ (página separada). Entra com usuário e senha (login simulado) e registra.
     const cel = await sessao(browser, 'teste', 'user', abasT, banco, true);
     await cel.ctx.route('https://identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ localId: 'teste', idToken: 'teste', refreshToken: 'r', expiresIn: '3600' }) }));

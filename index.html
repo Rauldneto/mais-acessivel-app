@@ -497,6 +497,7 @@ async function fbAclDel(uid){ if(uid) await fetch(FIREBASE_DB+'/acl/'+uid+'.json
 var ABAS_FIXAS=['frete','mod10','mod18','mod25','mod32']; // todos os colaboradores veem
 function aclAbasDe(u){
   if(!u||u.ativo===false||u.role==='admin') return null;
+  if(u.soPonto) return {mod34:true}; // usuário criado pelo RH só para o ponto
   var l=(typeof acxNormalizar==='function'?acxNormalizar(u.abas||[]):(u.abas||[])).concat(ABAS_FIXAS),o={};
   l.forEach(function(a){a=String(a||'');if(a==='mod1')a='frete';if(a==='mod21')a='mod17';if(/^[A-Za-z0-9_]+$/.test(a)&&a!=='_v2')o[a]=true;});
   return o;
@@ -24258,6 +24259,16 @@ function rhCss(){
   '@media print{.rh-noprint{display:none!important}}';
   document.head.appendChild(st);
 }
+// ---------- celular: o cadastro do funcionário já cria/libera o usuário do ponto ----------
+function rhLoginNorm(v){return String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,'');}
+function rhLoginSugestao(nome){var p=String(nome||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,'').split(/\s+/).filter(Boolean);return p.length?p[0]+(p.length>1?p[p.length-1]:''):'';}
+function rhLoginInfo(login,e){
+  login=rhLoginNorm(login);if(!login)return 'Sem usuário: ele não usa o ponto no celular. Preencha usuário e senha para liberar.';
+  var u=(RH.users||[]).filter(function(x){return x.usuario===login;})[0];
+  if(u&&e&&e.uid&&u.uid===e.uid)return '✅ Liberado: entra no link do ponto com o usuário <b>'+rhEsc(login)+'</b>.';
+  if(u)return '✅ Esse usuário já existe no app ('+rhEsc(u.nome||login)+'): ao salvar, o ponto é liberado para ele (a senha continua a mesma).';
+  return '🆕 Ao salvar, cria o usuário <b>'+rhEsc(login)+'</b> com acesso <b>só ao ponto</b>. Informe a senha.';
+}
 // ---------- celular: liberar aba "Meu ponto" (mod34) no cadastro do usuário ----------
 function rhAbasPonto(loginAnt,loginNovo){
   if(loginAnt===loginNovo)return Promise.resolve();
@@ -24508,7 +24519,9 @@ function rhFuncsTela(){
       '<label>Cargo<input class="rh-in" id="rhFcargo" value="'+rhEsc(e.cargo||'')+'"></label>'+
       '<label>Admissão<input type="date" class="rh-in" id="rhFadm" value="'+rhEsc(e.admissao||'')+'"></label>'+
       '<label>Situação<select class="rh-in" id="rhFativo"><option value="1"'+(e.ativo!==false?' selected':'')+'>Ativo</option><option value="0"'+(e.ativo===false?' selected':'')+'>Desligado</option></select></label>'+
-      '<label>Usuário dele no app (libera o ponto no celular)<select class="rh-in" id="rhFlogin"><option value="">— escolha o usuário (sem usuário = não usa o ponto no celular) —</option>'+(RH.users||[]).map(function(u){return '<option value="'+rhEsc(u.usuario)+'"'+(e.login===u.usuario?' selected':'')+'>'+rhEsc(u.nome||u.usuario)+' ('+rhEsc(u.usuario)+')'+(u.role==='admin'?' — admin, para teste':'')+'</option>';}).join('')+'</select><span style="font-weight:400;color:#6b7280;font-size:11.5px">Ex.: Ricardo → ricardocarrijo. Ele entra no link do ponto com esse usuário e a senha dele.</span></label></div>'+
+      '<label>Usuário para o ponto no celular<input class="rh-in" id="rhFlogin" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: ricardocarrijo" value="'+rhEsc(e.login||'')+'"></label>'+
+      '<label>Senha do ponto<input class="rh-in" id="rhFsenha" type="password" autocomplete="new-password" placeholder="'+(e.uid?'já tem senha (deixe em branco)':'mínimo 6 caracteres')+'"></label></div>'+
+      '<div id="rhFloginInfo" class="rh-mu" style="font-size:12.5px;margin:-4px 0 10px">'+rhLoginInfo(e.login,e)+'</div>'+
 
       '<h3 style="margin-top:6px">Turno (horário contratual)</h3><table class="rh-tb" style="max-width:640px"><tr><th>Dia</th><th>Entrada</th><th>Saída almoço</th><th>Volta almoço</th><th>Saída</th><th>Total</th></tr>';
     [1,2,3,4,5,6,0].forEach(function(d){var x=t[d]||[];h+='<tr><td><b>'+RH_DSEM[d]+'</b></td>';for(var i=0;i<4;i++)h+='<td><input type="time" class="rh-in rh-t" data-turno="'+d+'" data-ti="'+i+'" value="'+rhEsc(x[i]||'')+'"></td>';h+='<td>'+rhHM(rhPares(x.filter(function(z){return rhMin(z)!=null;})))+'</td></tr>';});
@@ -24528,7 +24541,7 @@ function rhFLer(){
   var w=RH.root,e=RH.fEdit;if(!e||!w)return;
   var g=function(id){var x=w.querySelector('#'+id);return x?x.value:'';};
   e.nome=g('rhFnome').trim();e.matricula=g('rhFmat').trim();e.cargo=g('rhFcargo').trim();e.admissao=g('rhFadm');e.ativo=g('rhFativo')!=='0';
-  if(w.querySelector('#rhFlogin')){e.login=g('rhFlogin');var u=(RH.users||[]).filter(function(x){return x.usuario===e.login;})[0];e.uid=u?u.uid:'';}
+  if(w.querySelector('#rhFlogin')){e.login=rhLoginNorm(g('rhFlogin'));e.senha=g('rhFsenha');}
   var t={};w.querySelectorAll('[data-turno]').forEach(function(i){var d=i.dataset.turno;t[d]=t[d]||['','','',''];t[d][+i.dataset.ti]=i.value;});
   Object.keys(t).forEach(function(d){if(!t[d].some(function(x){return x;}))delete t[d];});
   e.turno=t;
@@ -24609,7 +24622,9 @@ function rhLigar(){
   on('#rhSalvar',rhSalvarPontos);
   w.querySelectorAll('[data-rh-volta]').forEach(function(b){b.onclick=function(){var p=b.dataset.rhVolta.split('|');if(!confirm('Apagar o ajuste deste dia e voltar a valer as batidas do celular?'))return;var pt={};pt['pontos/'+p[0]+'/'+p[1]]=null;
     rhGravar(pt).then(function(){rhLog({t:Date.now(),por:STATE.usuarioLogado||'admin',dia:p[0],func:p[1],antes:rhBatidas(p[0],p[1]).join(' '),depois:'(volta ao celular)'});delete RH.d.pontos[p[0]][p[1]];delete RH.edit[p[0]+'|'+p[1]];RH.sujo=Object.keys(RH.edit).length>0;rhMsg('Voltou a valer o celular.');}).catch(function(e){rhMsg('Não foi possível ('+e.message+').','erro');});};});
-  var lsel=q('#rhFlogin');if(lsel)lsel.onchange=function(){rhFLer();rhDraw();};
+  var lsel=q('#rhFlogin');if(lsel)lsel.oninput=function(){var i=q('#rhFloginInfo');if(i)i.innerHTML=rhLoginInfo(lsel.value,RH.fEdit);};
+  var fn=q('#rhFnome');if(fn&&lsel&&RH.fEdit&&!RH.fEdit.id)fn.oninput=function(){if(!lsel.dataset.mexeu){lsel.value=rhLoginSugestao(fn.value);var i=q('#rhFloginInfo');if(i)i.innerHTML=rhLoginInfo(lsel.value,RH.fEdit);}};
+  if(lsel)lsel.addEventListener('input',function(){lsel.dataset.mexeu='1';});
   on('#rhImprimir',rhImprimir);on('#rhCsv',rhCsv);
   // funcionários
   on('#rhCopLk',function(){var t=this.dataset.lk;try{navigator.clipboard.writeText(t).then(function(){rhMsg('Link copiado: '+t);},function(){rhMsg(t,'av');});}catch(e){rhMsg(t,'av');}});
@@ -24621,15 +24636,31 @@ function rhLigar(){
   on('#rhFcanc',function(){RH.fEdit=null;rhDraw();});
   on('#rhFsalvar',function(){
     rhFLer();var e=RH.fEdit;if(!e.nome){rhMsg('Informe o nome.','erro');return;}
-    var id=e.id||('f'+Date.now().toString(36)),dados={nome:e.nome,matricula:e.matricula||'',cargo:e.cargo||'',admissao:e.admissao||'',ativo:e.ativo!==false,turno:e.turno||{},login:e.login||'',uid:e.uid||''},p={};p['funcionarios/'+id]=dados;
-    var antes=RH.d.funcionarios[id]||{},uidAnt=antes.uid||'';
-    if(dados.uid&&RH.d.funcionarios&&Object.keys(RH.d.funcionarios).some(function(k){return k!==id&&RH.d.funcionarios[k].uid===dados.uid;})){rhMsg('Este login já está ligado a outro funcionário.','erro');return;}
-    if(uidAnt&&uidAnt!==dados.uid)p['meu/'+uidAnt]=null;
-    if(dados.uid)p['meu/'+dados.uid]={nome:dados.nome,matricula:dados.matricula,func:id};
-    rhGravar(p).then(function(){
-      RH.d.funcionarios[id]=dados;if(uidAnt&&uidAnt!==dados.uid)delete RH.d.meu[uidAnt];if(dados.uid)RH.d.meu[dados.uid]=p['meu/'+dados.uid];rhIndexApp();RH.fEdit=null;
-      return rhAbasPonto(antes.login,dados.ativo!==false?dados.login:'');
-    }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid?' Ele já pode registrar o ponto pelo celular em rauldneto.github.io/mais-acessivel-app/ponto/':''));}).catch(function(x){rhMsg('Não foi possível salvar ('+x.message+').','erro');});
+    var bt=q('#rhFsalvar');if(bt){bt.disabled=true;bt.textContent='Salvando…';}
+    var falha=function(m){if(bt){bt.disabled=false;bt.textContent='💾 Salvar funcionário';}rhMsg(m,'erro');};
+    var id=e.id||('f'+Date.now().toString(36)),antes=RH.d.funcionarios[id]||{},uidAnt=antes.uid||'',login=e.login||'';
+    if(login&&!/^[a-z0-9._-]{3,30}$/.test(login))return falha('Usuário do ponto: use só letras minúsculas, números, ponto, - ou _ (mínimo 3).');
+    if(window.fbInvalidarUsersCache)window.fbInvalidarUsersCache();
+    fbGetUsers().then(function(us){
+      RH.users=Object.keys(us||{}).map(function(k){var u=us[k];u._k=k;return u;}).filter(function(u){return u&&u.usuario;});
+      if(!login)return '';
+      var ex=RH.users.filter(function(u){return u.usuario===login;})[0];
+      if(ex){if(!ex.uid)throw new Error('o usuário '+login+' ainda não entrou no app novo; peça para ele entrar uma vez no app ou escolha outro usuário');
+        if(e.senha)rhMsg('O usuário '+login+' já existia: a senha dele não foi alterada (troque em Configurações, se precisar).','av');
+        return ex.uid;}
+      if(!e.senha||e.senha.length<6)throw new Error('informe a senha do ponto (mínimo 6 caracteres) para criar o usuário '+login);
+      var novoU={nome:e.nome,usuario:login,role:'user',ativo:true,abas:['mod34','_v2'],soPonto:true};
+      return fbCriarContaUsuario('u_'+Date.now(),novoU,e.senha).then(function(n){RH.users.push(n);return n.uid;});
+    }).then(function(uid){
+      var dados={nome:e.nome,matricula:e.matricula||'',cargo:e.cargo||'',admissao:e.admissao||'',ativo:e.ativo!==false,turno:e.turno||{},login:uid?login:'',uid:uid||''},p={};p['funcionarios/'+id]=dados;
+      if(dados.uid&&Object.keys(RH.d.funcionarios).some(function(k){return k!==id&&RH.d.funcionarios[k].uid===dados.uid;}))throw new Error('este usuário já está ligado a outro funcionário');
+      if(uidAnt&&uidAnt!==dados.uid)p['meu/'+uidAnt]=null;
+      if(dados.uid)p['meu/'+dados.uid]={nome:dados.nome,matricula:dados.matricula,func:id};
+      return rhGravar(p).then(function(){
+        RH.d.funcionarios[id]=dados;if(uidAnt&&uidAnt!==dados.uid)delete RH.d.meu[uidAnt];if(dados.uid)RH.d.meu[dados.uid]=p['meu/'+dados.uid];rhIndexApp();RH.fEdit=null;
+        return rhAbasPonto(antes.login,dados.ativo!==false?dados.login:'');
+      }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid&&dados.ativo!==false?' Ponto liberado: ele entra no link do ponto com o usuário '+dados.login+'.':''));});
+    }).catch(function(x){falha('Não foi possível salvar: '+(x&&x.message||x)+'.');});
   });
   // ausências
   on('#rhNovaA',function(){RH.aEdit={tipo:'feriado',func:'*'};rhDraw();});
@@ -24649,6 +24680,12 @@ function rhLigar(){
 }
 
 function renderApp(){
+  if(STATE.roleLogado!=='admin'&&STATE.abasPermitidas&&STATE.abasPermitidas.length&&STATE.abasPermitidas.filter(function(a){return a!=='_v2';}).join()==='mod34'){
+    var sp=document.createElement('div');sp.style.cssText='max-width:420px;margin:12vh auto;padding:24px;background:#fff;border-radius:16px;text-align:center;font-family:inherit;box-shadow:0 2px 10px rgba(0,0,0,.08)';
+    sp.innerHTML='<div style="font-size:40px">⏰</div><h2 style="margin:6px 0">Seu acesso é só ao ponto</h2><p style="color:#6b7280">Use o link do ponto para registrar.</p><a href="ponto/" style="display:block;background:#10b981;color:#fff;font-weight:800;padding:16px;border-radius:12px;text-decoration:none;margin-top:12px">Abrir o ponto</a><button id="spSair" style="margin-top:10px;font:inherit;background:none;border:none;color:#6b7280;text-decoration:underline">Sair</button>';
+    setTimeout(function(){var b=document.getElementById('spSair');if(b)b.onclick=function(){STATE.auth=false;FBA.sair();try{localStorage.removeItem('maisacessivel_session');}catch(e){}render();};},0);
+    return sp;
+  }
   if(STATE.roleLogado==='admin'&&!window._aclAbasSync&&(!FBA.ativo()||FBA.logado())){window._aclAbasSync=true;setTimeout(aclAbasSincronizar,2500);}
   if(typeof rppTrilha==='function'){rppTrilha();if(rppAdmin())rppVigiar();else rppVigiarColab();}
   if(typeof chtVigiar==='function')chtVigiar();
