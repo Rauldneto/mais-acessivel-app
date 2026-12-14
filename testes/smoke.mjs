@@ -7,7 +7,6 @@ import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const RAIZ = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const PORTA = 8099;
@@ -96,9 +95,6 @@ async function sessao(browser, usuario, role, abas, banco, celular) {
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r), headers: { 'Access-Control-Allow-Origin': '*' } });
     }
-    // reconhecimento de rosto (face-api): usa a cópia do node_modules em vez do CDN
-    const fa = u.match(/cdn\.jsdelivr\.net\/npm\/@vladmandic\/face-api@[^/]+\/(.+)$/);
-    if (fa) { const f = path.join(path.dirname(fileURLToPath(import.meta.resolve('@vladmandic/face-api/package.json'))), fa[1]); return fs.existsSync(f) ? route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: f.endsWith('.js') ? 'text/javascript' : f.endsWith('.json') ? 'application/json' : 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404 }); }
     if (u.includes('workers.dev')) {
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
@@ -238,7 +234,7 @@ try {
   }
   if (await col.page.evaluate(() => { irParaModulo('mod32'); return !!document.querySelector('[data-aba=nova]'); })) falhas.push('[colaborador] está vendo "Nova ocorrência" (só gestor/admin)');
 
-  // Ponto no celular (mod34): admin liga o funcionário ao login → colaborador bate o ponto com foto (câmera simulada, sem rosto)
+  // Ponto no celular (mod34): admin liga o funcionário ao login → colaborador registra (câmera aparece, nada de foto é gravado)
   {
     const banco = novoBanco();
     const adm2 = await sessao(browser, 'raul', 'admin', null, banco);
@@ -264,27 +260,23 @@ try {
       document.querySelector('#mptBater').click();
       for (let i = 0; i < 30 && !(document.querySelector('#mptVid') && document.querySelector('#mptVid').videoWidth); i++) await espera(300);
       if (!document.querySelector('#mptVid') || !document.querySelector('#mptVid').videoWidth) return 'câmera não abriu';
-      for (let t = 0; t < 3; t++) { document.querySelector('#mptFoto').click(); for (let i = 0; i < 60 && MPT.enviando; i++) await espera(300); }
-      const st = (document.querySelector('#mptSt') || {}).textContent || '';
-      const b = document.querySelector('#mptForcarB'); if (!b) return 'depois de 3 tentativas não ofereceu registrar mesmo assim (status: ' + st + ')';
-      b.click(); for (let i = 0; i < 60 && (MPT.enviando || MPT.cam); i++) await espera(300);
+      document.querySelector('#mptFoto').click(); for (let i = 0; i < 40 && (MPT.enviando || MPT.cam); i++) await espera(300);
       if (!MPT.comp) return 'não registrou: ' + MPT.msg;
+      if (MPT.stream) return 'câmera continuou ligada depois de registrar';
       return '';
     });
     if (r2) falhas.push('[colaborador celular] ' + r2);
-    if (process.env.SMOKE_FOTOS) { await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-registrado.png', fullPage: true }); await cel.page.evaluate(() => { document.querySelector('#mptBater') && (MPT.bat = {}, mptDraw(), document.querySelector('#mptBater').click()); }); await cel.page.waitForTimeout(2500); await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-camera.png' }); }
+    if (process.env.SMOKE_FOTOS) { await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-registrado.png', fullPage: true }); await cel.page.evaluate(() => { MPT.bat = {}; MPT.comp = null; mptDraw(); document.querySelector('#mptBater').click(); }); await cel.page.waitForTimeout(2500); await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-camera.png' }); }
     const bt = banco.rh && banco.rh.batidas && banco.rh.batidas.teste, k = bt && Object.keys(bt)[0];
-    if (!k || typeof bt[k].t !== 'number' || bt[k].rec !== 'sem-rosto') falhas.push('[colaborador celular] batida não gravou certo: ' + JSON.stringify(bt));
-    if (!(banco.rh.fotos && banco.rh.fotos.teste && String(banco.rh.fotos.teste[k] || '').startsWith('data:image/jpeg'))) falhas.push('[colaborador celular] foto não gravou');
-    // não pode apagar/alterar a própria batida, nem ler fotos ou dados do RH
+    if (!k || typeof bt[k].t !== 'number' || Object.keys(bt[k]).join() !== 't') falhas.push('[colaborador celular] registro não gravou só a hora: ' + JSON.stringify(bt));
+    if (banco.rh.fotos) falhas.push('[colaborador celular] gravou foto (não deveria)');
     const r3 = await cel.page.evaluate(async k => {
       const st = async (u, o) => (await fetch(FIREBASE_DB + u, o)).status;
-      return { apagar: await st('/rh/batidas/teste/' + k + '.json', { method: 'DELETE' }), mudar: await st('/rh/batidas/teste/' + k + '.json', { method: 'PUT', body: '{"t":1}' }), fotos: await st('/rh/fotos/teste.json'), pontos: await st('/rh/pontos.json'), outro: await st('/rh/batidas/raul.json') };
+      return { apagar: await st('/rh/batidas/teste/' + k + '.json', { method: 'DELETE' }), mudar: await st('/rh/batidas/teste/' + k + '.json', { method: 'PUT', body: '{"t":1}' }), pontos: await st('/rh/pontos.json'), funcionarios: await st('/rh/funcionarios.json'), outro: await st('/rh/batidas/raul.json') };
     }, k);
     if (Object.values(r3).some(x => x !== 401)) falhas.push('[colaborador celular] conseguiu mexer no que não podia: ' + JSON.stringify(r3));
-    // admin vê a batida do celular na aba RH
-    const r4 = await adm2.page.evaluate(async () => { await rhCarregar(); RH.aba = 'lancar'; RH.dia = rhHoje(); rhDraw(); return !!document.querySelector('[data-rh-foto]'); });
-    if (!r4) falhas.push('[admin] batida do celular não aparece em Lançar pontos');
+    const r4 = await adm2.page.evaluate(async () => { await rhCarregar(); RH.aba = 'lancar'; RH.dia = rhHoje(); rhDraw(); return document.querySelector('.rh-row') && /📱\d\d:\d\d/.test(document.querySelector('.rh-row').innerText) && rhBatidas(rhHoje(), rhFuncs()[0].id).length === 1; });
+    if (!r4) falhas.push('[admin] registro do celular não aparece em Lançar pontos');
     [adm2, cel].forEach(x => { if (x.erros.length) falhas.push('[ponto celular] erro de JavaScript: ' + x.erros.join(' | ')); });
   }
 

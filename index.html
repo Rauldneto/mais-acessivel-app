@@ -1608,7 +1608,7 @@ var ACESSO_ABAS=[
     {id:'mod31',n:'Impostos Vendas (DIFAL)'}]},
   {g:'RH',e:'👥',c:'#ff2d55',itens:[
     {id:'mod33',n:'RH — Ponto (interno)',admin:true},
-    {id:'mod34',n:'Meu ponto (bater ponto no celular, com foto)'}]},
+    {id:'mod34',n:'Meu ponto (registrar ponto no celular)'}]},
   {g:'T.I.',e:'💻',c:'#5856d6',itens:[
     {id:'mod3',n:'Ace IA'},
     {id:'ext',n:'Botão Extensão'},
@@ -4041,7 +4041,7 @@ function renderModuloNav(){
     {n:'T.I.',i:'ti-cpu',c:'#5856d6',ids:['mod3','mod15','mod28','mod18','mod32','mod25']},
     {n:'Particular',i:'ti-home',c:'#af52de',ids:['mod12','mod11']}
   ];
-  var ICONES={mod34:'ti-camera',mod33:'ti-clock-hour-8',mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod15:'ti-gauge',mod18:'ti-bug',mod32:'ti-clipboard-list',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
+  var ICONES={mod34:'ti-clock-check',mod33:'ti-clock-hour-8',mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod15:'ti-gauge',mod18:'ti-bug',mod32:'ti-clipboard-list',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
   if(!document.getElementById('navIosCss')){
     var lk=document.createElement('link');lk.rel='stylesheet';lk.href='https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css';lk.onload=function(){document.documentElement.classList.add('ti-ok');};document.head.appendChild(lk);
     var st=document.createElement('style');st.id='navIosCss';
@@ -24058,47 +24058,25 @@ function blgAcao(a){
   }
 }
 
-// ===================== MÓDULO MEU PONTO (mod34) — colaborador bate o ponto pelo celular, com foto e reconhecimento do rosto =====================
+// ===================== MÓDULO MEU PONTO (mod34) — colaborador registra o ponto pelo celular =====================
 // Aba RH › Meu ponto. Liberada pelo admin ao ligar o funcionário a um login (RH › Funcionários › Login no app).
-// - Horário: o do SERVIDOR do Firebase ({".sv":"timestamp"}), não o do celular.
-// - Foto: tirada na hora pela câmera da frente. O rosto é comparado (no próprio celular, face-api) com o rosto cadastrado.
-//   Primeira foto = pedido de cadastro do rosto; o admin aprova em RH › Funcionários. Até aprovar, as batidas ficam "sem cadastro".
-//   3 tentativas sem reconhecer: pode registrar mesmo assim, marcado "não reconhecido" para o admin conferir a foto.
-// - O colaborador só ACRESCENTA batidas: não edita nem apaga (regras do banco). Correções: o admin ajusta na aba RH (fica registrado).
-// Firebase: rh/batidas/{uid}/{pushId} = {t, lat, lng, acc, disp, rec:'ok'|'nao'|'sem-cadastro'|'sem-rosto', dist}
-//           rh/fotos/{uid}/{pushId} = 'data:image/jpeg;base64,...'  (só o admin lê)
-//           rh/meu/{uid} = {nome, matricula, func, rosto:[128 números]}   (o admin grava)
-//           rh/rostoPend/{uid} = {foto, desc:[128], t}   (pedido de cadastro do rosto, o admin aprova)
+// A câmera da frente abre e a pessoa "tira a foto" ao registrar, mas a imagem é descartada na hora:
+// NÃO é guardada nem enviada. Só o dia e a hora são gravados — a hora do SERVIDOR do Firebase ({".sv":"timestamp"}),
+// não a do celular — para o admin bater com a folha de ponto em papel.
+// O colaborador só ACRESCENTA registros: não edita nem apaga (regras do banco). Correções: o admin ajusta na aba RH.
+// Firebase: rh/batidas/{uid}/{pushId} = {t: ms do servidor}
+//           rh/meu/{uid} = {nome, matricula, func}   (o admin grava ao ligar o funcionário ao login)
 // Link para o celular: https://rauldneto.github.io/mais-acessivel-app/#ponto  (dá para "Adicionar à tela inicial")
-var MPT={root:null,meu:null,bat:null,pend:null,carregando:false,erro:'',msg:'',msgTipo:'',enviando:false,comp:null,tick:null,cel:false,cam:false,stream:null,falhas:0,forcar:false};
+var MPT={root:null,meu:null,bat:null,carregando:false,erro:'',msg:'',msgTipo:'',enviando:false,comp:null,tick:null,cel:false,cam:false,stream:null};
 var MPT_ROT=['Entrada','Saída para o almoço','Volta do almoço','Saída'];
-var MPT_LIMIAR=0.5; // distância máxima entre rostos (face-api): até 0,5 = mesma pessoa
-var FACE_URL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/';
-var FACE={pr:null};
 if((location.hash||'')==='#ponto'){STATE.modulo='mod34';}
 function mptEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function mptCel(){var sw=Math.min(screen.width||9999,screen.height||9999);return ((navigator.maxTouchPoints>0||'ontouchstart' in window)&&sw<=760)||(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches);}
 function mptPode(){var a=STATE.abasPermitidas;return STATE.roleLogado==='admin'||!a||!a.length||a.indexOf('mod34')>=0;}
 function mptHM(t){var d=new Date(t);return rhP2(d.getHours())+':'+rhP2(d.getMinutes());}
 function mptHMS(t){var d=new Date(t);return mptHM(t)+':'+rhP2(d.getSeconds());}
-function mptLista(){var b=MPT.bat||{};return Object.keys(b).map(function(k){var x=b[k]||{};return {k:k,t:+x.t||0,rec:x.rec};}).filter(function(x){return x.t>0;}).sort(function(a,c){return a.t-c.t;});}
+function mptLista(){var b=MPT.bat||{};return Object.keys(b).map(function(k){var x=b[k]||{};return {k:k,t:+x.t||0};}).filter(function(x){return x.t>0;}).sort(function(a,c){return a.t-c.t;});}
 function mptDoDia(dia){return mptLista().filter(function(x){return rhKey(new Date(x.t))===dia;});}
-// ---------- reconhecimento de rosto (face-api, roda no aparelho) ----------
-function faceCarregar(){
-  if(FACE.pr)return FACE.pr;
-  FACE.pr=new Promise(function(ok,erro){
-    if(window.faceapi)return ok();
-    var s=document.createElement('script');s.src=FACE_URL+'dist/face-api.js';s.onload=function(){ok();};s.onerror=function(){erro(new Error('não carregou o reconhecimento de rosto'));};document.head.appendChild(s);
-  }).then(function(){var M=FACE_URL+'model';return Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(M),faceapi.nets.faceLandmark68Net.loadFromUri(M),faceapi.nets.faceRecognitionNet.loadFromUri(M)]);})
-  .catch(function(e){FACE.pr=null;throw e;});
-  return FACE.pr;
-}
-function faceDescritor(cv){
-  return faceCarregar().then(function(){return faceapi.detectSingleFace(cv,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:0.45})).withFaceLandmarks().withFaceDescriptor();})
-  .then(function(d){return d?Array.prototype.map.call(d.descriptor,function(v){return Math.round(v*1e5)/1e5;}):null;});
-}
-function faceDist(a,b){if(!a||!b||a.length!==b.length)return 9;var s=0;for(var i=0;i<a.length;i++){var d=a[i]-b[i];s+=d*d;}return Math.sqrt(s);}
-// ---------- tela ----------
 function mptCss(){
   if(document.getElementById('mptCss'))return;
   var st=document.createElement('style');st.id='mptCss';
@@ -24113,23 +24091,24 @@ function mptCss(){
   '.mpt-btn.sai{background:#f97316;box-shadow:0 4px 12px rgba(249,115,22,.35)}.mpt-btn:disabled{background:#9ca3af;box-shadow:none}'+
   '.mpt-btn2{display:block;width:100%;font:inherit;font-size:15px;font-weight:600;border:1px solid #d1d5db;border-radius:12px;padding:12px;margin-top:8px;background:#fff;color:#374151}'+
   '.mpt-hj{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.mpt-hj span{background:#ecfdf5;color:#065f46;border-radius:10px;padding:8px 10px;font-weight:700;font-variant-numeric:tabular-nums;font-size:15px}'+
-  '.mpt-hj span small{display:block;font-size:10.5px;font-weight:600;color:#6b7280}.mpt-hj span.nao{background:#fef2f2;color:#991b1b}'+
+  '.mpt-hj span small{display:block;font-size:10.5px;font-weight:600;color:#6b7280}'+
   '.mpt-msg{border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14.5px}.mpt-msg.ok{background:#ecfdf5;color:#065f46}.mpt-msg.erro{background:#fef2f2;color:#991b1b}.mpt-msg.av{background:#fffbeb;color:#92400e}'+
   '.mpt-h3{font-size:12px;font-weight:800;color:#6b7280;text-transform:uppercase;letter-spacing:.6px;margin:0 0 10px}'+
   '.mpt-dia{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #f1f5f9;font-size:14px}.mpt-dia b{font-variant-numeric:tabular-nums}.mpt-dia:last-child{border-bottom:none}'+
   '.mpt-comp{border:2px dashed #10b981;border-radius:14px;padding:14px;text-align:center;background:#f0fdf4}.mpt-comp .h{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}'+
   '.mpt-cam{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:3/4;max-height:58vh;margin:0 auto}.mpt-cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}'+
   '.mpt-oval{position:absolute;left:18%;right:18%;top:12%;bottom:16%;border:3px dashed rgba(255,255,255,.8);border-radius:50%}'+
+  '.mpt-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}.mpt-flash.on{opacity:.9;transition:none}'+
   '.mpt-st{text-align:center;font-size:14.5px;margin-top:10px;color:#374151;min-height:20px}';
   document.head.appendChild(st);
 }
 function mptCarregar(){
   var uid=FBA.uid&&FBA.uid();
-  if(!uid){MPT.erro='Faça login de novo para bater o ponto.';mptDraw();return Promise.resolve();}
+  if(!uid){MPT.erro='Faça login de novo para registrar o ponto.';mptDraw();return Promise.resolve();}
   MPT.carregando=true;MPT.erro='';mptDraw();
   var j=function(u){return fetch(FIREBASE_DB+u).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});};
-  return Promise.all([j('/rh/meu/'+uid+'.json'),j('/rh/batidas/'+uid+'.json?orderBy=%22%24key%22&limitToLast=400'),j('/rh/rostoPend/'+uid+'/t.json')])
-  .then(function(a){MPT.meu=a[0];MPT.bat=a[1]||{};MPT.pend=a[2];MPT.carregando=false;mptDraw();if(MPT.meu)faceCarregar().catch(function(){});})
+  return Promise.all([j('/rh/meu/'+uid+'.json'),j('/rh/batidas/'+uid+'.json?orderBy=%22%24key%22&limitToLast=400')])
+  .then(function(a){MPT.meu=a[0];MPT.bat=a[1]||{};MPT.carregando=false;mptDraw();})
   .catch(function(e){MPT.carregando=false;MPT.erro='Não consegui carregar ('+e.message+'). Verifique a internet.';mptDraw();});
 }
 function renderMeuPonto(cel){
@@ -24140,10 +24119,10 @@ function renderMeuPonto(cel){
     if(!hd.querySelector('link[rel="apple-touch-icon"]')){var at=document.createElement('link');at.rel='apple-touch-icon';at.href='ponto-192.png';hd.appendChild(at);}
     var tc=hd.querySelector('meta[name="theme-color"]');if(!tc){tc=document.createElement('meta');tc.name='theme-color';hd.appendChild(tc);}tc.content='#10b981';document.body.style.background='#f2f2f7';}catch(e){}}
   if(!mptPode()){w.innerHTML='<div class="mpt-card">⛔ Você não tem acesso ao ponto pelo celular. Fale com o administrador.</div>';return w;}
-  mptCamParar();
+  mptCamParar();MPT.cam=false;
   if(MPT.bat===null&&!MPT.carregando)setTimeout(mptCarregar,0);else setTimeout(mptDraw,0);
   if(!MPT.tick)MPT.tick=setInterval(function(){var e=MPT.root&&MPT.root.isConnected&&MPT.root.querySelector('#mptH');if(e)e.textContent=mptHMS(Date.now());if(MPT.stream&&!(MPT.root&&MPT.root.isConnected))mptCamParar();},1000);
-  if(!MPT.vis){MPT.vis=1;document.addEventListener('visibilitychange',function(){if(document.hidden){if(MPT.cam){mptCamParar();MPT.cam=false;mptDraw();}return;}if(STATE.modulo==='mod34'&&MPT.root&&MPT.root.isConnected&&!MPT.enviando)mptCarregar();});}
+  if(!MPT.vis){MPT.vis=1;document.addEventListener('visibilitychange',function(){if(document.hidden){if(MPT.cam&&!MPT.enviando){mptCamParar();MPT.cam=false;mptDraw();}return;}if(STATE.modulo==='mod34'&&MPT.root&&MPT.root.isConnected&&!MPT.enviando)mptCarregar();});}
   return w;
 }
 function mptRot(){var n=mptDoDia(rhHoje()).length;return {n:n,rot:n<4?MPT_ROT[n]:'Registro extra',sai:n%2===1};}
@@ -24157,17 +24136,15 @@ function mptDraw(){
   if(MPT.bat===null){w.innerHTML=h+'<div class="mpt-card">Carregando…</div>';mptLigar();return;}
   if(!MPT.meu){w.innerHTML=h+'<div class="mpt-card">Seu login ainda não está ligado a um funcionário no RH. Peça ao administrador para ligar em <b>RH › Funcionários › Login no app</b>.</div>';mptLigar();return;}
   var dt=new Date(),dsem=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'][dt.getDay()];
-  if(!MPT.meu.rosto)h+='<div class="mpt-msg av">📸 '+(MPT.pend?'Sua foto de cadastro está aguardando o administrador aprovar. Pode bater o ponto normalmente.':'Primeiro acesso: na primeira batida a foto também vai como <b>cadastro do seu rosto</b>. Olhe de frente, em lugar claro.')+'</div>';
   h+='<div class="mpt-card mpt-rel"><div class="h" id="mptH">'+mptHMS(Date.now())+'</div><div class="d">'+dsem+', '+rhBR(hoje)+'</div>'+
     '<button class="mpt-btn'+(R.sai?' sai':'')+'" id="mptBater">📸 Registrar '+R.rot.toLowerCase()+'</button>'+
-    '<div style="font-size:12px;color:#9ca3af;margin-top:10px">Tira uma foto do seu rosto. O horário gravado é o do servidor, não o do celular.</div></div>';
-  if(MPT.comp)h+='<div class="mpt-card mpt-comp"><div style="font-weight:700;color:#065f46">✅ Ponto registrado</div><div class="h">'+mptHMS(MPT.comp.t)+'</div><div style="font-size:13px;color:#4b5563">'+mptEsc(MPT.comp.rot)+' · '+rhBR(rhKey(new Date(MPT.comp.t)))+'<br>Comprovante nº '+mptEsc(MPT.comp.k.slice(-8))+
-    ' · '+({ok:'🙂 rosto reconhecido',nao:'⚠️ rosto não reconhecido (vai para conferência)','sem-cadastro':'📸 rosto aguardando cadastro','sem-rosto':'⚠️ sem rosto na foto'}[MPT.comp.rec]||'')+(MPT.comp.loc?' · 📍':'')+'</div></div>';
-  h+='<div class="mpt-card"><div class="mpt-h3">Hoje</div>'+(dHj.length?'<div class="mpt-hj">'+dHj.map(function(x,i){return '<span class="'+(x.rec==='nao'||x.rec==='sem-rosto'?'nao':'')+'"><small>'+(MPT_ROT[i]||'Extra')+'</small>'+mptHM(x.t)+'</span>';}).join('')+'</div>':'<div style="color:#9ca3af">Nenhuma batida hoje.</div>')+'</div>';
+    '<div style="font-size:12px;color:#9ca3af;margin-top:10px">O horário gravado é o do servidor, não o do celular.</div></div>';
+  if(MPT.comp)h+='<div class="mpt-card mpt-comp"><div style="font-weight:700;color:#065f46">✅ Ponto registrado</div><div class="h">'+mptHMS(MPT.comp.t)+'</div><div style="font-size:13px;color:#4b5563">'+mptEsc(MPT.comp.rot)+' · '+rhBR(rhKey(new Date(MPT.comp.t)))+'<br>Comprovante nº '+mptEsc(MPT.comp.k.slice(-8))+'</div></div>';
+  h+='<div class="mpt-card"><div class="mpt-h3">Hoje</div>'+(dHj.length?'<div class="mpt-hj">'+dHj.map(function(x,i){return '<span><small>'+(MPT_ROT[i]||'Extra')+'</small>'+mptHM(x.t)+'</span>';}).join('')+'</div>':'<div style="color:#9ca3af">Nenhum registro hoje.</div>')+'</div>';
   var dias={};mptLista().forEach(function(x){var d=rhKey(new Date(x.t));(dias[d]=dias[d]||[]).push(mptHM(x.t));});
   var ks=Object.keys(dias).filter(function(d){return d!==hoje;}).sort().reverse().slice(0,14);
   h+='<div class="mpt-card"><div class="mpt-h3">Últimos dias</div>'+(ks.length?ks.map(function(d){var b=dias[d];return '<div class="mpt-dia"><span>'+RH_DSEM[rhDt(d).getDay()]+' '+rhBR(d).slice(0,5)+'</span><b>'+b.join(' · ')+'</b><span style="color:#6b7280">'+(b.length%2?'⚠️ ímpar':rhHM(rhPares(b)))+'</span></div>';}).join(''):'<div style="color:#9ca3af">Sem registros anteriores.</div>')+
-    '<div style="font-size:12px;color:#9ca3af;margin-top:8px">Errou alguma batida? Avise o administrador: só ele corrige.</div></div>';
+    '<div style="font-size:12px;color:#9ca3af;margin-top:8px">Errou algum registro? Avise o administrador: só ele corrige.</div></div>';
   w.innerHTML=h;mptLigar();
 }
 function mptLigar(){
@@ -24177,80 +24154,40 @@ function mptLigar(){
   on('#mptBater',function(){
     var l=mptLista(),u=l[l.length-1];
     if(u&&Date.now()-u.t<60000){MPT.msg='Você acabou de registrar às '+mptHM(u.t)+'. Espere 1 minuto para registrar de novo.';MPT.msgTipo='av';mptDraw();return;}
-    MPT.msg='';MPT.comp=null;MPT.falhas=0;MPT.forcar=false;mptCamAbrir();});
+    MPT.msg='';MPT.comp=null;mptCamAbrir();});
 }
-// ---------- câmera ----------
+// ---------- câmera (só a imagem na tela; nada é gravado) ----------
 function mptCamParar(){if(MPT.stream){try{MPT.stream.getTracks().forEach(function(t){t.stop();});}catch(e){}MPT.stream=null;}}
 function mptCamAbrir(){
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){MPT.msg='Este navegador não libera a câmera. Use o Chrome (Android) ou o Safari (iPhone).';MPT.msgTipo='erro';mptDraw();return;}
   MPT.cam=true;mptDraw();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){mptCamStatus('Câmera indisponível neste navegador. Toque em registrar para continuar.');return;}
   navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}).then(function(s){
+    if(!MPT.cam){try{s.getTracks().forEach(function(t){t.stop();});}catch(e){}return;}
     MPT.stream=s;var v=MPT.root&&MPT.root.querySelector('#mptVid');if(v){v.srcObject=s;v.play().catch(function(){});}
-    mptCamStatus(MPT.meu&&MPT.meu.rosto?'Enquadre o rosto no oval e toque em <b>Tirar foto</b>.':'Enquadre o rosto no oval (esta foto vai como cadastro).');
-  }).catch(function(e){MPT.cam=false;MPT.msg='Não consegui abrir a câmera ('+mptEsc(e.name||e.message||e)+'). Libere a câmera para este site nas configurações do navegador.';MPT.msgTipo='erro';mptDraw();});
-  faceCarregar().catch(function(){});
+    mptCamStatus('Enquadre o rosto no oval e toque em <b>Tirar foto e registrar</b>.');
+  }).catch(function(){mptCamStatus('Não consegui abrir a câmera. Toque em registrar para continuar.');});
 }
 function mptCamStatus(t){var e=MPT.root&&MPT.root.querySelector('#mptSt');if(e)e.innerHTML=t;}
 function mptDrawCam(){
   var w=MPT.root,R=mptRot();
   if(!w.querySelector('#mptVid')){
     w.innerHTML='<div class="mpt-top"><h1>📸 '+mptEsc(R.rot)+'<small>'+mptEsc((MPT.meu&&MPT.meu.nome)||'')+'</small></h1></div>'+
-      '<div class="mpt-card"><div class="mpt-cam"><video id="mptVid" autoplay playsinline muted></video><div class="mpt-oval"></div></div><div class="mpt-st" id="mptSt">Abrindo a câmera…</div>'+
-      '<button class="mpt-btn'+(R.sai?' sai':'')+'" id="mptFoto">📸 Tirar foto e registrar</button><div id="mptForcar"></div><button class="mpt-btn2" id="mptCanc">Cancelar</button></div>';
+      '<div class="mpt-card"><div class="mpt-cam"><video id="mptVid" autoplay playsinline muted></video><div class="mpt-oval"></div><div class="mpt-flash" id="mptFlash"></div></div><div class="mpt-st" id="mptSt">Abrindo a câmera…</div>'+
+      '<button class="mpt-btn'+(R.sai?' sai':'')+'" id="mptFoto">📸 Tirar foto e registrar</button><button class="mpt-btn2" id="mptCanc">Cancelar</button></div>';
     w.querySelector('#mptCanc').onclick=function(){mptCamParar();MPT.cam=false;mptDraw();};
-    w.querySelector('#mptFoto').onclick=mptFoto;
+    w.querySelector('#mptFoto').onclick=mptRegistrar;
   }
-  var b=w.querySelector('#mptFoto');if(b){b.disabled=MPT.enviando;b.textContent=MPT.enviando?'Conferindo…':'📸 Tirar foto e registrar';}
-  var f=w.querySelector('#mptForcar');if(f){f.innerHTML=MPT.falhas>=3&&!MPT.enviando?'<button class="mpt-btn2" id="mptForcarB" style="border-color:#f59e0b;color:#92400e">Registrar mesmo assim (o administrador confere a foto)</button>':'';
-    var fb=w.querySelector('#mptForcarB');if(fb)fb.onclick=function(){MPT.forcar=true;mptFoto();};}
+  var b=w.querySelector('#mptFoto');if(b){b.disabled=MPT.enviando;b.textContent=MPT.enviando?'Registrando…':'📸 Tirar foto e registrar';}
 }
-function mptFoto(){
-  if(MPT.enviando)return;var v=MPT.root&&MPT.root.querySelector('#mptVid');
-  if(!v||!v.videoWidth){mptCamStatus('A câmera ainda não abriu. Espere um pouco.');return;}
-  var cv=document.createElement('canvas'),lado=Math.min(v.videoWidth,v.videoHeight),esc=Math.min(1,480/lado);
-  cv.width=Math.round(v.videoWidth*esc);cv.height=Math.round(v.videoHeight*esc);cv.getContext('2d').drawImage(v,0,0,cv.width,cv.height);
-  // foto guardada: recorte quadrado do centro, 240 px
-  var fc=document.createElement('canvas');fc.width=fc.height=240;var sx=(v.videoWidth-lado)/2,sy=(v.videoHeight-lado)/2;fc.getContext('2d').drawImage(v,sx,sy,lado,lado,0,0,240,240);
-  var foto=fc.toDataURL('image/jpeg',0.72);
-  MPT.enviando=true;mptDrawCam();mptCamStatus('Conferindo o rosto…');
-  faceDescritor(cv).then(function(desc){
-    var ref=MPT.meu&&MPT.meu.rosto,rec,dist=null;
-    if(!desc){if(!MPT.forcar){MPT.falhas++;MPT.enviando=false;mptDrawCam();mptCamStatus('😕 Não achei um rosto na foto. Olhe de frente, em lugar claro, e tente de novo.');return;}rec='sem-rosto';}
-    else if(!ref){rec='sem-cadastro';}
-    else{dist=Math.round(faceDist(desc,ref)*1000)/1000;
-      if(dist<=MPT_LIMIAR)rec='ok';
-      else if(!MPT.forcar){MPT.falhas++;MPT.enviando=false;mptDrawCam();mptCamStatus('😕 Rosto não reconhecido. Tire o boné/óculos escuros, olhe de frente e tente de novo.'+(MPT.falhas>=3?'':' ('+MPT.falhas+'/3)'));return;}
-      else rec='nao';}
-    return mptRegistrar(foto,desc,rec,dist);
-  }).catch(function(e){
-    // sem o reconhecimento (internet fraca para baixar o modelo): registra com a foto para o admin conferir
-    if(MPT.forcar||MPT.falhas>=1)return mptRegistrar(foto,null,'sem-rosto',null);
-    MPT.falhas++;MPT.enviando=false;mptDrawCam();mptCamStatus('Não consegui carregar o reconhecimento ('+mptEsc(e.message)+'). Toque de novo.');
-  });
-}
-function mptRegistrar(foto,desc,rec,dist){
-  var uid=FBA.uid(),R=mptRot();
-  mptCamStatus('Registrando…');
-  return mptLocal().then(function(loc){
-    var reg={t:{'.sv':'timestamp'},rec:rec,disp:String(navigator.userAgent||'').slice(0,90)};if(dist!=null)reg.dist=dist;if(loc){reg.lat=loc.lat;reg.lng=loc.lng;reg.acc=loc.acc;}
-    return fetch(FIREBASE_DB+'/rh/batidas/'+uid+'.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(reg)})
-    .then(function(r){if(!r.ok)throw new Error(r.status===401?'sem permissão':'HTTP '+r.status);return r.json();})
-    .then(function(j){
-      var extras=[fetch(FIREBASE_DB+'/rh/fotos/'+uid+'/'+j.name+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(foto)}).catch(function(){})];
-      if(rec==='sem-cadastro'&&desc&&!MPT.pend)extras.push(fetch(FIREBASE_DB+'/rh/rostoPend/'+uid+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({foto:foto,desc:desc,t:{'.sv':'timestamp'}})}).then(function(r){if(r.ok)MPT.pend=Date.now();}).catch(function(){}));
-      extras.push(fetch(FIREBASE_DB+'/rh/batidas/'+uid+'/'+j.name+'.json').then(function(r){return r.json();}).then(function(x){x=x||{};if(!x.t)x.t=Date.now();MPT.bat[j.name]=x;MPT.comp={k:j.name,t:x.t,rot:R.rot,loc:!!loc,rec:rec};}));
-      return Promise.all(extras);
-    });
-  }).then(function(){mptCamParar();MPT.cam=false;MPT.enviando=false;MPT.msg='';try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}mptDraw();})
+function mptRegistrar(){
+  if(MPT.enviando)return;var uid=FBA.uid&&FBA.uid();if(!uid)return;var R=mptRot();
+  var fl=MPT.root&&MPT.root.querySelector('#mptFlash');if(fl){fl.classList.add('on');setTimeout(function(){fl.classList.remove('on');},60);}
+  MPT.enviando=true;mptDrawCam();mptCamStatus('Registrando…');
+  fetch(FIREBASE_DB+'/rh/batidas/'+uid+'.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:{'.sv':'timestamp'}})})
+  .then(function(r){if(!r.ok)throw new Error(r.status===401?'sem permissão':'HTTP '+r.status);return r.json();})
+  .then(function(j){return fetch(FIREBASE_DB+'/rh/batidas/'+uid+'/'+j.name+'.json').then(function(r){return r.json();}).then(function(x){x=x||{};if(!x.t)x.t=Date.now();MPT.bat[j.name]=x;MPT.comp={k:j.name,t:x.t,rot:R.rot};});})
+  .then(function(){mptCamParar();MPT.cam=false;MPT.enviando=false;MPT.msg='';try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}mptDraw();})
   .catch(function(e){mptCamParar();MPT.cam=false;MPT.enviando=false;MPT.msg='❌ O ponto NÃO foi registrado ('+mptEsc(e.message)+'). Confira a internet e tente de novo.';MPT.msgTipo='erro';mptDraw();});
-}
-function mptLocal(){
-  return new Promise(function(ok){
-    if(!navigator.geolocation)return ok(null);
-    var feito=false,fim=function(v){if(!feito){feito=true;ok(v);}};
-    setTimeout(function(){fim(null);},9000);
-    try{navigator.geolocation.getCurrentPosition(function(p){fim({lat:Math.round(p.coords.latitude*1e6)/1e6,lng:Math.round(p.coords.longitude*1e6)/1e6,acc:Math.round(p.coords.accuracy||0)});},function(){fim(null);},{enableHighAccuracy:true,timeout:8000,maximumAge:60000});}catch(e){fim(null);}
-  });
 }
 
 // ===================== MÓDULO RH — PONTO INTERNO (mod33) =====================
@@ -24333,30 +24270,10 @@ function rhAbasPonto(loginAnt,loginNovo){
     return Promise.all(ps);
   });
 }
-function rhRostoHtml(e){
-  if(!e.uid)return '';var meu=RH.d.meu[e.uid]||{},pd=RH.d.rostoPend[e.uid];
-  var h='<h3 style="margin-top:6px">Rosto (reconhecimento no ponto)</h3><div class="rh-bar2">';
-  if(pd)h+='<img src="'+rhEsc(pd.foto)+'" style="width:110px;height:110px;border-radius:12px;object-fit:cover;border:3px solid #f59e0b"><div><b>Foto de cadastro enviada pelo celular</b><br><span class="rh-mu">'+(pd.t?rhBR(rhKey(new Date(pd.t)))+' '+mptHM(pd.t):'')+'</span><br>Confira se é mesmo '+rhEsc(e.nome||'o funcionário')+'.<div class="rh-bar2" style="margin-top:6px"><button class="rh-btn pri sm" data-rh-rosto="aprovar" data-uid="'+e.uid+'">✅ Aprovar este rosto</button><button class="rh-btn sm red" data-rh-rosto="recusar" data-uid="'+e.uid+'">Recusar (pede outra foto)</button></div></div>';
-  else if(meu.rosto)h+='<span class="rh-tag" style="background:#d1fae5;color:#065f46">🙂 Rosto cadastrado</span><button class="rh-btn sm red" data-rh-rosto="apagar" data-uid="'+e.uid+'">Apagar rosto (a próxima foto vira o novo cadastro)</button>';
-  else h+='<span class="rh-mu">Sem rosto cadastrado. A primeira batida no celular envia a foto de cadastro para você aprovar aqui.</span>';
-  return h+'</div>';
-}
-function rhRosto(acao,uid){
-  var p={},pd=RH.d.rostoPend[uid];
-  if(acao==='aprovar'){if(!pd||!pd.desc){rhMsg('Foto sem rosto reconhecível. Recuse e peça outra.','erro');return;}p['meu/'+uid+'/rosto']=pd.desc;p['rostoPend/'+uid]=null;}
-  else if(acao==='recusar'){p['rostoPend/'+uid]=null;}
-  else if(acao==='apagar'){if(!confirm('Apagar o rosto cadastrado? A próxima batida no celular envia uma foto nova para aprovar.'))return;p['meu/'+uid+'/rosto']=null;}
-  rhFLer();
-  rhGravar(p).then(function(){
-    if(acao==='aprovar'){RH.d.meu[uid]=RH.d.meu[uid]||{};RH.d.meu[uid].rosto=pd.desc;}
-    if(acao!=='apagar')delete RH.d.rostoPend[uid];else if(RH.d.meu[uid])delete RH.d.meu[uid].rosto;
-    rhMsg(acao==='aprovar'?'✅ Rosto aprovado. As próximas batidas vão conferir com ele.':acao==='recusar'?'Foto recusada. A próxima batida envia uma nova.':'Rosto apagado.');
-  }).catch(function(e){rhMsg('Não foi possível ('+e.message+').','erro');});
-}
 // ---------- dados ----------
 function rhCarregar(){
   RH.carregando=true;RH.erro='';rhDraw();
-  var nos=['funcionarios','pontos','ausencias','batidas','meu','rostoPend'];
+  var nos=['funcionarios','pontos','ausencias','batidas','meu'];
   return Promise.all(nos.map(function(n){return fetch(FIREBASE_DB+'/rh/'+n+'.json').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}))
   .then(function(a){var j={};nos.forEach(function(n,i){j[n]=a[i]||{};});RH.d=j;rhIndexApp();RH.carregando=false;RH.edit={};RH.sujo=false;rhDraw();})
   .catch(function(e){RH.carregando=false;RH.erro='Não foi possível carregar o RH ('+e.message+').';rhDraw();});
@@ -24370,12 +24287,12 @@ function rhMsg(t,tipo){RH.msg=t;RH.msgTipo=tipo||'ok';rhDraw();clearTimeout(RH._
 function rhFuncs(todos){var f=RH.d?RH.d.funcionarios:{};return Object.keys(f).map(function(id){var x=f[id];x.id=id;return x;})
   .filter(function(x){return todos||x.ativo!==false;}).sort(function(a,b){return String(a.nome||'').localeCompare(String(b.nome||''));});}
 function rhFunc(id){return RH.d&&RH.d.funcionarios[id];}
-// Batidas do celular (rh/batidas/{uid}) indexadas por funcionário e dia: RH.app[funcId][dia] = [{h,k,rec,dist,lat,lng,uid}]
+// Registros do celular (rh/batidas/{uid}) indexados por funcionário e dia: RH.app[funcId][dia] = [{h,t,k,uid}]
 function rhIndexApp(){
   var m={},us={};Object.keys(RH.d.funcionarios||{}).forEach(function(id){var f=RH.d.funcionarios[id];if(f&&f.uid)us[f.uid]=id;});
   Object.keys(RH.d.batidas||{}).forEach(function(uid){var id=us[uid];if(!id)return;var L=RH.d.batidas[uid]||{};
     Object.keys(L).forEach(function(k){var x=L[k];if(!x||!x.t)return;var dt=new Date(x.t),dia=rhKey(dt);
-      ((m[id]=m[id]||{})[dia]=m[id][dia]||[]).push({h:rhP2(dt.getHours())+':'+rhP2(dt.getMinutes()),t:x.t,k:k,rec:x.rec||'',dist:x.dist,lat:x.lat,lng:x.lng,uid:uid});});});
+      ((m[id]=m[id]||{})[dia]=m[id][dia]||[]).push({h:rhP2(dt.getHours())+':'+rhP2(dt.getMinutes()),t:x.t,k:k,uid:uid});});});
   Object.keys(m).forEach(function(id){Object.keys(m[id]).forEach(function(d){m[id][d].sort(function(a,b){return a.t-b.t;});});});
   RH.app=m;
 }
@@ -24383,21 +24300,11 @@ function rhApp(dia,id){return (RH.app&&RH.app[id]&&RH.app[id][dia])||[];}
 // Batidas que valem: o ajuste do admin (rh/pontos) se existir; senão as do celular
 function rhBatidas(dia,id){var p=RH.d&&RH.d.pontos[dia]&&RH.d.pontos[dia][id];if(p)return (p.b||[]).filter(function(x){return rhMin(x)!=null;});return rhApp(dia,id).map(function(x){return x.h;});}
 function rhFonte(dia,id){var p=RH.d&&RH.d.pontos[dia]&&RH.d.pontos[dia][id],a=rhApp(dia,id).length;return p?(a?'ajuste':'manual'):(a?'app':'');}
-var RH_REC={ok:['🙂','rosto reconhecido','#059669'],nao:['⚠️','rosto NÃO reconhecido','#dc2626'],'sem-cadastro':['📸','rosto ainda sem cadastro','#d97706'],'sem-rosto':['⚠️','sem rosto na foto','#dc2626']};
 function rhChipsApp(dia,f){
   var a=rhApp(dia,f.id);if(!a.length)return '';var fo=rhFonte(dia,f.id);
-  return '<span style="display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center" title="'+(fo==='ajuste'?'Ajustado pelo admin. Batidas originais do celular:':'Batidas do celular')+'">'+(fo==='ajuste'?'<span class="rh-tag" style="background:#fef3c7;color:#92400e">✏️ ajustado</span>':'')+
-    a.map(function(x){var r=RH_REC[x.rec]||['📱','','#6b7280'];return '<button class="rh-btn sm" style="color:'+r[2]+';'+(fo==='ajuste'?'text-decoration:line-through;opacity:.7':'')+'" data-rh-foto="'+x.uid+'|'+x.k+'" title="'+r[1]+(x.dist!=null?' (distância '+x.dist+')':'')+' — ver foto">📱'+x.h+' '+r[0]+'</button>';}).join('')+
-    (fo==='ajuste'?'<button class="rh-btn sm" data-rh-volta="'+dia+'|'+f.id+'" title="Apaga o ajuste e volta a valer o que foi batido no celular">↺ celular</button>':'')+'</span>';
-}
-function rhVerFoto(uid,k){
-  var x=(RH.d.batidas[uid]||{})[k]||{};
-  var ov=document.createElement('div');ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;padding:16px;max-width:340px;width:100%;text-align:center;font-size:13px"><div id="rhFotoImg" style="height:240px;display:flex;align-items:center;justify-content:center;background:#f3f4f6;border-radius:10px">Carregando foto…</div>'+
-    '<div style="margin-top:10px"><b>'+(x.t?rhBR(rhKey(new Date(x.t)))+' '+mptHMS(x.t):'')+'</b><br>'+((RH_REC[x.rec]||['',''])[0]+' '+(RH_REC[x.rec]||['','batida do celular'])[1])+(x.dist!=null?' · distância '+x.dist:'')+
-    (x.lat?'<br><a href="https://www.google.com/maps?q='+x.lat+','+x.lng+'" target="_blank" rel="noopener">📍 ver no mapa</a> (±'+(x.acc||'?')+' m)':'<br>sem localização')+'</div><button class="rh-btn" style="margin-top:10px">Fechar</button></div>';
-  ov.onclick=function(e){if(e.target===ov||e.target.tagName==='BUTTON')ov.remove();};document.body.appendChild(ov);
-  fetch(FIREBASE_DB+'/rh/fotos/'+uid+'/'+k+'.json').then(function(r){return r.json();}).then(function(f){var el=ov.querySelector('#rhFotoImg');if(el)el.innerHTML=f?'<img src="'+rhEsc(f)+'" style="width:240px;height:240px;border-radius:10px;object-fit:cover">':'Sem foto.';}).catch(function(){});
+  return '<span style="display:inline-flex;gap:4px;flex-wrap:wrap;align-items:center">'+(fo==='ajuste'?'<span class="rh-tag" style="background:#fef3c7;color:#92400e">✏️ ajustado</span>':'')+
+    a.map(function(x){return '<span class="rh-tag" style="background:#e0f2fe;color:#075985;'+(fo==='ajuste'?'text-decoration:line-through;opacity:.7':'')+'" title="Registrado no celular em '+rhBR(rhKey(new Date(x.t)))+' às '+mptHMS(x.t)+' (hora do servidor)">📱'+x.h+'</span>';}).join('')+
+    (fo==='ajuste'?'<button class="rh-btn sm" data-rh-volta="'+dia+'|'+f.id+'" title="Apaga o ajuste e volta a valer o que foi registrado no celular">↺ celular</button>':'')+'</span>';
 }
 function rhBatEdit(dia,id){var k=dia+'|'+id;if(RH.edit[k])return RH.edit[k].b.filter(function(x){return rhMin(x)!=null;});return rhBatidas(dia,id);}
 function rhObs(dia,id){var k=dia+'|'+id;if(RH.edit[k])return RH.edit[k].obs||'';var p=RH.d&&RH.d.pontos[dia]&&RH.d.pontos[dia][id];return p&&p.obs||'';}
@@ -24464,10 +24371,7 @@ function rhPainel(){
     '<div class="rh-card"><div class="v">'+naoTrab+'/'+fs.length+'</div><div class="t">Não trabalhando hoje</div><div class="p">folga, férias, feriado, atestado</div></div>'+
     '<div class="rh-card clic" data-rh-ir="lancar"><div class="v">'+semPt+'</div><div class="t">Sem pontos hoje</div><div class="p">clique para lançar</div></div>'+
     '<div class="rh-card"><div class="v">'+corr.length+'</div><div class="t">Correções necessárias</div><div class="p">batidas ímpares nos últimos 3 dias</div></div>'+
-    '<div class="rh-card clic" data-rh-ir="aus"><div class="v">'+ausProx+'</div><div class="t">Ausências programadas</div><div class="p">próximos 7 dias</div></div>'+
-    (function(){var n=Object.keys(RH.d.rostoPend||{}).length,nr=0;fs.forEach(function(f){[0,-1,-2].forEach(function(o){rhApp(rhSoma(hj,o),f.id).forEach(function(x){if(x.rec==='nao'||x.rec==='sem-rosto')nr++;});});});
-      return (n?'<div class="rh-card clic" data-rh-ir="funcs" style="border-color:#f59e0b"><div class="v">'+n+'</div><div class="t">Rostos para aprovar</div><div class="p">fotos de cadastro do celular</div></div>':'')+
-        (nr?'<div class="rh-card clic" data-rh-ir="lancar" style="border-color:#ef4444"><div class="v rh-neg">'+nr+'</div><div class="t">Batidas para conferir</div><div class="p">rosto não reconhecido (3 dias)</div></div>':'');})()+'</div>';
+    '<div class="rh-card clic" data-rh-ir="aus"><div class="v">'+ausProx+'</div><div class="t">Ausências programadas</div><div class="p">próximos 7 dias</div></div></div>';
   // gráfico presentes últimos 7 dias úteis
   var dias=[],d=hj;while(dias.length<7){var dw=rhDt(d).getDay();if(dw!==0&&dw!==6)dias.unshift(d);d=rhSoma(d,-1);}
   var vals=dias.map(function(x){return fs.filter(function(f){return rhBatidas(x,f.id).length>0;}).length;}),mx=Math.max(fs.length,1);
@@ -24603,8 +24507,8 @@ function rhFuncsTela(){
       '<label>Cargo<input class="rh-in" id="rhFcargo" value="'+rhEsc(e.cargo||'')+'"></label>'+
       '<label>Admissão<input type="date" class="rh-in" id="rhFadm" value="'+rhEsc(e.admissao||'')+'"></label>'+
       '<label>Situação<select class="rh-in" id="rhFativo"><option value="1"'+(e.ativo!==false?' selected':'')+'>Ativo</option><option value="0"'+(e.ativo===false?' selected':'')+'>Desligado</option></select></label>'+
-      '<label>Login no app (bater ponto no celular)<select class="rh-in" id="rhFlogin"><option value="">— não bate ponto no celular —</option>'+(RH.users||[]).map(function(u){return '<option value="'+rhEsc(u.usuario)+'"'+(e.login===u.usuario?' selected':'')+'>'+rhEsc(u.nome||u.usuario)+' ('+rhEsc(u.usuario)+')</option>';}).join('')+'</select></label></div>'+
-      rhRostoHtml(e)+
+      '<label>Login no app (registrar ponto no celular)<select class="rh-in" id="rhFlogin"><option value="">— não registra ponto no celular —</option>'+(RH.users||[]).map(function(u){return '<option value="'+rhEsc(u.usuario)+'"'+(e.login===u.usuario?' selected':'')+'>'+rhEsc(u.nome||u.usuario)+' ('+rhEsc(u.usuario)+')</option>';}).join('')+'</select></label></div>'+
+
       '<h3 style="margin-top:6px">Turno (horário contratual)</h3><table class="rh-tb" style="max-width:640px"><tr><th>Dia</th><th>Entrada</th><th>Saída almoço</th><th>Volta almoço</th><th>Saída</th><th>Total</th></tr>';
     [1,2,3,4,5,6,0].forEach(function(d){var x=t[d]||[];h+='<tr><td><b>'+RH_DSEM[d]+'</b></td>';for(var i=0;i<4;i++)h+='<td><input type="time" class="rh-in rh-t" data-turno="'+d+'" data-ti="'+i+'" value="'+rhEsc(x[i]||'')+'"></td>';h+='<td>'+rhHM(rhPares(x.filter(function(z){return rhMin(z)!=null;})))+'</td></tr>';});
     h+='</table><div class="rh-bar2" style="margin-top:8px"><button class="rh-btn sm" id="rhCopSeg">Copiar segunda para ter–sex</button><span class="rh-tag" style="'+(sem>42*60?'background:#fef2f2;color:#991b1b':'')+'">Total semanal: '+rhHM(sem)+'</span>'+
@@ -24612,11 +24516,9 @@ function rhFuncsTela(){
       '<div class="rh-bar2" style="margin-top:12px"><button class="rh-btn pri" id="rhFsalvar">💾 Salvar funcionário</button><button class="rh-btn" id="rhFcanc">Cancelar</button></div></div>';
   }
   if(!RH.users&&!RH._usersCarr){RH._usersCarr=1;fbGetUsers().then(function(us){RH.users=Object.keys(us||{}).map(function(k){var u=us[k];u._k=k;return u;}).filter(function(u){return u&&u.usuario&&u.role!=='admin'&&u.uid;});rhDraw();}).catch(function(){RH._usersCarr=0;});}
-  var pend=Object.keys(RH.d.rostoPend||{}).filter(function(uid){return fs.some(function(f){return f.uid===uid;});});
-  if(pend.length&&!e)h+='<div class="rh-msg av">📸 '+pend.length+' foto(s) de rosto aguardando aprovação. Clique em <b>Editar</b> no funcionário para aprovar.</div>';
   h+='<div class="rh-box"><table class="rh-tb"><tr><th>Nome</th><th>Matrícula</th><th>Cargo</th><th>Admissão</th><th>Turno (seg)</th><th>Semanal</th><th>Celular</th><th>Situação</th><th></th></tr>'+
     (fs.length?fs.map(function(f){var t=f.turno||RH_TURNO_PADRAO,s=0;[0,1,2,3,4,5,6].forEach(function(d){s+=rhPares((t[d]||[]).filter(function(x){return rhMin(x)!=null;}));});
-      var cel=!f.uid?'<span class="rh-mu">—</span>':'📱 '+rhEsc(f.login||'')+' '+((RH.d.meu[f.uid]||{}).rosto?'<span class="rh-tag" style="background:#d1fae5;color:#065f46">rosto ok</span>':(RH.d.rostoPend[f.uid]?'<span class="rh-tag" style="background:#fef3c7;color:#92400e">aprovar rosto</span>':'<span class="rh-tag">sem rosto</span>'));
+      var cel=!f.uid?'<span class="rh-mu">—</span>':'📱 '+rhEsc(f.login||'');
       return '<tr><td><b>'+rhEsc(f.nome)+'</b></td><td>'+rhEsc(f.matricula||'-')+'</td><td>'+rhEsc(f.cargo||'-')+'</td><td>'+rhBR(f.admissao||'')+'</td><td>'+((t[1]||[]).join(' – ')||'-')+'</td><td>'+rhHM(s)+'</td><td>'+cel+'</td><td>'+(f.ativo===false?'<span class="rh-tag">Desligado</span>':'<span class="rh-tag" style="background:#d1fae5;color:#065f46">Ativo</span>')+'</td>'+
       '<td><button class="rh-btn sm" data-rh-fed="'+f.id+'">Editar</button> <button class="rh-btn sm" data-rh-ffolha="'+f.id+'">Folha</button></td></tr>';}).join(''):'<tr><td colspan="9" class="rh-mu">Nenhum funcionário cadastrado.</td></tr>')+'</table></div>';
   return h;
@@ -24704,10 +24606,8 @@ function rhLigar(){
   w.querySelectorAll('[data-rh-limpa]').forEach(function(b){b.onclick=function(){rhSetEdit(b.dataset.rhLimpa,[],null);rhDraw();};});
   on('#rhPreTodos',function(){var n=0;rhFuncs().forEach(function(f){var k=RH.dia+'|'+f.id,r=rhCalc(f,RH.dia);if(rhBatEdit(RH.dia,f.id).length||!r.prev)return;var t=rhTurno(f,RH.dia);if(t.length){rhSetEdit(k,t.slice(),null);n++;}});rhMsg(n?n+' funcionário(s) preenchido(s) com o turno. Confira com a folha e clique em Salvar.':'Ninguém para preencher (todos já têm batidas ou não trabalham neste dia).','av');});
   on('#rhSalvar',rhSalvarPontos);
-  w.querySelectorAll('[data-rh-foto]').forEach(function(b){b.onclick=function(){var p=b.dataset.rhFoto.split('|');rhVerFoto(p[0],p[1]);};});
   w.querySelectorAll('[data-rh-volta]').forEach(function(b){b.onclick=function(){var p=b.dataset.rhVolta.split('|');if(!confirm('Apagar o ajuste deste dia e voltar a valer as batidas do celular?'))return;var pt={};pt['pontos/'+p[0]+'/'+p[1]]=null;
     rhGravar(pt).then(function(){rhLog({t:Date.now(),por:STATE.usuarioLogado||'admin',dia:p[0],func:p[1],antes:rhBatidas(p[0],p[1]).join(' '),depois:'(volta ao celular)'});delete RH.d.pontos[p[0]][p[1]];delete RH.edit[p[0]+'|'+p[1]];RH.sujo=Object.keys(RH.edit).length>0;rhMsg('Voltou a valer o celular.');}).catch(function(e){rhMsg('Não foi possível ('+e.message+').','erro');});};});
-  w.querySelectorAll('[data-rh-rosto]').forEach(function(b){b.onclick=function(){rhRosto(b.dataset.rhRosto,b.dataset.uid);};});
   var lsel=q('#rhFlogin');if(lsel)lsel.onchange=function(){rhFLer();rhDraw();};
   on('#rhImprimir',rhImprimir);on('#rhCsv',rhCsv);
   // funcionários
@@ -24723,11 +24623,11 @@ function rhLigar(){
     var antes=RH.d.funcionarios[id]||{},uidAnt=antes.uid||'';
     if(dados.uid&&RH.d.funcionarios&&Object.keys(RH.d.funcionarios).some(function(k){return k!==id&&RH.d.funcionarios[k].uid===dados.uid;})){rhMsg('Este login já está ligado a outro funcionário.','erro');return;}
     if(uidAnt&&uidAnt!==dados.uid)p['meu/'+uidAnt]=null;
-    if(dados.uid)p['meu/'+dados.uid]={nome:dados.nome,matricula:dados.matricula,func:id,rosto:(RH.d.meu[dados.uid]||{}).rosto||null};
+    if(dados.uid)p['meu/'+dados.uid]={nome:dados.nome,matricula:dados.matricula,func:id};
     rhGravar(p).then(function(){
       RH.d.funcionarios[id]=dados;if(uidAnt&&uidAnt!==dados.uid)delete RH.d.meu[uidAnt];if(dados.uid)RH.d.meu[dados.uid]=p['meu/'+dados.uid];rhIndexApp();RH.fEdit=null;
       return rhAbasPonto(antes.login,dados.ativo!==false?dados.login:'');
-    }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid?' Ele já pode bater o ponto pelo celular em rauldneto.github.io/mais-acessivel-app/#ponto':''));}).catch(function(x){rhMsg('Não foi possível salvar ('+x.message+').','erro');});
+    }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid?' Ele já pode registrar o ponto pelo celular em rauldneto.github.io/mais-acessivel-app/#ponto':''));}).catch(function(x){rhMsg('Não foi possível salvar ('+x.message+').','erro');});
   });
   // ausências
   on('#rhNovaA',function(){RH.aEdit={tipo:'feriado',func:'*'};rhDraw();});
