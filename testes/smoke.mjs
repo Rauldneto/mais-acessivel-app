@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const RAIZ = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const PORTA = 8099;
@@ -60,8 +61,8 @@ function gravar(db, ps, v) { let d = db; ps.slice(0, -1).forEach(k => { d = d[k]
 const ABAS = ['inicio', 'frete', 'mod10', 'mod2', 'mod7', 'mod8', 'mod9', 'mod3', 'mod4', 'mod5', 'mod11', 'mod12', 'mod13', 'mod20', 'mod14', 'mod15', 'mod16', 'mod17', 'mod18', 'mod19', 'mod22', 'mod25', 'mod32', 'mod33'];
 const falhas = [];
 
-async function sessao(browser, usuario, role, abas, banco) {
-  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+async function sessao(browser, usuario, role, abas, banco, celular) {
+  const ctx = await browser.newContext(celular ? { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true, permissions: ['camera', 'geolocation'], geolocation: { latitude: -16.68, longitude: -49.25 } } : { viewport: { width: 1300, height: 900 } });
   const db = banco || novoBanco();
   await ctx.addInitScript(([s]) => {
     if (window !== window.top) return; // só a página principal (quadros internos não têm acesso ao localStorage)
@@ -82,9 +83,10 @@ async function sessao(browser, usuario, role, abas, banco) {
       if (m === 'PUT' || m === 'DELETE') { if (!pode(db, ps, 'write', uid, m === 'PUT' ? corpo() : null)) return negar('write', ps); }
       if (m === 'POST' && !pode(db, ps.concat('-novo'), 'write', uid, corpo())) return negar('write', ps);
       if (m === 'PATCH') { const c = corpo() || {}; const ruim = Object.keys(c).find(k => !pode(db, ps.concat(k.split('/')), 'write', uid, c[k])); if (ruim) return negar('write', ps.concat(ruim.split('/'))); }
+      const sv = v => Array.isArray(v) ? v.map(sv) : (v && typeof v === 'object') ? (v['.sv'] === 'timestamp' ? Date.now() : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sv(x)]))) : v;
       if (m === 'GET') r = ler(db, ps);
-      else if (m === 'PUT') { r = corpo(); gravar(db, ps, r); }
-      else if (m === 'POST') { const k = '-T' + Date.now() + Math.random().toString(36).slice(2, 6); gravar(db, ps.concat(k), corpo()); r = { name: k }; }
+      else if (m === 'PUT') { r = sv(corpo()); gravar(db, ps, r); }
+      else if (m === 'POST') { const k = '-T' + Date.now() + Math.random().toString(36).slice(2, 6); gravar(db, ps.concat(k), sv(corpo())); r = { name: k }; }
       else if (m === 'PATCH') {
         const c = corpo() || {};
         if (Object.keys(c).some(k => k.includes('/'))) { // atualização em vários caminhos (como o Firebase faz)
@@ -94,6 +96,9 @@ async function sessao(browser, usuario, role, abas, banco) {
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r), headers: { 'Access-Control-Allow-Origin': '*' } });
     }
+    // reconhecimento de rosto (face-api): usa a cópia do node_modules em vez do CDN
+    const fa = u.match(/cdn\.jsdelivr\.net\/npm\/@vladmandic\/face-api@[^/]+\/(.+)$/);
+    if (fa) { const f = path.join(path.dirname(fileURLToPath(import.meta.resolve('@vladmandic/face-api/package.json'))), fa[1]); return fs.existsSync(f) ? route.fulfill({ status: 200, body: fs.readFileSync(f), contentType: f.endsWith('.js') ? 'text/javascript' : f.endsWith('.json') ? 'application/json' : 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fulfill({ status: 404 }); }
     if (u.includes('workers.dev')) {
       if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
@@ -127,7 +132,7 @@ async function conferirAbas(rotulo, s, abas) {
   }
 }
 
-const browser = await chromium.launch({ args: ['--no-sandbox'], executablePath: process.env.CHROME || undefined });
+const browser = await chromium.launch({ args: ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], executablePath: process.env.CHROME || undefined });
 try {
   const adm = await sessao(browser, 'raul', 'admin', null);
   await conferirAbas('admin', adm, ABAS);
@@ -232,6 +237,56 @@ try {
     if (process.env.SMOKE_NEGADOS) console.log('colaborador negados:', neg);
   }
   if (await col.page.evaluate(() => { irParaModulo('mod32'); return !!document.querySelector('[data-aba=nova]'); })) falhas.push('[colaborador] está vendo "Nova ocorrência" (só gestor/admin)');
+
+  // Ponto no celular (mod34): admin liga o funcionário ao login → colaborador bate o ponto com foto (câmera simulada, sem rosto)
+  {
+    const banco = novoBanco();
+    const adm2 = await sessao(browser, 'raul', 'admin', null, banco);
+    const r1 = await adm2.page.evaluate(async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      irParaModulo('mod33'); await espera(800); RH.aba = 'funcs'; rhDraw(); await espera(800);
+      document.querySelector('#rhNovoF').click(); await espera(300);
+      document.querySelector('#rhFnome').value = 'Colaborador Teste';
+      const sel = document.querySelector('#rhFlogin'); if (!sel || ![...sel.options].some(o => o.value === 'teste')) return 'login do colaborador não aparece na lista';
+      sel.value = 'teste'; document.querySelector('#rhFsalvar').click(); await espera(1200);
+      return '';
+    });
+    if (r1) falhas.push('[admin] ponto celular: ' + r1);
+    const abasT = Object.values(banco.usuarios).find(u => u.usuario === 'teste').abas || [];
+    if (!abasT.includes('mod34')) falhas.push('[admin] ligar ao login não liberou "Meu ponto": ' + JSON.stringify(abasT));
+    if (!(banco.rh && banco.rh.meu && banco.rh.meu.teste)) falhas.push('[admin] rh/meu do colaborador não foi gravado');
+    if (!(banco.aclAbas.teste && banco.aclAbas.teste.mod34)) falhas.push('[admin] aclAbas sem mod34: ' + JSON.stringify(banco.aclAbas.teste));
+    const cel = await sessao(browser, 'teste', 'user', abasT, banco, true);
+    const r2 = await cel.page.evaluate(async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      for (let i = 0; i < 20 && !document.querySelector('#mptBater'); i++) await espera(300);
+      if (!document.querySelector('.mpt.cel')) return 'no celular não abriu direto a tela Meu ponto (modulo=' + STATE.modulo + ')';
+      document.querySelector('#mptBater').click();
+      for (let i = 0; i < 30 && !(document.querySelector('#mptVid') && document.querySelector('#mptVid').videoWidth); i++) await espera(300);
+      if (!document.querySelector('#mptVid') || !document.querySelector('#mptVid').videoWidth) return 'câmera não abriu';
+      for (let t = 0; t < 3; t++) { document.querySelector('#mptFoto').click(); for (let i = 0; i < 60 && MPT.enviando; i++) await espera(300); }
+      const st = (document.querySelector('#mptSt') || {}).textContent || '';
+      const b = document.querySelector('#mptForcarB'); if (!b) return 'depois de 3 tentativas não ofereceu registrar mesmo assim (status: ' + st + ')';
+      b.click(); for (let i = 0; i < 60 && (MPT.enviando || MPT.cam); i++) await espera(300);
+      if (!MPT.comp) return 'não registrou: ' + MPT.msg;
+      return '';
+    });
+    if (r2) falhas.push('[colaborador celular] ' + r2);
+    if (process.env.SMOKE_FOTOS) { await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-registrado.png', fullPage: true }); await cel.page.evaluate(() => { document.querySelector('#mptBater') && (MPT.bat = {}, mptDraw(), document.querySelector('#mptBater').click()); }); await cel.page.waitForTimeout(2500); await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-camera.png' }); }
+    const bt = banco.rh && banco.rh.batidas && banco.rh.batidas.teste, k = bt && Object.keys(bt)[0];
+    if (!k || typeof bt[k].t !== 'number' || bt[k].rec !== 'sem-rosto') falhas.push('[colaborador celular] batida não gravou certo: ' + JSON.stringify(bt));
+    if (!(banco.rh.fotos && banco.rh.fotos.teste && String(banco.rh.fotos.teste[k] || '').startsWith('data:image/jpeg'))) falhas.push('[colaborador celular] foto não gravou');
+    // não pode apagar/alterar a própria batida, nem ler fotos ou dados do RH
+    const r3 = await cel.page.evaluate(async k => {
+      const st = async (u, o) => (await fetch(FIREBASE_DB + u, o)).status;
+      return { apagar: await st('/rh/batidas/teste/' + k + '.json', { method: 'DELETE' }), mudar: await st('/rh/batidas/teste/' + k + '.json', { method: 'PUT', body: '{"t":1}' }), fotos: await st('/rh/fotos/teste.json'), pontos: await st('/rh/pontos.json'), outro: await st('/rh/batidas/raul.json') };
+    }, k);
+    if (Object.values(r3).some(x => x !== 401)) falhas.push('[colaborador celular] conseguiu mexer no que não podia: ' + JSON.stringify(r3));
+    // admin vê a batida do celular na aba RH
+    const r4 = await adm2.page.evaluate(async () => { await rhCarregar(); RH.aba = 'lancar'; RH.dia = rhHoje(); rhDraw(); return !!document.querySelector('[data-rh-foto]'); });
+    if (!r4) falhas.push('[admin] batida do celular não aparece em Lançar pontos');
+    [adm2, cel].forEach(x => { if (x.erros.length) falhas.push('[ponto celular] erro de JavaScript: ' + x.erros.join(' | ')); });
+  }
 
   // Ocorrências: gestor registra (com print) → só o colaborador recebe aviso e justifica → gestor encerra
   {

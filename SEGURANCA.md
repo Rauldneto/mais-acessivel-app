@@ -37,6 +37,9 @@
   impostos (mod31), Google Ads/Site (mod29/mod30).
 - Sem login, de propósito: `catalogos`, `apresentacoes`, `loginEmail/{u}`, `leadsOnline/site` (monitor do site),
   leitura de `leadsOnline/googleAds` (robô/Actions), `bling/config/workerUrl`, `firewall/maquinas/{pc}` (instalador dos PCs).
+- Ponto pelo celular (aba Meu ponto, mod34): o colaborador só acrescenta em `rh/batidas/{seu uid}` e `rh/fotos/{seu uid}`
+  (não altera nem apaga; horário do servidor), lê só `rh/meu/{seu uid}` e envia uma vez `rh/rostoPend/{seu uid}`. O resto de `rh` é só do admin.
+  Foto do rosto é dado sensível (LGPD): só o admin vê as fotos.
 - **Aba nova com dados próprios:** criar o nó em `firebase-regras.json` com a aba (veja `testes/smoke.mjs`, que simula as regras)
   e republicar as regras. Sem isso o nó cai em `$no` (qualquer logado).
 
