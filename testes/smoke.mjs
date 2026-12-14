@@ -252,26 +252,31 @@ try {
     if (!abasT.includes('mod34')) falhas.push('[admin] ligar ao login não liberou "Meu ponto": ' + JSON.stringify(abasT));
     if (!(banco.rh && banco.rh.meu && banco.rh.meu.teste)) falhas.push('[admin] rh/meu do colaborador não foi gravado');
     if (!(banco.aclAbas.teste && banco.aclAbas.teste.mod34)) falhas.push('[admin] aclAbas sem mod34: ' + JSON.stringify(banco.aclAbas.teste));
+    // link exclusivo: /ponto/ (página separada). Entra com usuário e senha (login simulado) e registra.
     const cel = await sessao(browser, 'teste', 'user', abasT, banco, true);
+    await cel.ctx.route('https://identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ localId: 'teste', idToken: 'teste', refreshToken: 'r', expiresIn: '3600' }) }));
+    await cel.page.goto(`http://localhost:${PORTA}/ponto/`); await cel.page.waitForTimeout(800);
     const r2 = await cel.page.evaluate(async () => {
       const espera = ms => new Promise(r => setTimeout(r, ms));
-      for (let i = 0; i < 20 && !document.querySelector('#mptBater'); i++) await espera(300);
-      if (!document.querySelector('.mpt.cel')) return 'no celular não abriu direto a tela Meu ponto (modulo=' + STATE.modulo + ')';
-      document.querySelector('#mptBater').click();
-      for (let i = 0; i < 30 && !(document.querySelector('#mptVid') && document.querySelector('#mptVid').videoWidth); i++) await espera(300);
-      if (!document.querySelector('#mptVid') || !document.querySelector('#mptVid').videoWidth) return 'câmera não abriu';
-      document.querySelector('#mptFoto').click(); for (let i = 0; i < 40 && (MPT.enviando || MPT.cam); i++) await espera(300);
-      if (!MPT.comp) return 'não registrou: ' + MPT.msg;
-      if (MPT.stream) return 'câmera continuou ligada depois de registrar';
+      if (!document.querySelector('#u')) return 'tela de login do ponto não abriu';
+      document.querySelector('#u').value = 'teste'; document.querySelector('#s').value = 'senha123'; document.querySelector('#ok').click();
+      for (let i = 0; i < 20 && !document.querySelector('#bater'); i++) await espera(300);
+      if (!document.querySelector('#bater')) return 'depois do login não apareceu o botão de registrar: ' + document.body.innerText.slice(0, 200);
+      document.querySelector('#bater').click();
+      for (let i = 0; i < 30 && !(document.querySelector('#vid') && document.querySelector('#vid').videoWidth); i++) await espera(300);
+      if (!document.querySelector('#vid') || !document.querySelector('#vid').videoWidth) return 'câmera não abriu';
+      document.querySelector('#foto').click(); for (let i = 0; i < 40 && (PONTO.env || PONTO.cam); i++) await espera(300);
+      if (!PONTO.comp) return 'não registrou: ' + PONTO.msg;
+      if (PONTO.stream) return 'câmera continuou ligada depois de registrar';
       return '';
     });
     if (r2) falhas.push('[colaborador celular] ' + r2);
-    if (process.env.SMOKE_FOTOS) { await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-registrado.png', fullPage: true }); await cel.page.evaluate(() => { MPT.bat = {}; MPT.comp = null; mptDraw(); document.querySelector('#mptBater').click(); }); await cel.page.waitForTimeout(2500); await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-camera.png' }); }
+    if (process.env.SMOKE_FOTOS) { await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-registrado.png', fullPage: true }); await cel.page.evaluate(() => { PONTO.bat = {}; const b = document.querySelector('#bater'); if (b) b.click(); }); await cel.page.waitForTimeout(2500); await cel.page.screenshot({ path: process.env.SMOKE_FOTOS + '/celular-camera.png' }); }
     const bt = banco.rh && banco.rh.batidas && banco.rh.batidas.teste, k = bt && Object.keys(bt)[0];
     if (!k || typeof bt[k].t !== 'number' || Object.keys(bt[k]).join() !== 't') falhas.push('[colaborador celular] registro não gravou só a hora: ' + JSON.stringify(bt));
     if (banco.rh.fotos) falhas.push('[colaborador celular] gravou foto (não deveria)');
     const r3 = await cel.page.evaluate(async k => {
-      const st = async (u, o) => (await fetch(FIREBASE_DB + u, o)).status;
+      const st = async (u, o) => (await fetch('https://maisacessivel-1d0ad-default-rtdb.firebaseio.com' + u + '?auth=teste', o)).status;
       return { apagar: await st('/rh/batidas/teste/' + k + '.json', { method: 'DELETE' }), mudar: await st('/rh/batidas/teste/' + k + '.json', { method: 'PUT', body: '{"t":1}' }), pontos: await st('/rh/pontos.json'), funcionarios: await st('/rh/funcionarios.json'), outro: await st('/rh/batidas/raul.json') };
     }, k);
     if (Object.values(r3).some(x => x !== 401)) falhas.push('[colaborador celular] conseguiu mexer no que não podia: ' + JSON.stringify(r3));

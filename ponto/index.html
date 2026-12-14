@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10b981">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ponto">
+<meta name="robots" content="noindex">
+<title>Ponto · Mais Acessível</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../ponto-192.png">
+<link rel="icon" href="../ponto-192.png">
+<!--
+  Link exclusivo do ponto pelo celular: https://rauldneto.github.io/mais-acessivel-app/ponto/
+  Só login + registrar o ponto. Nada das outras abas do app.
+  A câmera aparece na tela ao registrar, mas NENHUMA imagem é guardada ou enviada.
+  Grava só a hora do SERVIDOR do Firebase em rh/batidas/{uid}/{id} = {t}. O colaborador não edita nem apaga (regras do banco).
+  Precisa: funcionário ligado ao login em RH › Funcionários › Login no app (isso libera a aba mod34 e grava rh/meu/{uid}).
+-->
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f2f7;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111827;-webkit-tap-highlight-color:transparent}
+.w{max-width:520px;margin:0 auto;padding:16px 14px calc(40px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;gap:10px;margin:4px 0 14px}.top h1{margin:0;font-size:20px;flex:1}.top small{display:block;font-size:12.5px;color:#6b7280;font-weight:500}
+.sair{font:inherit;font-size:12.5px;border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:6px 10px;color:#6b7280}
+.card{background:#fff;border-radius:18px;padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-bottom:14px}
+.rel{text-align:center}.rel .h{font-size:52px;font-weight:800;letter-spacing:1px;font-variant-numeric:tabular-nums;line-height:1}.rel .d{color:#6b7280;margin-top:6px;font-size:14px}
+.btn{display:block;width:100%;font:inherit;font-size:20px;font-weight:800;border:none;border-radius:16px;padding:22px 12px;margin-top:16px;color:#fff;background:#10b981;box-shadow:0 4px 12px rgba(16,185,129,.35)}
+.btn.sai{background:#f97316;box-shadow:0 4px 12px rgba(249,115,22,.35)}.btn:disabled{background:#9ca3af;box-shadow:none}
+.btn2{display:block;width:100%;font:inherit;font-size:15px;font-weight:600;border:1px solid #d1d5db;border-radius:12px;padding:12px;margin-top:8px;background:#fff;color:#374151}
+.hj{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}.hj span{background:#ecfdf5;color:#065f46;border-radius:10px;padding:8px 10px;font-weight:700;font-variant-numeric:tabular-nums;font-size:15px}
+.hj span small{display:block;font-size:10.5px;font-weight:600;color:#6b7280}
+.msg{border-radius:12px;padding:12px 14px;margin-bottom:14px;font-size:14.5px}.msg.ok{background:#ecfdf5;color:#065f46}.msg.erro{background:#fef2f2;color:#991b1b}.msg.av{background:#fffbeb;color:#92400e}
+.h3{font-size:12px;font-weight:800;color:#6b7280;text-transform:uppercase;letter-spacing:.6px;margin:0 0 10px}
+.dia{display:flex;justify-content:space-between;gap:8px;padding:9px 0;border-bottom:1px solid #f1f5f9;font-size:14px}.dia b{font-variant-numeric:tabular-nums}.dia:last-child{border-bottom:none}
+.comp{border:2px dashed #10b981;border-radius:14px;padding:14px;text-align:center;background:#f0fdf4}.comp .h{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+.cam{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:3/4;max-height:58vh;margin:0 auto}.cam video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.oval{position:absolute;left:18%;right:18%;top:12%;bottom:16%;border:3px dashed rgba(255,255,255,.8);border-radius:50%}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}.flash.on{opacity:.9;transition:none}
+.st{text-align:center;font-size:14.5px;margin-top:10px;color:#374151;min-height:20px}
+.login label{display:block;font-size:13px;font-weight:600;color:#4b5563;margin:14px 0 5px}
+.login input{width:100%;font:inherit;font-size:17px;border:1px solid #d1d5db;border-radius:12px;padding:13px 14px;background:#fff}
+.login input:focus{outline:2px solid #10b98155;border-color:#10b981}
+.logo{width:64px;height:64px;border-radius:16px;display:block;margin:6px auto 10px}
+.mu{color:#9ca3af}
+</style>
+</head>
+<body>
+<div class="w" id="app"></div>
+<script>
+(function(){
+var FB_API_KEY='AIzaSyA85rYIH4uqUBZQyx6A7TaSfCDQz_sebfQ';
+var FB_EMAIL_DOM='usuarios.maisacessivel.app';
+var DB='https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
+var KEY='maisacessivel_ponto_auth';
+var ROT=['Entrada','Saída para o almoço','Volta do almoço','Saída'];
+var DSEM=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+var S={auth:null,meu:null,bat:null,erro:'',msg:'',msgTipo:'',cam:false,stream:null,env:false,comp:null};
+var app=document.getElementById('app');
+try{S.auth=JSON.parse(localStorage.getItem(KEY)||'null');}catch(e){}
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function p2(n){return (n<10?'0':'')+n;}
+function key(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());}
+function br(k){var p=k.split('-');return p[2]+'/'+p[1]+'/'+p[0];}
+function hm(t){var d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes());}
+function hms(t){var d=new Date(t);return hm(t)+':'+p2(d.getSeconds());}
+function min(h){var m=/^(\d+):(\d+)$/.exec(h);return m?(+m[1])*60+(+m[2]):0;}
+function pares(b){var s=b.map(min).sort(function(a,c){return a-c;}),t=0;for(var i=0;i+1<s.length;i+=2)t+=s[i+1]-s[i];return Math.floor(t/60)+'h'+p2(t%60);}
+function slug(u){return String(u||'').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9_-]/g,'_')||'x';}
+function salvar(){try{if(S.auth)localStorage.setItem(KEY,JSON.stringify(S.auth));else localStorage.removeItem(KEY);}catch(e){}}
+
+// ---------- login (mesmas contas do app) ----------
+function guardar(j){S.auth={uid:j.localId||j.user_id,idToken:j.idToken||j.id_token,refreshToken:j.refreshToken||j.refresh_token||(S.auth&&S.auth.refreshToken),exp:Date.now()+(parseInt(j.expiresIn||j.expires_in,10)||3600)*1000,nome:(S.auth&&S.auth.nome)||''};salvar();}
+function token(forcar){
+  if(!S.auth)return Promise.resolve(null);
+  if(!forcar&&Date.now()<S.auth.exp-120000)return Promise.resolve(S.auth.idToken);
+  return fetch('https://securetoken.googleapis.com/v1/token?key='+FB_API_KEY,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(S.auth.refreshToken)})
+  .then(function(r){return r.json().then(function(j){if(!r.ok){if(r.status===400){S.auth=null;salvar();}throw new Error('sessão expirada');}guardar(j);return S.auth.idToken;});});
+}
+function db(caminho,opt){
+  return token().then(function(t){if(!t)throw new Error('faça login de novo');return fetch(DB+caminho+(caminho.indexOf('?')>=0?'&':'?')+'auth='+encodeURIComponent(t),opt);})
+  .then(function(r){if(r.status===401)throw new Error('sem permissão');if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});
+}
+function entrar(u,s){
+  return fetch(DB+'/loginEmail/'+slug(u)+'.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
+  .then(function(email){
+    email=email||(slug(u)+'@'+FB_EMAIL_DOM);
+    return fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+FB_API_KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:s,returnSecureToken:true})});
+  }).then(function(r){return r.json().then(function(j){if(!r.ok){var c=(j.error&&j.error.message)||'';throw new Error(/TOO_MANY/.test(c)?'Muitas tentativas. Espere alguns minutos.':/DISABLED/.test(c)?'Usuário bloqueado.':'Usuário ou senha incorretos.');}guardar(j);});});
+}
+function sair(){camParar();S.auth=null;S.meu=null;S.bat=null;S.comp=null;S.msg='';salvar();draw();}
+
+// ---------- dados ----------
+function lista(){var b=S.bat||{};return Object.keys(b).map(function(k){return {k:k,t:+(b[k]&&b[k].t)||0};}).filter(function(x){return x.t>0;}).sort(function(a,c){return a.t-c.t;});}
+function doDia(d){return lista().filter(function(x){return key(new Date(x.t))===d;});}
+function rot(){var n=doDia(key(new Date())).length;return {n:n,rot:n<4?ROT[n]:'Registro extra',sai:n%2===1};}
+function carregar(){
+  S.erro='';S.bat=null;draw();
+  return Promise.all([db('/rh/meu/'+S.auth.uid+'.json'),db('/rh/batidas/'+S.auth.uid+'.json?orderBy=%22%24key%22&limitToLast=400')])
+  .then(function(a){S.meu=a[0];S.bat=a[1]||{};if(S.meu&&S.meu.nome){S.auth.nome=S.meu.nome;salvar();}draw();})
+  .catch(function(e){if(!S.auth){draw();return;}S.bat={};S.meu=null;S.erro='Não consegui carregar ('+e.message+'). Verifique a internet.';draw();});
+}
+
+// ---------- telas ----------
+function draw(){
+  if(!S.auth)return drawLogin();
+  if(S.cam)return drawCam();
+  var h='<div class="top"><h1>⏰ Meu ponto<small>'+esc((S.meu&&S.meu.nome)||S.auth.nome||'')+'</small></h1><button class="sair" id="sair">Sair</button></div>';
+  if(S.msg)h+='<div class="msg '+S.msgTipo+'">'+S.msg+'</div>';
+  if(S.erro)h+='<div class="msg erro">'+esc(S.erro)+'<button class="btn2" id="rec">Tentar de novo</button></div>';
+  if(S.bat===null){app.innerHTML=h+'<div class="card">Carregando…</div>';ligar();return;}
+  if(!S.meu&&!S.erro){app.innerHTML=h+'<div class="card">Seu login ainda não foi liberado para o ponto. Peça ao administrador para ligar seu nome ao seu login em <b>RH › Funcionários</b>.</div>';ligar();return;}
+  if(!S.meu){app.innerHTML=h;ligar();return;}
+  var hoje=key(new Date()),dHj=doDia(hoje),R=rot(),dt=new Date();
+  var dsem=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'][dt.getDay()];
+  h+='<div class="card rel"><div class="h" id="relogio">'+hms(Date.now())+'</div><div class="d">'+dsem+', '+br(hoje)+'</div>'+
+    '<button class="btn'+(R.sai?' sai':'')+'" id="bater">📸 Registrar '+R.rot.toLowerCase()+'</button>'+
+    '<div class="mu" style="font-size:12px;margin-top:10px">O horário gravado é o do servidor, não o do celular.</div></div>';
+  if(S.comp)h+='<div class="card comp"><div style="font-weight:700;color:#065f46">✅ Ponto registrado</div><div class="h">'+hms(S.comp.t)+'</div><div style="font-size:13px;color:#4b5563">'+esc(S.comp.rot)+' · '+br(key(new Date(S.comp.t)))+'<br>Comprovante nº '+esc(S.comp.k.slice(-8))+'</div></div>';
+  h+='<div class="card"><div class="h3">Hoje</div>'+(dHj.length?'<div class="hj">'+dHj.map(function(x,i){return '<span><small>'+(ROT[i]||'Extra')+'</small>'+hm(x.t)+'</span>';}).join('')+'</div>':'<div class="mu">Nenhum registro hoje.</div>')+'</div>';
+  var dias={};lista().forEach(function(x){var d=key(new Date(x.t));(dias[d]=dias[d]||[]).push(hm(x.t));});
+  var ks=Object.keys(dias).filter(function(d){return d!==hoje;}).sort().reverse().slice(0,14);
+  h+='<div class="card"><div class="h3">Últimos dias</div>'+(ks.length?ks.map(function(d){var b=dias[d],p=d.split('-');return '<div class="dia"><span>'+DSEM[new Date(+p[0],+p[1]-1,+p[2]).getDay()]+' '+br(d).slice(0,5)+'</span><b>'+b.join(' · ')+'</b><span style="color:#6b7280">'+(b.length%2?'⚠️ ímpar':pares(b))+'</span></div>';}).join(''):'<div class="mu">Sem registros anteriores.</div>')+
+    '<div class="mu" style="font-size:12px;margin-top:8px">Errou algum registro? Avise o administrador: só ele corrige.</div></div>';
+  app.innerHTML=h;ligar();
+}
+function drawLogin(){
+  app.innerHTML='<div class="card login" style="margin-top:8vh"><img class="logo" src="../ponto-192.png" alt=""><h1 style="text-align:center;margin:0;font-size:22px">Ponto</h1><div class="mu" style="text-align:center;font-size:13.5px">Mais Acessível</div>'+
+    '<form id="f"><label>Usuário</label><input id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="seu usuário do app">'+
+    '<label>Senha</label><input id="s" type="password" autocomplete="current-password" placeholder="sua senha">'+
+    '<div id="e" style="color:#dc2626;font-size:14px;min-height:20px;margin-top:10px"></div><button class="btn" id="ok" type="submit" style="margin-top:6px">Entrar</button></form></div>';
+  var f=document.getElementById('f');
+  f.onsubmit=function(ev){ev.preventDefault();var u=document.getElementById('u').value.trim().toLowerCase(),s=document.getElementById('s').value,e=document.getElementById('e'),b=document.getElementById('ok');
+    if(!u||!s){e.textContent='Informe usuário e senha.';return;}
+    b.disabled=true;b.textContent='Entrando…';e.textContent='';
+    entrar(u,s).then(carregar).catch(function(x){b.disabled=false;b.textContent='Entrar';e.textContent=x.message;});};
+}
+function ligar(){
+  var on=function(id,f){var x=document.getElementById(id);if(x)x.onclick=f;};
+  on('sair',sair);on('rec',carregar);
+  on('bater',function(){var l=lista(),u=l[l.length-1];
+    if(u&&Date.now()-u.t<60000){S.msg='Você acabou de registrar às '+hm(u.t)+'. Espere 1 minuto para registrar de novo.';S.msgTipo='av';draw();return;}
+    S.msg='';S.comp=null;camAbrir();});
+}
+// ---------- câmera: só a imagem na tela, nada é gravado ----------
+function camParar(){if(S.stream){try{S.stream.getTracks().forEach(function(t){t.stop();});}catch(e){}S.stream=null;}}
+function camAbrir(){
+  S.cam=true;draw();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Câmera indisponível. Toque em registrar para continuar.');return;}
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}).then(function(s){
+    if(!S.cam){s.getTracks().forEach(function(t){t.stop();});return;}
+    S.stream=s;var v=document.getElementById('vid');if(v){v.srcObject=s;v.play().catch(function(){});}
+    status('Enquadre o rosto no oval e toque em <b>Tirar foto e registrar</b>.');
+  }).catch(function(){status('Não consegui abrir a câmera. Toque em registrar para continuar.');});
+}
+function status(t){var e=document.getElementById('st');if(e)e.innerHTML=t;}
+function drawCam(){
+  var R=rot();
+  if(!document.getElementById('vid')){
+    app.innerHTML='<div class="top"><h1>📸 '+esc(R.rot)+'<small>'+esc((S.meu&&S.meu.nome)||'')+'</small></h1></div>'+
+      '<div class="card"><div class="cam"><video id="vid" autoplay playsinline muted></video><div class="oval"></div><div class="flash" id="flash"></div></div><div class="st" id="st">Abrindo a câmera…</div>'+
+      '<button class="btn'+(R.sai?' sai':'')+'" id="foto">📸 Tirar foto e registrar</button><button class="btn2" id="canc">Cancelar</button></div>';
+    document.getElementById('canc').onclick=function(){camParar();S.cam=false;draw();};
+    document.getElementById('foto').onclick=registrar;
+  }
+  var b=document.getElementById('foto');if(b){b.disabled=S.env;b.textContent=S.env?'Registrando…':'📸 Tirar foto e registrar';}
+}
+function registrar(){
+  if(S.env)return;var R=rot(),uid=S.auth.uid;
+  var fl=document.getElementById('flash');if(fl){fl.classList.add('on');setTimeout(function(){fl.classList.remove('on');},60);}
+  S.env=true;drawCam();status('Registrando…');
+  db('/rh/batidas/'+uid+'.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:{'.sv':'timestamp'}})})
+  .then(function(j){return db('/rh/batidas/'+uid+'/'+j.name+'.json').then(function(x){x=x||{};if(!x.t)x.t=Date.now();S.bat[j.name]=x;S.comp={k:j.name,t:x.t,rot:R.rot};});})
+  .then(function(){camParar();S.cam=false;S.env=false;S.msg='';try{if(navigator.vibrate)navigator.vibrate(120);}catch(e){}draw();})
+  .catch(function(e){camParar();S.cam=false;S.env=false;S.msg='❌ O ponto NÃO foi registrado ('+esc(e.message)+'). Confira a internet e tente de novo.';S.msgTipo='erro';draw();});
+}
+setInterval(function(){var e=document.getElementById('relogio');if(e)e.textContent=hms(Date.now());},1000);
+document.addEventListener('visibilitychange',function(){if(document.hidden){if(S.cam&&!S.env){camParar();S.cam=false;draw();}}else if(S.auth&&!S.cam&&!S.env)carregar();});
+window.PONTO=S; // usado pelo teste automático
+if(S.auth)carregar();else draw();
+})();
+</script>
+</body>
+</html>

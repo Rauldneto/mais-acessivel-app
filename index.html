@@ -24066,10 +24066,11 @@ function blgAcao(a){
 // O colaborador só ACRESCENTA registros: não edita nem apaga (regras do banco). Correções: o admin ajusta na aba RH.
 // Firebase: rh/batidas/{uid}/{pushId} = {t: ms do servidor}
 //           rh/meu/{uid} = {nome, matricula, func}   (o admin grava ao ligar o funcionário ao login)
-// Link para o celular: https://rauldneto.github.io/mais-acessivel-app/#ponto  (dá para "Adicionar à tela inicial")
+// Link EXCLUSIVO do ponto no celular: https://rauldneto.github.io/mais-acessivel-app/ponto/  (ponto/index.html, página separada do app).
+// Esta aba dentro do app é a mesma coisa, para quem já está no app.
 var MPT={root:null,meu:null,bat:null,carregando:false,erro:'',msg:'',msgTipo:'',enviando:false,comp:null,tick:null,cel:false,cam:false,stream:null};
 var MPT_ROT=['Entrada','Saída para o almoço','Volta do almoço','Saída'];
-if((location.hash||'')==='#ponto'){STATE.modulo='mod34';}
+if((location.hash||'')==='#ponto'){location.replace('ponto/');} // link antigo → link exclusivo do ponto
 function mptEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function mptCel(){var sw=Math.min(screen.width||9999,screen.height||9999);return ((navigator.maxTouchPoints>0||'ontouchstart' in window)&&sw<=760)||(window.matchMedia&&window.matchMedia('(max-width: 760px)').matches);}
 function mptPode(){var a=STATE.abasPermitidas;return STATE.roleLogado==='admin'||!a||!a.length||a.indexOf('mod34')>=0;}
@@ -24115,8 +24116,6 @@ function renderMeuPonto(cel){
   mptCss();MPT.cel=!!cel;
   var w=document.createElement('div');w.className='mpt'+(cel?' cel':'');MPT.root=w;
   if(cel){try{var hd=document.head;var v=hd.querySelector('meta[name="viewport"]');if(v)v.content='width=device-width,initial-scale=1,viewport-fit=cover';
-    var lm=hd.querySelector('link[rel="manifest"]');if(!lm){lm=document.createElement('link');lm.rel='manifest';hd.appendChild(lm);}lm.href='ponto.webmanifest';
-    if(!hd.querySelector('link[rel="apple-touch-icon"]')){var at=document.createElement('link');at.rel='apple-touch-icon';at.href='ponto-192.png';hd.appendChild(at);}
     var tc=hd.querySelector('meta[name="theme-color"]');if(!tc){tc=document.createElement('meta');tc.name='theme-color';hd.appendChild(tc);}tc.content='#10b981';document.body.style.background='#f2f2f7';}catch(e){}}
   if(!mptPode()){w.innerHTML='<div class="mpt-card">⛔ Você não tem acesso ao ponto pelo celular. Fale com o administrador.</div>';return w;}
   mptCamParar();MPT.cam=false;
@@ -24498,6 +24497,8 @@ function rhCsv(){
 // ---------- funcionários ----------
 function rhFuncsTela(){
   var fs=rhFuncs(true),e=RH.fEdit,h='';
+  var lk=location.origin+location.pathname.replace(/[^/]*$/,'')+'ponto/';
+  h+='<div class="rh-help">📱 <b>Link exclusivo do ponto no celular:</b> <a href="'+rhEsc(lk)+'" target="_blank" rel="noopener">'+rhEsc(lk.replace(/^https?:\/\//,''))+'</a> <button class="rh-btn sm" id="rhCopLk" data-lk="'+rhEsc(lk)+'">Copiar</button><br><span class="rh-mu">Só funciona para quem estiver ligado a um login abaixo (campo "Login no app"). O colaborador entra com o usuário e a senha de sempre e só vê a tela do ponto.</span></div>';
   h+='<div class="rh-bar2"><b>'+fs.length+' funcionário(s)</b><span style="flex:1"></span><button class="rh-btn pri" id="rhNovoF">➕ Novo funcionário</button></div>';
   if(e){
     var t=e.turno||{},sem=0;[0,1,2,3,4,5,6].forEach(function(d){sem+=rhPares((t[d]||[]).filter(function(x){return rhMin(x)!=null;}));});
@@ -24611,6 +24612,7 @@ function rhLigar(){
   var lsel=q('#rhFlogin');if(lsel)lsel.onchange=function(){rhFLer();rhDraw();};
   on('#rhImprimir',rhImprimir);on('#rhCsv',rhCsv);
   // funcionários
+  on('#rhCopLk',function(){var t=this.dataset.lk;try{navigator.clipboard.writeText(t).then(function(){rhMsg('Link copiado: '+t);},function(){rhMsg(t,'av');});}catch(e){rhMsg(t,'av');}});
   on('#rhNovoF',function(){RH.fEdit={ativo:true,turno:JSON.parse(JSON.stringify(RH_TURNO_PADRAO))};rhDraw();});
   w.querySelectorAll('[data-rh-fed]').forEach(function(b){b.onclick=function(){var f=rhFunc(b.dataset.rhFed);RH.fEdit=JSON.parse(JSON.stringify(f));RH.fEdit.id=b.dataset.rhFed;if(!RH.fEdit.turno)RH.fEdit.turno=JSON.parse(JSON.stringify(RH_TURNO_PADRAO));rhDraw();window.scrollTo(0,0);};});
   w.querySelectorAll('[data-rh-ffolha]').forEach(function(b){b.onclick=function(){RH.func=b.dataset.rhFfolha;RH.aba='folha';rhDraw();};});
@@ -24627,7 +24629,7 @@ function rhLigar(){
     rhGravar(p).then(function(){
       RH.d.funcionarios[id]=dados;if(uidAnt&&uidAnt!==dados.uid)delete RH.d.meu[uidAnt];if(dados.uid)RH.d.meu[dados.uid]=p['meu/'+dados.uid];rhIndexApp();RH.fEdit=null;
       return rhAbasPonto(antes.login,dados.ativo!==false?dados.login:'');
-    }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid?' Ele já pode registrar o ponto pelo celular em rauldneto.github.io/mais-acessivel-app/#ponto':''));}).catch(function(x){rhMsg('Não foi possível salvar ('+x.message+').','erro');});
+    }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid?' Ele já pode registrar o ponto pelo celular em rauldneto.github.io/mais-acessivel-app/ponto/':''));}).catch(function(x){rhMsg('Não foi possível salvar ('+x.message+').','erro');});
   });
   // ausências
   on('#rhNovaA',function(){RH.aEdit={tipo:'feriado',func:'*'};rhDraw();});
@@ -24656,8 +24658,6 @@ function renderApp(){
   if(STATE.modulo==='mod24'&&window._blingImport){STATE.modulo='frete';STATE.tab='cotacao';fcTrocarContexto();}
   if(STATE.modulo!=='mod14'&&typeof DSP!=='undefined')DSP.modoPc=false;
   if(STATE.modulo!=='mod16'&&typeof FRT!=='undefined')FRT.modoPc=false;
-  if(STATE.roleLogado!=='admin'&&STATE.modulo==='inicio'&&!window._mptAuto&&typeof mptCel==='function'&&mptCel()&&mptPode()){window._mptAuto=true;STATE.modulo='mod34';}
-  if(STATE.modulo==='mod34'&&typeof mptCel==='function'&&(mptCel()||location.hash==='#ponto')&&STATE.roleLogado!=='admin')return renderMeuPonto(true);
   if(typeof dspUsarMobile==='function'&&dspUsarMobile())return renderFinanceiroMobile();
   if(typeof frtUsarMobile==='function'&&frtUsarMobile())return renderFretesMobile();
   if(typeof dspModoApp==='function'&&typeof DSP!=='undefined'&&DSP.mob===false)dspModoApp(false);
