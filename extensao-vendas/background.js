@@ -1872,7 +1872,7 @@ chrome.notifications.onClicked.addListener(function(id) { if (id === 'verNova') 
 chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   if (!msg || msg.tipo !== 'ib_extrato_ler') return false;
   chrome.tabs.query({ url: ['https://ib.sicoob.com.br/*', 'https://*.sicoob.com.br/*'] }, function(abas) {
-    abas = (abas || []).filter(function(t) { return /sicoob\.com\.br/.test(t.url || ''); });
+    abas = (abas || []).filter(function(t) { return /^https:\/\/ib\.sicoob\.com\.br\//.test(t.url || ''); });   // só o Internet Banking (não o portal Developers etc.)
     if (!abas.length) { responder({ ok: false, erro: 'sem_aba' }); return; }
     abas.sort(function(a, b) { return (/extrato/i.test(b.url) ? 1 : 0) - (/extrato/i.test(a.url) ? 1 : 0) || (b.lastAccessed || 0) - (a.lastAccessed || 0); });
     var i = 0, melhor = null, dda = null;
@@ -1884,7 +1884,10 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
       if (!cnpj) { cb(); return; }
       chrome.scripting.executeScript({ target: { tabId: abas[0].id }, world: 'MAIN', args: [de, ate, cnpj], func: function(de, ate, cnpj) {
         var u = '/sicoobnet/api/dda/listar-boleto?cpfCnpjPagador=&codSituacao=1&codSituacao=99&dataInicio=' + de + '&dataFim=' + ate + '&cpfCnpj=' + cnpj + '&bolAceite=1&bolAceite=0';
-        return fetch(u, { credentials: 'include', headers: { accept: 'application/json' } }).then(function(r) { return r.ok ? r.json() : { erro: 'HTTP ' + r.status }; }).catch(function(e) { return { erro: String(e) }; });
+        return fetch(u, { credentials: 'include', headers: { accept: 'application/json' } }).then(function(r) {
+          if (!r.ok) return { erro: r.status === 401 || r.status === 403 ? 'login' : 'HTTP ' + r.status };
+          return r.text().then(function(t) { try { return JSON.parse(t); } catch (e) { return { erro: 'login' }; } });   // página HTML = sessão do banco expirou
+        }).catch(function(e) { return { erro: String(e) }; });
       } }, function(res) {
         void chrome.runtime.lastError;
         var v = res && res[0] && res[0].result;
