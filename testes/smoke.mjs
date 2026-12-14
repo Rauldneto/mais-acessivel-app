@@ -29,7 +29,7 @@ function partes(url) { return new URL(url).pathname.replace(/\.json$/, '').split
 function ler(db, ps) { let d = db; for (const k of ps) { if (!d || typeof d !== 'object' || !(k in d)) return null; d = d[k]; } return d; }
 function gravar(db, ps, v) { let d = db; ps.slice(0, -1).forEach(k => { d = d[k] = d[k] || {}; }); d[ps[ps.length - 1]] = v; }
 
-const ABAS = ['inicio', 'frete', 'mod10', 'mod2', 'mod7', 'mod8', 'mod9', 'mod3', 'mod4', 'mod5', 'mod11', 'mod12', 'mod13', 'mod20', 'mod14', 'mod15', 'mod16', 'mod17', 'mod18', 'mod19', 'mod22', 'mod25', 'mod32'];
+const ABAS = ['inicio', 'frete', 'mod10', 'mod2', 'mod7', 'mod8', 'mod9', 'mod3', 'mod4', 'mod5', 'mod11', 'mod12', 'mod13', 'mod20', 'mod14', 'mod15', 'mod16', 'mod17', 'mod18', 'mod19', 'mod22', 'mod25', 'mod32', 'mod33'];
 const falhas = [];
 
 async function sessao(browser, usuario, role, abas, banco) {
@@ -51,7 +51,13 @@ async function sessao(browser, usuario, role, abas, banco) {
       if (m === 'GET') r = ler(db, ps);
       else if (m === 'PUT') { r = corpo(); gravar(db, ps, r); }
       else if (m === 'POST') { const k = '-T' + Date.now() + Math.random().toString(36).slice(2, 6); gravar(db, ps.concat(k), corpo()); r = { name: k }; }
-      else if (m === 'PATCH') { r = Object.assign(ler(db, ps) || {}, corpo()); gravar(db, ps, r); }
+      else if (m === 'PATCH') {
+        const c = corpo() || {};
+        if (Object.keys(c).some(k => k.includes('/'))) { // atualização em vários caminhos (como o Firebase faz)
+          for (const [k, v] of Object.entries(c)) { const pk = ps.concat(k.split('/')); if (v === null) { const pai = ler(db, pk.slice(0, -1)); if (pai) delete pai[pk[pk.length - 1]]; } else gravar(db, pk, v); }
+          r = c;
+        } else { r = Object.assign(ler(db, ps) || {}, c); gravar(db, ps, r); }
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(r), headers: { 'Access-Control-Allow-Origin': '*' } });
     }
     if (u.includes('workers.dev')) {
@@ -129,6 +135,38 @@ try {
     if (adm.erros.length > antes) falhas.push('[admin] chat: ' + adm.erros.slice(antes).join(' | '));
   }
 
+  // RH (ponto interno): cadastra funcionário, lança batidas, salva e confere a folha do mês
+  {
+    const antes = adm.erros.length;
+    const r = await adm.page.evaluate(async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      irParaModulo('mod33'); await espera(700);
+      RH.aba = 'funcs'; rhDraw(); document.querySelector('#rhNovoF').click(); await espera(100);
+      document.querySelector('#rhFnome').value = 'Fulano de Teste'; document.querySelector('#rhFmat').value = '9'; document.querySelector('#rhFadm').value = '2026-01-01';
+      document.querySelector('#rhFsalvar').click(); await espera(600);
+      const f = rhFuncs()[0]; if (!f) return 'funcionário não foi salvo';
+      const dia = '2026-12-01'; // terça
+      RH.aba = 'lancar'; RH.dia = dia; rhDraw();
+      rhSetEdit(dia + '|' + f.id, ['08:20', '12:00', '14:00', '18:00'], 'teste');
+      rhSetEdit('2026-12-02|' + f.id, ['07:58', '12:00', '14:00', '18:05'], null);
+      rhSalvarPontos(); await espera(700);
+      if (!RH.d.pontos[dia] || !RH.d.pontos[dia][f.id]) return 'batidas não gravaram';
+      await rhCarregar(); await espera(300);
+      const r1 = rhCalc(f, dia), r2 = rhCalc(f, '2026-12-02');
+      if (r1.trab !== 460 || r1.saldo !== -20 || r1.atraso !== 20) return 'cálculo do dia 01 errado: ' + JSON.stringify(r1);
+      if (r2.trab !== 487 || r2.saldo !== 0) return 'tolerância de 10 min não aplicada: ' + JSON.stringify(r2);
+      RH.aba = 'folha'; RH.mes = '2026-12'; RH.func = f.id; rhDraw(); await espera(200);
+      if (!document.querySelector('.rh-tb')) return 'folha de ponto não abriu';
+      RH.aba = 'aus'; rhDraw(); document.querySelector('#rhFerNac').click(); await espera(600);
+      if (!rhAusencia('2026-12-25', f.id)) return 'feriado de Natal não entrou';
+      if (rhCalc(f, '2026-12-25').prev !== 0) return 'feriado não zerou o previsto';
+      RH.aba = 'painel'; rhDraw(); await espera(200);
+      return document.querySelector('.rh-cards') ? '' : 'painel não abriu';
+    });
+    if (r) falhas.push('[admin] RH: ' + r);
+    if (adm.erros.length > antes) falhas.push('[admin] RH: ' + adm.erros.slice(antes).join(' | '));
+  }
+
   const col = await sessao(browser, 'teste', 'user', ['frete', 'mod10', 'mod8']);
   await conferirAbas('colaborador', col, ['inicio', 'frete', 'mod10', 'mod8', 'mod18', 'mod25', 'mod32']);
   const temForm = await col.page.evaluate(() => { rppAbrir(); return !!document.querySelector('#rppTela') && !!document.querySelector('#rppAconteceu'); });
@@ -137,6 +175,7 @@ try {
   if (!temTodos) falhas.push('[colaborador] chat sem "Todos" ou sem os colegas na lista');
   const vePrivado = await col.page.evaluate(() => !!document.querySelector('[data-aba=chamados]'));
   if (vePrivado) falhas.push('[colaborador] está vendo o painel de Chamados do admin');
+  if (await col.page.evaluate(() => { irParaModulo('mod33'); return !!document.querySelector('.rh'); })) falhas.push('[colaborador] está vendo a aba RH (só admin)');
   if (await col.page.evaluate(() => { irParaModulo('mod32'); return !!document.querySelector('[data-aba=nova]'); })) falhas.push('[colaborador] está vendo "Nova ocorrência" (só gestor/admin)');
 
   // Ocorrências: gestor registra (com print) → só o colaborador recebe aviso e justifica → gestor encerra
