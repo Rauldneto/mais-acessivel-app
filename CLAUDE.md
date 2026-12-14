@@ -1,0 +1,55 @@
+# Instruções para quem mexe neste repositório (Claude e pessoas)
+
+App Mais Acessível / JDFER (CNPJ 35.017.646/0001-66). Produção: https://rauldneto.github.io/mais-acessivel-app/
+(também https://maisacessivelapp.pages.dev). Fale com o Raul em português, direto e passo a passo.
+
+## Integração Sicoob — LEIA ANTES DE MEXER (mudou em 13/12/2026)
+
+Todo o tráfego com o Sicoob (PIX, cobrança/retorno de boletos, extrato, pagamentos/DDA) sai por um
+**servidor com IP fixo**. O Sicoob exige IP cadastrado; Cloudflare e Vercel não têm IP fixo.
+
+```
+App → Worker "bling" (Cloudflare, worker-bling.js) ──HMAC──▶ VPS AWS Lightsail São Paulo
+                                                              Caddy HTTPS → ponte-sicoob/vps/servidor.js
+                                                              └─ mTLS com o A1 da JDFER ──▶ api.sicoob.com.br
+```
+
+| O quê | Onde |
+|---|---|
+| IP fixo (cadastrado/a cadastrar no Sicoob) | **52.67.210.255** |
+| Endereço da ponte | `https://52-67-210-255.sslip.io/api/fwd` (GET `/saude` = situação) |
+| Máquina | Lightsail `ponte-sicoob-sp`, conta AWS "Mais Acessivel" (518554294790), US$ 5/mês |
+| Worker → ponte | variáveis `SICOOB_PONTE_URL` e segredo `SICOOB_PONTE_CHAVE` no Worker `bling` |
+| Código da ponte | `ponte-sicoob/api/fwd.js` (regras: assinatura, rotas liberadas) + `ponte-sicoob/vps/` (servidor, instalador) |
+| Roteiro completo | doc do projeto `claude/vps-ponte-sicoob-ip-fixo.md` e `SEGURANCA.md` |
+
+Regras:
+1. **A VPS NÃO se atualiza com push.** Ela roda um commit fixo. Mudou algo em `ponte-sicoob/`
+   (ex.: liberar uma rota nova do Sicoob na lista `PERMITIDO` do `fwd.js`)? Depois do push, alguém precisa rodar na VPS
+   (console do Lightsail › Connect › SSH no navegador): `sudo bash instalar.sh <commit novo>`
+   (baixar o instalador do commit novo antes). Avise o Raul disso na resposta.
+2. **Rota nova do Sicoob no Worker** = conferir se o caminho está na lista `PERMITIDO` do `ponte-sicoob/api/fwd.js`; senão a ponte recusa.
+3. **Nunca** chame o Sicoob direto do Worker (sem a ponte): sai por IP da Cloudflare e o Sicoob bloqueia/inativa o app.
+4. **Não** recrie ponte no Vercel. A antiga (`mais-acessivel-app-ponte-sicoob-mocha.vercel.app`) está desligada e será apagada.
+5. Certificado A1 da JDFER vence **12/01/2027**. Troca: `pc/exportar-a1-ponte.ps1` não serve (a chave no Windows
+   não é exportável) — usar o **.pfx da certificadora** e o caminho scp + `sudo ponte-cert` descrito no doc do projeto.
+6. Segredos (A1, senhas, chave da ponte) nunca em código, commit, log ou chat.
+
+Apps no Portal Sicoob Developers (coop 3054, conta 39.630-3):
+
+| App | Client ID | Variável no Worker | Uso |
+|---|---|---|---|
+| JDFER Integração Bling | 2e3ad77c-f25d-427b-b868-26cc5e24a29d | `SICOOB_CLIENT_ID` | PIX recebimentos, cobrança (consulta/retorno de boletos) |
+| JDFER Baixa Contas a Pagar | 072eaf06-6e63-4a26-8a1f-de3af928944a | `SICOOB_CLIENT_ID_CCO` (e `SICOOB_CLIENT_ID_PAG` quando separar) | extrato, pagamentos, DDA |
+
+Situação em 14/12/2026: PIX e retorno de boletos funcionando pela VPS. Extrato, tarifas/baixas automáticas e DDA
+parados até o Sicoob cadastrar o IP e reativar o app 072eaf06 (DDA também depende do erro 10039).
+
+Boletos: são **emitidos no Sicoob**; a "Bling Conta" não existe mais. O app só **consulta** boletos (retorno →
+baixa no Bling, hoje em modo simulação). A "Cobrança extra" por boleto (`cobrancaExtra` no worker) ainda usa a
+forma "Boleto - Bling Conta" e precisa ser refeita.
+
+## Publicar o Worker
+
+O Cloudflare NÃO publica sozinho a partir do GitHub. Depois de mudar `worker-bling.js`, confira qual versão está no ar
+(o código vivo pode ser lido pela API do painel) antes de dizer que algo "já está funcionando".
