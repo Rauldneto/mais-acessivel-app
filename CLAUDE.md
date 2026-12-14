@@ -44,9 +44,13 @@ Apps no Portal Sicoob Developers (coop 3054, conta 39.630-3):
 
 Situação em 14/12/2026: PIX e retorno de boletos funcionando pela VPS. Extrato, tarifas/baixas automáticas e DDA
 parados até o Sicoob cadastrar o IP e reativar o app 072eaf06 (DDA também depende do erro 10039).
+Enquanto isso: extrato e DDA vêm do **Internet Banking aberto** no Chrome do Raul — a extensão (background.js,
+`ib_extrato_ler`) lê o texto da tela de Extrato e chama a consulta GET do próprio IB `/sicoobnet/api/dda/listar-boleto`
+(últimos 10 + próximos 10 dias), só leitura. Worker: `POST /extrato/ib` (KV `extr:ofx:AAAA-MM`) e `POST /dda/ib`
+(KV `dda:ib`, usado no `/dda/painel` quando a API falha). Nunca clicar/pagar nada no IB.
 
 Boletos: são **emitidos no Sicoob**; a "Bling Conta" não existe mais. O app só **consulta** boletos (retorno →
-baixa no Bling, hoje em modo simulação). A "Cobrança extra" por boleto (`cobrancaExtra` no worker) ainda usa a
+baixa no Bling, sempre REAL — a simulação foi removida em 13/12/2026; nunca religar). A "Cobrança extra" por boleto (`cobrancaExtra` no worker) ainda usa a
 forma "Boleto - Bling Conta" e precisa ser refeita.
 
 ## Publicar o Worker
