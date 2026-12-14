@@ -91,6 +91,38 @@ function entrar(u,s){
     return fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+FB_API_KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:s,returnSecureToken:true})});
   }).then(function(r){return r.json().then(function(j){if(!r.ok){var c=(j.error&&j.error.message)||'';throw new Error(/TOO_MANY/.test(c)?'Muitas tentativas. Espere alguns minutos.':/DISABLED/.test(c)?'Usuário bloqueado.':'Usuário ou senha incorretos.');}guardar(j);});});
 }
+// ---------- primeiro acesso / senha liberada pelo administrador ----------
+// convitesPonto/{usuario} = {email, nome, tipo} (o admin cria). A pessoa cria a conta com a senha que escolher e
+// grava só o que as regras deixam: acl = 'user', aclAbas = {mod34}, rh/meu, loginEmail e convitesPonto/{usuario}/uid.
+// O app do administrador conclui o resto (cadastro do usuário e ligação com o funcionário).
+function criarSenha(u,s){
+  var login=slug(u),conv=null,uid=null,email=null;
+  return fetch(DB+'/convitesPonto/'+login+'.json').then(function(r){return r.ok?r.json():null;}).then(function(c){
+    if(!c||!c.email)throw new Error('Não há senha liberada para este usuário. Se esqueceu a senha, toque em "Esqueci minha senha" e avise o administrador.');
+    if(c.uid)throw new Error('Essa senha já foi criada. Entre com ela. Se esqueceu, toque em "Esqueci minha senha".');
+    conv=c;email=c.email;
+    return fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+FB_API_KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email,password:s,returnSecureToken:true})});
+  }).then(function(r){return r.json().then(function(j){if(!r.ok){var m=(j.error&&j.error.message)||'';throw new Error(/WEAK_PASSWORD/.test(m)?'A senha precisa ter pelo menos 6 caracteres.':/EMAIL_EXISTS/.test(m)?'Essa senha já foi criada. Entre com ela ou peça ao administrador para liberar de novo.':'Não consegui criar a senha ('+m+').');}guardar(j);uid=S.auth.uid;});})
+  .then(function(){
+    var put=function(c,v){return db(c,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});};
+    return put('/acl/'+uid+'.json','user')
+      .then(function(){return put('/aclAbas/'+uid+'.json',{mod34:true});})
+      .then(function(){return conv.func?put('/rh/meu/'+uid+'.json',{nome:conv.nome||u,func:conv.func}):null;})
+      .then(function(){return put('/loginEmail/'+login+'.json',email);})
+      .then(function(){return put('/convitesPonto/'+login+'/uid.json',uid);});
+  });
+}
+function pedirSenha(u){
+  var login=slug(u);
+  return fetch(DB+'/pedidosSenha/'+login+'.json').then(function(r){return r.ok?r.json():null;}).then(function(p){
+    if(p)return 'ja';
+    return fetch(DB+'/convitesPonto/'+login+'.json').then(function(r){return r.ok?r.json():null;}).then(function(c){
+      if(c&&c.email&&!c.uid)return 'liberado';
+      return fetch(DB+'/pedidosSenha/'+login+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({t:{'.sv':'timestamp'}})})
+      .then(function(r){if(!r.ok)throw new Error(r.status===401?'Usuário não encontrado. Confira o usuário.':'HTTP '+r.status);return 'ok';});
+    });
+  });
+}
 function sair(){camParar();S.auth=null;S.meu=null;S.bat=null;S.comp=null;S.msg='';salvar();draw();}
 
 // ---------- dados ----------
@@ -131,12 +163,39 @@ function drawLogin(){
   app.innerHTML='<div class="card login" style="margin-top:8vh"><img class="logo" src="../ponto-192.png" alt=""><h1 style="text-align:center;margin:0;font-size:22px">Ponto</h1><div class="mu" style="text-align:center;font-size:13.5px">Mais Acessível</div>'+
     '<form id="f"><label>Usuário</label><input id="u" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="seu usuário do app">'+
     '<label>Senha</label><input id="s" type="password" autocomplete="current-password" placeholder="sua senha">'+
-    '<div id="e" style="color:#dc2626;font-size:14px;min-height:20px;margin-top:10px"></div><button class="btn" id="ok" type="submit" style="margin-top:6px">Entrar</button></form></div>';
+    '<div id="e" style="color:#dc2626;font-size:14px;min-height:20px;margin-top:10px"></div><button class="btn" id="ok" type="submit" style="margin-top:6px">Entrar</button></form>'+
+    '<button class="btn2" id="criar" style="margin-top:14px">🔑 Criar minha senha <span class="mu" style="font-weight:500">(1º acesso ou senha liberada)</span></button>'+
+    '<button class="btn2" id="esqueci" style="border:none;color:#6b7280;text-decoration:underline;margin-top:4px">Esqueci minha senha</button></div>';
   var f=document.getElementById('f');
   f.onsubmit=function(ev){ev.preventDefault();var u=document.getElementById('u').value.trim().toLowerCase(),s=document.getElementById('s').value,e=document.getElementById('e'),b=document.getElementById('ok');
     if(!u||!s){e.textContent='Informe usuário e senha.';return;}
     b.disabled=true;b.textContent='Entrando…';e.textContent='';
     entrar(u,s).then(carregar).catch(function(x){b.disabled=false;b.textContent='Entrar';e.textContent=x.message;});};
+  document.getElementById('criar').onclick=function(){drawCriar(document.getElementById('u').value);};
+  document.getElementById('esqueci').onclick=function(){
+    var u=document.getElementById('u').value.trim().toLowerCase(),e=document.getElementById('e');e.style.color='#dc2626';
+    if(!u){e.textContent='Digite seu usuário acima e toque de novo em "Esqueci minha senha".';return;}
+    e.style.color='#6b7280';e.textContent='Enviando pedido…';
+    pedirSenha(u).then(function(r){e.style.color='#065f46';
+      e.innerHTML=r==='liberado'?'✅ O administrador já liberou. Toque em <b>Criar minha senha</b>.':r==='ja'?'⏳ Seu pedido já foi enviado. Aguarde o administrador autorizar e depois toque em <b>Criar minha senha</b>.':'✅ Pedido enviado ao administrador. Quando ele autorizar, volte aqui e toque em <b>Criar minha senha</b>.';})
+    .catch(function(x){e.style.color='#dc2626';e.textContent=x.message;});
+  };
+}
+function drawCriar(u0){
+  app.innerHTML='<div class="card login" style="margin-top:6vh"><h1 style="margin:0 0 4px;font-size:21px">🔑 Criar minha senha</h1><div class="mu" style="font-size:13.5px">Para o 1º acesso ou quando o administrador liberar uma senha nova.</div>'+
+    '<form id="f2"><label>Usuário</label><input id="u2" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" value="'+esc(u0||'')+'">'+
+    '<label>Senha nova (mínimo 6)</label><input id="s2" type="password" autocomplete="new-password">'+
+    '<label>Repita a senha</label><input id="s3" type="password" autocomplete="new-password">'+
+    '<div id="e2" style="color:#dc2626;font-size:14px;min-height:20px;margin-top:10px"></div><button class="btn" id="ok2" type="submit" style="margin-top:6px">Salvar senha e entrar</button></form>'+
+    '<button class="btn2" id="volta">Voltar</button></div>';
+  document.getElementById('volta').onclick=drawLogin;
+  document.getElementById('f2').onsubmit=function(ev){ev.preventDefault();
+    var u=document.getElementById('u2').value.trim().toLowerCase(),a=document.getElementById('s2').value,b=document.getElementById('s3').value,e=document.getElementById('e2'),bt=document.getElementById('ok2');
+    if(!u){e.textContent='Informe o usuário.';return;}if(a.length<6){e.textContent='A senha precisa ter pelo menos 6 caracteres.';return;}if(a!==b){e.textContent='As senhas não conferem.';return;}
+    bt.disabled=true;bt.textContent='Salvando…';e.textContent='';
+    criarSenha(u,a).then(function(){S.msg='✅ Senha criada. A partir de agora entre com o usuário '+esc(u)+' e essa senha.';S.msgTipo='ok';return carregar();})
+    .catch(function(x){bt.disabled=false;bt.textContent='Salvar senha e entrar';e.textContent=x.message;});
+  };
 }
 function ligar(){
   var on=function(id,f){var x=document.getElementById(id);if(x)x.onclick=f;};

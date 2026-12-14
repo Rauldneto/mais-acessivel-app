@@ -8,14 +8,19 @@
       ".read": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
       ".write": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('acl/'+auth.uid).val() === 'admin')"
+        ".read": "auth != null && (auth.uid === $uid || root.child('acl/'+auth.uid).val() === 'admin')",
+        ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.val() === 'user' && root.child('convitesEmail/'+auth.token.email.replace('.', ',')).exists()"
       }
     },
     "aclAbas": {
       ".read": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
       ".write": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('acl/'+auth.uid).val() === 'admin')"
+        ".read": "auth != null && (auth.uid === $uid || root.child('acl/'+auth.uid).val() === 'admin')",
+        ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('convitesEmail/'+auth.token.email.replace('.', ',')).exists()",
+        "$aba": {
+          ".validate": "$aba === 'mod34' || root.child('acl/'+auth.uid).val() === 'admin'"
+        }
       }
     },
     "usuarios": {
@@ -25,7 +30,31 @@
     "loginEmail": {
       ".write": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
       "$u": {
-        ".read": true
+        ".read": true,
+        ".write": "auth != null && root.child('convitesPonto/'+$u+'/email').val() === auth.token.email && newData.val() === auth.token.email"
+      }
+    },
+    "convitesPonto": {
+      ".read": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
+      ".write": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
+      "$u": {
+        ".read": true,
+        "uid": {
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid && root.child('convitesPonto/'+$u+'/email').val() === auth.token.email"
+        }
+      }
+    },
+    "convitesEmail": {
+      ".read": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
+      ".write": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'"
+    },
+    "pedidosSenha": {
+      ".read": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
+      ".write": "auth != null && root.child('acl/'+auth.uid).val() === 'admin'",
+      "$u": {
+        ".read": true,
+        ".write": "!data.exists() && root.child('loginEmail/'+$u).exists()",
+        ".validate": "newData.hasChildren(['t']) && newData.child('t').val() === now"
       }
     },
     "acessos": {
@@ -62,7 +91,8 @@
       },
       "meu": {
         "$uid": {
-          ".read": "auth != null && auth.uid === $uid"
+          ".read": "auth != null && auth.uid === $uid",
+          ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('convitesEmail/'+auth.token.email.replace('.', ',')).exists()"
         }
       }
     },

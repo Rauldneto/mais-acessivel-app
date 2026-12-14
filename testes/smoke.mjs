@@ -27,6 +27,7 @@ function novoBanco() {
   return {
     usuarios: { u1: { usuario: 'teste', uid: 'teste', ativo: true, role: 'user', abas: ['frete', 'mod10', 'mod8'] }, u2: { usuario: 'raul', uid: 'raul', ativo: true, role: 'admin' } },
     acl: { raul: 'admin', teste: 'user', gerente: 'user', outro: 'user' },
+    loginEmail: { raul: 'raul@usuarios.maisacessivel.app', teste: 'teste@usuarios.maisacessivel.app' },
     aclAbas: { teste: { frete: true, mod10: true, mod8: true, mod18: true, mod25: true, mod32: true }, gerente: { frete: true, mod10: true, mod18: true, mod25: true, mod32: true }, outro: { frete: true, mod10: true, mod18: true, mod25: true, mod32: true } }
   };
 }
@@ -36,13 +37,15 @@ function novoBanco() {
 // filho com nome vale antes do $curinga, PATCH confere cada caminho gravado. (.validate não é simulado.)
 const REGRAS = JSON.parse(fs.readFileSync(path.join(RAIZ, 'firebase-regras.json'), 'utf8')).rules;
 function snap(db, ps) { const v = ler(db, ps); return { exists: () => v !== null && v !== undefined, val: () => (v === undefined ? null : v), child: p => snap(db, ps.concat(String(p).split('/').filter(Boolean))), parent: () => snap(db, ps.slice(0, -1)) }; }
+const EMAILS = {}; // uid -> e-mail do login (simula auth.token.email)
 function avaliar(expr, ctx) {
   if (expr === true || expr === false) return expr;
+  expr = expr.split(".replace('.', ',')").join(".split('.').join(',')"); // no Firebase o replace troca todas as ocorrências
   const nomes = Object.keys(ctx.vars);
   try { return !!new Function('auth', 'root', 'data', 'newData', ...nomes, 'return (' + expr + ');')(ctx.auth, ctx.root, ctx.data, ctx.newData, ...nomes.map(n => ctx.vars[n])); } catch (e) { return false; }
 }
 function pode(db, ps, op, uid, novo) {
-  const root = snap(db, []), auth = uid ? { uid } : null, vars = {};
+  const root = snap(db, []), auth = uid ? { uid, token: { email: EMAILS[uid] || (uid + '@usuarios.maisacessivel.app') } } : null, vars = {};
   let no = REGRAS;
   for (let i = 0; i <= ps.length; i++) {
     if (no && no['.' + op] !== undefined && avaliar(no['.' + op], { auth, root, vars, data: snap(db, ps.slice(0, i)), newData: { val: () => novo, exists: () => novo != null, hasChildren: () => true, child: () => ({ isNumber: () => true }), isBoolean: () => true } })) return true;
@@ -85,6 +88,7 @@ async function sessao(browser, usuario, role, abas, banco, celular) {
       const sv = v => Array.isArray(v) ? v.map(sv) : (v && typeof v === 'object') ? (v['.sv'] === 'timestamp' ? Date.now() : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sv(x)]))) : v;
       if (m === 'GET') r = ler(db, ps);
       else if (m === 'PUT') { r = sv(corpo()); gravar(db, ps, r); }
+      else if (m === 'DELETE') { const pai = ler(db, ps.slice(0, -1)); if (pai && typeof pai === 'object') delete pai[ps[ps.length - 1]]; r = null; }
       else if (m === 'POST') { const k = '-T' + Date.now() + Math.random().toString(36).slice(2, 6); gravar(db, ps.concat(k), sv(corpo())); r = { name: k }; }
       else if (m === 'PATCH') {
         const c = corpo() || {};
@@ -244,9 +248,9 @@ try {
       irParaModulo('mod33'); await espera(800); RH.aba = 'funcs'; rhDraw(); await espera(800);
       document.querySelector('#rhNovoF').click(); await espera(300);
       document.querySelector('#rhFnome').value = 'Colaborador Teste';
-      const lg = document.querySelector('#rhFlogin'); if (!lg) return 'campo do usuário do ponto não apareceu';
-      lg.value = 'teste'; document.querySelector('#rhFsalvar').click(); await espera(1500);
-      if (RH.fEdit) return 'não salvou (usuário existente): ' + RH.msg;
+      // o usuário 'teste' (já cadastrado no app) virou funcionário sozinho ao abrir o RH
+      if (!rhFuncs(true).some(f => f.login === 'teste' && f.uid === 'teste')) return 'usuário do app não virou funcionário: ' + JSON.stringify(rhFuncs(true));
+      document.querySelector('#rhFcanc').click(); await espera(200);
       // funcionário novo, sem usuário no app: o cadastro já cria o usuário só do ponto
       document.querySelector('#rhNovoF').click(); await espera(300);
       document.querySelector('#rhFnome').value = 'Novo Funcionario'; document.querySelector('#rhFnome').dispatchEvent(new Event('input'));
@@ -293,8 +297,58 @@ try {
       return { apagar: await st('/rh/batidas/teste/' + k + '.json', { method: 'DELETE' }), mudar: await st('/rh/batidas/teste/' + k + '.json', { method: 'PUT', body: '{"t":1}' }), pontos: await st('/rh/pontos.json'), funcionarios: await st('/rh/funcionarios.json'), outro: await st('/rh/batidas/raul.json') };
     }, k);
     if (Object.values(r3).some(x => x !== 401)) falhas.push('[colaborador celular] conseguiu mexer no que não podia: ' + JSON.stringify(r3));
-    const r4 = await adm2.page.evaluate(async () => { await rhCarregar(); RH.aba = 'lancar'; RH.dia = rhHoje(); rhDraw(); return document.querySelector('.rh-row') && /📱\d\d:\d\d/.test(document.querySelector('.rh-row').innerText) && rhBatidas(rhHoje(), rhFuncs()[0].id).length === 1; });
+    const r4 = await adm2.page.evaluate(async () => { await rhCarregar(); RH.aba = 'lancar'; RH.dia = rhHoje(); rhDraw(); const f = rhFuncs().find(x => x.login === 'teste'); const row = [...document.querySelectorAll('.rh-row')].find(r => r.innerText.includes(f.nome)); return !!row && /📱\d\d:\d\d/.test(row.innerText) && rhBatidas(rhHoje(), f.id).length === 1; });
     if (!r4) falhas.push('[admin] registro do celular não aparece em Lançar pontos');
+    // usuário do app sem funcionário vira funcionário sozinho ao abrir o RH
+    banco.usuarios.u9 = { usuario: 'vendedor', nome: 'Vendedor Um', uid: 'vendedor', ativo: true, role: 'user', abas: ['frete', '_v2'] };
+    banco.acl.vendedor = 'user';
+    const r5 = await adm2.page.evaluate(async () => { await rhCarregar(); await new Promise(r => setTimeout(r, 1500)); return rhFuncs(true).filter(f => f.login === 'vendedor').map(f => f.nome + '|' + f.uid); });
+    if (JSON.stringify(r5) !== '["Vendedor Um|vendedor"]') falhas.push('[admin] usuário do app não virou funcionário: ' + JSON.stringify(r5));
+    if (!(banco.usuarios.u9.abas || []).includes('mod34')) falhas.push('[admin] funcionário importado sem o ponto liberado');
+    // 1º acesso: cadastro sem senha → a pessoa cria a senha no link do ponto → o admin conclui
+    const r6 = await adm2.page.evaluate(async () => {
+      const espera = ms => new Promise(r => setTimeout(r, ms));
+      RH.aba = 'funcs'; rhDraw(); document.querySelector('#rhNovoF').click(); await espera(300);
+      const n = document.querySelector('#rhFnome'); n.value = 'Fulano Novo'; n.dispatchEvent(new Event('input'));
+      document.querySelector('#rhFsalvar').click(); await espera(2000);
+      return RH.fEdit ? 'não salvou: ' + RH.msg : '';
+    });
+    if (r6) falhas.push('[admin] 1º acesso: ' + r6);
+    if (!(banco.convitesPonto && banco.convitesPonto.fulanonovo && banco.convitesPonto.fulanonovo.email)) falhas.push('[admin] cadastro sem senha não criou o convite de 1º acesso');
+    const cel2 = await sessao(browser, 'ninguem', 'user', [], banco, true);
+    await cel2.ctx.route('https://identitytoolkit.googleapis.com/**', r => { const b = JSON.parse(r.request().postData() || '{}'), uid = String(b.email).split('.')[0] + '-novo'; EMAILS[uid] = b.email;
+      return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ localId: uid, idToken: uid, refreshToken: 'r', expiresIn: '3600', email: b.email }) }); });
+    const criar = async (usuario) => { await cel2.page.goto(`http://localhost:${PORTA}/ponto/`); await cel2.page.waitForTimeout(600);
+      return cel2.page.evaluate(async u => { const espera = ms => new Promise(r => setTimeout(r, ms));
+        document.querySelector('#criar').click(); await espera(200);
+        document.querySelector('#u2').value = u; document.querySelector('#s2').value = 'nova123'; document.querySelector('#s3').value = 'nova123'; document.querySelector('#ok2').click();
+        for (let i = 0; i < 20 && !document.querySelector('#bater'); i++) await espera(300);
+        return document.querySelector('#bater') ? '' : 'depois de criar a senha não entrou: ' + document.body.innerText.slice(0, 200); }, usuario); };
+    const r7 = await criar('fulanonovo');
+    if (r7) falhas.push('[1º acesso] ' + r7);
+    if (banco.acl['fulanonovo-novo'] !== 'user' || !(banco.convitesPonto.fulanonovo || {}).uid) falhas.push('[1º acesso] não gravou o acesso: ' + JSON.stringify({ acl: banco.acl['fulanonovo-novo'], conv: banco.convitesPonto.fulanonovo }));
+    await adm2.page.evaluate(async () => { await rhCarregar(); await new Promise(r => setTimeout(r, 2000)); });
+    { const u = Object.values(banco.usuarios).find(x => x.usuario === 'fulanonovo'), f = Object.values(banco.rh.funcionarios).find(x => x.login === 'fulanonovo');
+      if (!u || u.uid !== 'fulanonovo-novo' || !u.soPonto) falhas.push('[1º acesso] admin não concluiu o usuário: ' + JSON.stringify(u));
+      if (!f || f.uid !== 'fulanonovo-novo') falhas.push('[1º acesso] funcionário não ficou ligado: ' + JSON.stringify(f));
+      if (banco.convitesPonto.fulanonovo) falhas.push('[1º acesso] convite não foi apagado'); }
+    // esqueci a senha: pede → admin autoriza → cria a senha nova → admin conclui (registros antigos continuam no funcionário)
+    await cel2.page.goto(`http://localhost:${PORTA}/ponto/`); await cel2.page.evaluate(() => { localStorage.clear(); }); await cel2.page.goto(`http://localhost:${PORTA}/ponto/`); await cel2.page.waitForTimeout(600);
+    const r8 = await cel2.page.evaluate(async () => { document.querySelector('#u').value = 'teste'; document.querySelector('#esqueci').click(); await new Promise(r => setTimeout(r, 1500)); return document.querySelector('#e').textContent; });
+    if (!(banco.pedidosSenha && banco.pedidosSenha.teste)) falhas.push('[esqueci senha] pedido não gravou: ' + r8);
+    const r9 = await adm2.page.evaluate(async () => { await rhCarregar(); await new Promise(r => setTimeout(r, 1200)); RH.aba = 'funcs'; rhDraw();
+      const b = document.querySelector('[data-pa-aut="teste"]'); if (!b) return 'pedido não aparece para o admin'; window.confirm = () => true; b.click(); await new Promise(r => setTimeout(r, 1200)); return ''; });
+    if (r9) falhas.push('[esqueci senha] ' + r9);
+    if (!(banco.convitesPonto.teste && !banco.pedidosSenha.teste)) falhas.push('[esqueci senha] autorizar não liberou');
+    await cel2.page.evaluate(() => { localStorage.clear(); });
+    const r10 = await criar('teste');
+    if (r10) falhas.push('[esqueci senha] ' + r10);
+    const r11 = await adm2.page.evaluate(async () => { await rhCarregar(); await new Promise(r => setTimeout(r, 2000)); const f = rhFuncs(true).find(x => x.login === 'teste'); return { uid: f.uid, ant: f.uidsAnt, regs: rhBatidas(rhHoje(), f.id).length }; });
+    { const u = Object.values(banco.usuarios).find(x => x.usuario === 'teste');
+      if (u.uid !== 'teste-novo' || banco.acl.teste || banco.acl['teste-novo'] !== 'user') falhas.push('[esqueci senha] admin não trocou o login: ' + JSON.stringify({ uid: u.uid, aclVelho: banco.acl.teste, aclNovo: banco.acl['teste-novo'] }));
+      if (r11.uid !== 'teste-novo' || !(r11.ant || []).includes('teste') || r11.regs !== 1) falhas.push('[esqueci senha] funcionário perdeu o histórico: ' + JSON.stringify(r11));
+      if (!(banco.aclAbas['teste-novo'] || {}).mod34 || !(banco.aclAbas['teste-novo'] || {}).frete) falhas.push('[esqueci senha] abas do usuário não voltaram: ' + JSON.stringify(banco.aclAbas['teste-novo'])); }
+    if (cel2.erros.length) falhas.push('[ponto 1º acesso] erro de JavaScript: ' + cel2.erros.join(' | '));
     [adm2, cel].forEach(x => { if (x.erros.length) falhas.push('[ponto celular] erro de JavaScript: ' + x.erros.join(' | ')); });
   }
 

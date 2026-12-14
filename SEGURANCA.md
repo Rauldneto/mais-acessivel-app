@@ -40,6 +40,10 @@
 - Ponto pelo celular (aba Meu ponto, mod34): o colaborador só acrescenta em `rh/batidas/{seu uid}` um registro com **apenas**
   a hora do servidor (`{t}`) — não altera nem apaga. Lê só `rh/meu/{seu uid}` e os próprios registros. A câmera aparece na tela,
   mas nenhuma imagem é guardada nem enviada. O resto de `rh` é só do admin.
+- Senha do ponto (1º acesso / esqueci a senha): o admin libera em RH › Funcionários (`convitesPonto/{usuario}` + `convitesEmail`).
+  A pessoa cria a conta na página do ponto e só pode gravar, para o próprio login novo: `acl` = 'user', `aclAbas` = {mod34},
+  `rh/meu`, `loginEmail/{usuario}` e o `uid` do convite — e só enquanto o convite existir. O app do admin conclui o resto.
+  `pedidosSenha/{usuario}` aceita gravação sem login (só a hora do servidor, só se o usuário existe, um pedido por vez).
 - **Aba nova com dados próprios:** criar o nó em `firebase-regras.json` com a aba (veja `testes/smoke.mjs`, que simula as regras)
   e republicar as regras. Sem isso o nó cai em `$no` (qualquer logado).
 

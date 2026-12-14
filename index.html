@@ -471,6 +471,7 @@ async function fbGetUsers(){
 
 async function fbSaveUser(id,data){
   if(window.fbInvalidarUsersCache) window.fbInvalidarUsersCache();
+  if(data&&data._k!==undefined){data=Object.assign({},data);delete data._k;}
   await fetch(FIREBASE_DB+'/'+FIREBASE_USERS_PATH+'/'+id+'.json',{
     method:'PUT',headers:{'Content-Type':'application/json'},
     body:JSON.stringify(data)
@@ -24267,7 +24268,8 @@ function rhLoginInfo(login,e){
   var u=(RH.users||[]).filter(function(x){return x.usuario===login;})[0];
   if(u&&e&&e.uid&&u.uid===e.uid)return '✅ Liberado: entra no link do ponto com o usuário <b>'+rhEsc(login)+'</b>.';
   if(u)return '✅ Esse usuário já existe no app ('+rhEsc(u.nome||login)+'): ao salvar, o ponto é liberado para ele (a senha continua a mesma).';
-  return '🆕 Ao salvar, cria o usuário <b>'+rhEsc(login)+'</b> com acesso <b>só ao ponto</b>. Informe a senha.';
+  if(PA.conv[login])return '⏳ Aguardando <b>'+rhEsc(login)+'</b> criar a senha no link do ponto (1º acesso).';
+  return '🆕 Ao salvar, cria o usuário <b>'+rhEsc(login)+'</b> com acesso <b>só ao ponto</b>. Deixe a senha em branco para ele criar no 1º acesso.';
 }
 // ---------- celular: liberar aba "Meu ponto" (mod34) no cadastro do usuário ----------
 function rhAbasPonto(loginAnt,loginNovo){
@@ -24280,12 +24282,108 @@ function rhAbasPonto(loginAnt,loginNovo){
     return Promise.all(ps);
   });
 }
+function rhListaUsers(us){return Object.keys(us||{}).map(function(k){var u=Object.assign({},us[k]);u._k=k;return u;}).filter(function(u){return u&&u.usuario;});}
+// Atualiza sozinho os registros do celular (a cada 30 s com a aba RH aberta, e ao voltar para a janela)
+function rhVigiar(){
+  if(RH._vig)return;RH._vig=true;
+  var ver=function(){
+    if(!RH.root||!RH.root.isConnected||document.hidden||!RH.d||STATE.modulo!=='mod33')return;
+    fetch(FIREBASE_DB+'/rh/batidas.json').then(function(r){return r.ok?r.json():null;}).then(function(b){
+      if(!b||JSON.stringify(b)===JSON.stringify(RH.d.batidas))return;
+      RH.d.batidas=b;rhIndexApp();var ae=document.activeElement;if(ae&&RH.root.contains(ae)&&ae.tagName==='INPUT'&&RH.aba!=='painel')return;rhDraw();
+    }).catch(function(){});
+    pontoAcessosCarregar().then(function(){if(RH.aba==='painel'||RH.aba==='funcs'){var ae=document.activeElement;if(!(ae&&RH.root.contains(ae)&&ae.tagName==='INPUT'))rhDraw();}});
+  };
+  setInterval(ver,30000);window.addEventListener('focus',ver);document.addEventListener('visibilitychange',function(){if(!document.hidden)ver();});
+}
+// Todo usuário do app (ativo, não admin, com login seguro) vira funcionário ligado ao login, já liberado para o ponto
+function rhImportarUsuarios(){
+  if(window.fbInvalidarUsersCache)window.fbInvalidarUsersCache();
+  return fbGetUsers().then(function(us){
+    var L=rhListaUsers(us);RH.users=L.filter(function(u){return u.uid;});
+    var fs=RH.d.funcionarios,ligados={};Object.keys(fs).forEach(function(k){var f=fs[k];if(f.login)ligados[f.login]=1;if(f.uid)ligados['#'+f.uid]=1;});
+    var novos=L.filter(function(u){return u.role!=='admin'&&u.ativo!==false&&u.uid&&!ligados[u.usuario]&&!ligados['#'+u.uid];});
+    if(!novos.length)return 0;
+    var p={};novos.forEach(function(u,i){var id='f'+Date.now().toString(36)+i;
+      var d={nome:u.nome||u.usuario,matricula:'',cargo:'',admissao:'',ativo:true,turno:JSON.parse(JSON.stringify(RH_TURNO_PADRAO)),login:u.usuario,uid:u.uid,doApp:true};
+      p['funcionarios/'+id]=d;p['meu/'+u.uid]={nome:d.nome,matricula:'',func:id};RH.d.funcionarios[id]=d;RH.d.meu[u.uid]=p['meu/'+u.uid];});
+    return rhGravar(p).then(function(){return Promise.all(novos.map(function(u){return rhAbasPonto('',u.usuario);}));}).then(function(){return novos.length;});
+  }).catch(function(){return 0;});
+}
+// ---------- primeiro acesso e recuperar senha (página do ponto) ----------
+// rh: convitesPonto/{usuario} = {email, nome, func, tipo:'primeiro'|'recuperar', criado, por, uid?}  (o funcionário cria a senha na página do ponto)
+//     convitesEmail/{email com , no lugar de .} = usuario     (as regras do banco conferem o convite pelo e-mail do login)
+//     pedidosSenha/{usuario} = {t}   (o funcionário pede na página do ponto; o admin autoriza ou recusa)
+var PA={conv:{},ped:{}};
+function pontoEmailKey(e){return String(e||'').split('.').join(',');}
+function pontoAcessosCarregar(){
+  return Promise.all(['convitesPonto','pedidosSenha'].map(function(n){return fetch(FIREBASE_DB+'/'+n+'.json').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}))
+  .then(function(a){PA.conv=a[0]||{};PA.ped=a[1]||{};});
+}
+function pontoConvidar(login,nome,func,tipo){
+  var email=login+'.'+Date.now().toString(36)+'@'+FB_EMAIL_DOM,ant=PA.conv[login],p={};
+  p['convitesPonto/'+login]={email:email,nome:nome||login,func:func||'',tipo:tipo||'primeiro',criado:Date.now(),por:STATE.usuarioLogado||'admin'};
+  p['convitesEmail/'+pontoEmailKey(email)]=login;
+  if(ant&&ant.email)p['convitesEmail/'+pontoEmailKey(ant.email)]=null;
+  p['pedidosSenha/'+login]=null;
+  return fetch(FIREBASE_DB+'/.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)})
+  .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);PA.conv[login]=p['convitesPonto/'+login];delete PA.ped[login];});
+}
+function pontoRecusar(login){return fetch(FIREBASE_DB+'/pedidosSenha/'+login+'.json',{method:'DELETE'}).then(function(){delete PA.ped[login];});}
+// Convite usado (o funcionário já criou a senha): o admin conclui — cadastro do usuário, acesso ao banco e ligação com o funcionário
+function pontoFinalizar(){
+  var feitos=Object.keys(PA.conv).filter(function(k){return PA.conv[k]&&PA.conv[k].uid;});
+  if(!feitos.length||STATE.roleLogado!=='admin')return Promise.resolve(0);
+  if(window.fbInvalidarUsersCache)window.fbInvalidarUsersCache();
+  return fbGetUsers().then(async function(us){
+    var n=0;
+    for(var i=0;i<feitos.length;i++){
+      var login=feitos[i],c=PA.conv[login];
+      try{
+        var k=null,u=null;Object.keys(us||{}).forEach(function(x){if(us[x]&&us[x].usuario===login){k=x;u=us[x];}});
+        if(u){
+          if(u.uid&&u.uid!==c.uid){await fbAclDel(u.uid);await fbAclAbasSet(u.uid,null);}
+          var ab=(u.abas||[]).slice();if(ab.length&&ab.indexOf('mod34')<0)ab.push('mod34');
+          var nv=Object.assign({},u,{uid:c.uid,email:c.email,abas:ab});delete nv.senha;
+          await fbSaveUser(k,nv);await fbAclSet(c.uid,u.role);
+        }else{
+          await fbSaveUser('u_'+Date.now(),{nome:c.nome||login,usuario:login,role:'user',ativo:true,abas:['mod34','_v2'],soPonto:true,uid:c.uid,email:c.email});
+          await fbAclSet(c.uid,'user');
+        }
+        await fbLoginEmailSet(login,c.email);
+        // funcionário: passa a usar o login novo (registros antigos continuam ligados a ele)
+        var fs=(RH.d&&RH.d.funcionarios)||await fetch(FIREBASE_DB+'/rh/funcionarios.json').then(function(r){return r.json();})||{};
+        var fid=c.func&&fs[c.func]?c.func:Object.keys(fs).filter(function(x){return fs[x]&&fs[x].login===login;})[0];
+        var p={};
+        if(fid){var f=Object.assign({},fs[fid]);if(f.uid&&f.uid!==c.uid){f.uidsAnt=(f.uidsAnt||[]).concat([f.uid]);p['meu/'+f.uid]=null;}f.uid=c.uid;f.login=login;
+          p['funcionarios/'+fid]=f;p['meu/'+c.uid]={nome:f.nome,matricula:f.matricula||'',func:fid};if(RH.d){RH.d.funcionarios[fid]=f;RH.d.meu[c.uid]=p['meu/'+c.uid];}}
+        if(Object.keys(p).length)await rhGravar(p);
+        var q={};q['convitesPonto/'+login]=null;q['convitesEmail/'+pontoEmailKey(c.email)]=null;
+        await fetch(FIREBASE_DB+'/.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(q)});
+        delete PA.conv[login];n++;
+      }catch(e){}
+    }
+    return n;
+  });
+}
+// Ao abrir o app como admin: conclui senhas criadas e avisa de pedidos de recuperação
+function pontoAvisoAdmin(){
+  if(STATE.roleLogado!=='admin')return;
+  pontoAcessosCarregar().then(function(){return pontoFinalizar();}).then(function(){
+    var L=Object.keys(PA.ped);if(!L.length||document.getElementById('pontoAviso'))return;
+    var b=document.createElement('button');b.id='pontoAviso';b.type='button';
+    b.style.cssText='position:fixed;right:16px;bottom:16px;z-index:9998;background:#f59e0b;color:#fff;border:none;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer';
+    b.textContent='🔑 '+(L.length>1?L.length+' pedidos':L[0]+' pediu')+' para recuperar a senha do ponto';
+    b.onclick=function(){b.remove();if(typeof RH!=='undefined'){RH.aba='funcs';}irParaModulo('mod33');};document.body.appendChild(b);
+  });
+}
 // ---------- dados ----------
 function rhCarregar(){
   RH.carregando=true;RH.erro='';rhDraw();
   var nos=['funcionarios','pontos','ausencias','batidas','meu'];
-  return Promise.all(nos.map(function(n){return fetch(FIREBASE_DB+'/rh/'+n+'.json').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}))
-  .then(function(a){var j={};nos.forEach(function(n,i){j[n]=a[i]||{};});RH.d=j;rhIndexApp();RH.carregando=false;RH.edit={};RH.sujo=false;rhDraw();})
+  return Promise.all(nos.map(function(n){return fetch(FIREBASE_DB+'/rh/'+n+'.json').then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();});}).concat([pontoAcessosCarregar()]))
+  .then(function(a){var j={};nos.forEach(function(n,i){j[n]=a[i]||{};});RH.d=j;rhIndexApp();RH.carregando=false;RH.edit={};RH.sujo=false;rhDraw();
+    rhVigiar();return pontoFinalizar().then(function(n){return rhImportarUsuarios().then(function(m){if(n||m){rhIndexApp();rhMsg((m?'👥 '+m+' usuário(s) do app incluído(s) como funcionário(s) (já liberados para o ponto). ':'')+(n?'🔑 '+n+' senha(s) do ponto concluída(s).':''));}});});})
   .catch(function(e){RH.carregando=false;RH.erro='Não foi possível carregar o RH ('+e.message+').';rhDraw();});
 }
 function rhGravar(patch){
@@ -24299,7 +24397,7 @@ function rhFuncs(todos){var f=RH.d?RH.d.funcionarios:{};return Object.keys(f).ma
 function rhFunc(id){return RH.d&&RH.d.funcionarios[id];}
 // Registros do celular (rh/batidas/{uid}) indexados por funcionário e dia: RH.app[funcId][dia] = [{h,t,k,uid}]
 function rhIndexApp(){
-  var m={},us={};Object.keys(RH.d.funcionarios||{}).forEach(function(id){var f=RH.d.funcionarios[id];if(f&&f.uid)us[f.uid]=id;});
+  var m={},us={};Object.keys(RH.d.funcionarios||{}).forEach(function(id){var f=RH.d.funcionarios[id];if(!f)return;if(f.uid)us[f.uid]=id;(f.uidsAnt||[]).forEach(function(u){us[u]=id;});});
   Object.keys(RH.d.batidas||{}).forEach(function(uid){var id=us[uid];if(!id)return;var L=RH.d.batidas[uid]||{};
     Object.keys(L).forEach(function(k){var x=L[k];if(!x||!x.t)return;var dt=new Date(x.t),dia=rhKey(dt);
       ((m[id]=m[id]||{})[dia]=m[id][dia]||[]).push({h:rhP2(dt.getHours())+':'+rhP2(dt.getMinutes()),t:x.t,k:k,uid:uid});});});
@@ -24381,7 +24479,8 @@ function rhPainel(){
     '<div class="rh-card"><div class="v">'+naoTrab+'/'+fs.length+'</div><div class="t">Não trabalhando hoje</div><div class="p">folga, férias, feriado, atestado</div></div>'+
     '<div class="rh-card clic" data-rh-ir="lancar"><div class="v">'+semPt+'</div><div class="t">Sem pontos hoje</div><div class="p">clique para lançar</div></div>'+
     '<div class="rh-card"><div class="v">'+corr.length+'</div><div class="t">Correções necessárias</div><div class="p">batidas ímpares nos últimos 3 dias</div></div>'+
-    '<div class="rh-card clic" data-rh-ir="aus"><div class="v">'+ausProx+'</div><div class="t">Ausências programadas</div><div class="p">próximos 7 dias</div></div></div>';
+    '<div class="rh-card clic" data-rh-ir="aus"><div class="v">'+ausProx+'</div><div class="t">Ausências programadas</div><div class="p">próximos 7 dias</div></div>'+
+    (Object.keys(PA.ped).length?'<div class="rh-card clic" data-rh-ir="funcs" style="border-color:#f59e0b"><div class="v">'+Object.keys(PA.ped).length+'</div><div class="t">🔑 Pedidos de senha</div><div class="p">clique para autorizar</div></div>':'')+'</div>';
   // gráfico presentes últimos 7 dias úteis
   var dias=[],d=hj;while(dias.length<7){var dw=rhDt(d).getDay();if(dw!==0&&dw!==6)dias.unshift(d);d=rhSoma(d,-1);}
   var vals=dias.map(function(x){return fs.filter(function(f){return rhBatidas(x,f.id).length>0;}).length;}),mx=Math.max(fs.length,1);
@@ -24510,6 +24609,10 @@ function rhFuncsTela(){
   var fs=rhFuncs(true),e=RH.fEdit,h='';
   var lk=location.origin+location.pathname.replace(/[^/]*$/,'')+'ponto/';
   h+='<div class="rh-help">📱 <b>Link exclusivo do ponto no celular:</b> <a href="'+rhEsc(lk)+'" target="_blank" rel="noopener">'+rhEsc(lk.replace(/^https?:\/\//,''))+'</a> <button class="rh-btn sm" id="rhCopLk" data-lk="'+rhEsc(lk)+'">Copiar</button><br><span class="rh-mu">Só funciona para quem estiver ligado a um login abaixo (campo "Usuário dele no app"). O colaborador entra com o usuário e a senha de sempre e só vê a tela do ponto.</span></div>';
+  var peds=Object.keys(PA.ped||{});
+  if(peds.length)h+='<div class="rh-box" style="border-color:#f59e0b"><h3>🔑 Pedidos para recuperar a senha do ponto</h3>'+peds.map(function(l){var t=(PA.ped[l]||{}).t;var f=fs.filter(function(x){return x.login===l;})[0];
+    return '<div class="rh-bar2"><b>'+rhEsc(f?f.nome:l)+'</b> <span class="rh-mu">('+rhEsc(l)+(t?' · pediu '+rhBR(rhKey(new Date(t)))+' às '+mptHM(t):'')+')</span><span style="flex:1"></span><button class="rh-btn pri sm" data-pa-aut="'+rhEsc(l)+'">✅ Autorizar</button><button class="rh-btn sm red" data-pa-rec="'+rhEsc(l)+'">Recusar</button></div>';}).join('')+
+    '<div class="rh-mu" style="font-size:12px">Ao autorizar, a pessoa abre o link do ponto, toca em <b>Criar minha senha</b> e escolhe a senha nova.</div></div>';
   h+='<div class="rh-bar2"><b>'+fs.length+' funcionário(s)</b><span style="flex:1"></span><button class="rh-btn pri" id="rhNovoF">➕ Novo funcionário</button></div>';
   if(e){
     var t=e.turno||{},sem=0;[0,1,2,3,4,5,6].forEach(function(d){sem+=rhPares((t[d]||[]).filter(function(x){return rhMin(x)!=null;}));});
@@ -24520,7 +24623,8 @@ function rhFuncsTela(){
       '<label>Admissão<input type="date" class="rh-in" id="rhFadm" value="'+rhEsc(e.admissao||'')+'"></label>'+
       '<label>Situação<select class="rh-in" id="rhFativo"><option value="1"'+(e.ativo!==false?' selected':'')+'>Ativo</option><option value="0"'+(e.ativo===false?' selected':'')+'>Desligado</option></select></label>'+
       '<label>Usuário para o ponto no celular<input class="rh-in" id="rhFlogin" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ex.: ricardocarrijo" value="'+rhEsc(e.login||'')+'"></label>'+
-      '<label>Senha do ponto<input class="rh-in" id="rhFsenha" type="password" autocomplete="new-password" placeholder="'+(e.uid?'já tem senha (deixe em branco)':'mínimo 6 caracteres')+'"></label></div>'+
+      (e.uid?'':'<label>Senha do ponto (opcional)<input class="rh-in" id="rhFsenha" type="password" autocomplete="new-password" placeholder="em branco = ele cria no 1º acesso"></label>')+'</div>'+
+      (e.uid&&e.login?'<div class="rh-bar2" style="margin:-4px 0 10px"><button class="rh-btn sm" data-pa-aut="'+rhEsc(e.login)+'">🔑 Liberar senha nova para ele</button>'+(PA.conv[e.login]?'<span class="rh-tag" style="background:#fef3c7;color:#92400e">aguardando ele criar a senha</span>':'')+'</div>':'')+
       '<div id="rhFloginInfo" class="rh-mu" style="font-size:12.5px;margin:-4px 0 10px">'+rhLoginInfo(e.login,e)+'</div>'+
 
       '<h3 style="margin-top:6px">Turno (horário contratual)</h3><table class="rh-tb" style="max-width:640px"><tr><th>Dia</th><th>Entrada</th><th>Saída almoço</th><th>Volta almoço</th><th>Saída</th><th>Total</th></tr>';
@@ -24529,10 +24633,11 @@ function rhFuncsTela(){
       (sem>42*60?'<span class="rh-neg" style="font-size:12px">Acima de 42h semanais (limite a partir de 16/12/2026)</span>':'')+'</div>'+
       '<div class="rh-bar2" style="margin-top:12px"><button class="rh-btn pri" id="rhFsalvar">💾 Salvar funcionário</button><button class="rh-btn" id="rhFcanc">Cancelar</button></div></div>';
   }
-  if(!RH.users&&!RH._usersCarr){RH._usersCarr=1;fbGetUsers().then(function(us){RH.users=Object.keys(us||{}).map(function(k){var u=us[k];u._k=k;return u;}).filter(function(u){return u&&u.usuario&&u.uid;});rhDraw();}).catch(function(){RH._usersCarr=0;});}
+  if(!RH.users&&!RH._usersCarr){RH._usersCarr=1;fbGetUsers().then(function(us){RH.users=rhListaUsers(us).filter(function(u){return u.uid;});rhDraw();}).catch(function(){RH._usersCarr=0;});}
   h+='<div class="rh-box"><table class="rh-tb"><tr><th>Nome</th><th>Matrícula</th><th>Cargo</th><th>Admissão</th><th>Turno (seg)</th><th>Semanal</th><th>Celular</th><th>Situação</th><th></th></tr>'+
     (fs.length?fs.map(function(f){var t=f.turno||RH_TURNO_PADRAO,s=0;[0,1,2,3,4,5,6].forEach(function(d){s+=rhPares((t[d]||[]).filter(function(x){return rhMin(x)!=null;}));});
-      var cel=!f.uid?'<span class="rh-mu">—</span>':'📱 '+rhEsc(f.login||'');
+      var cel=f.uid?'📱 '+rhEsc(f.login||'')+(PA.conv[f.login]?' <span class="rh-tag" style="background:#fef3c7;color:#92400e">senha nova liberada</span>':'')+(PA.ped[f.login]?' <span class="rh-tag" style="background:#fee2e2;color:#991b1b">pediu senha</span>':''):
+        (f.login&&PA.conv[f.login]?'📱 '+rhEsc(f.login)+' <span class="rh-tag" style="background:#fef3c7;color:#92400e">aguardando 1º acesso</span>':'<span class="rh-mu">—</span>');
       return '<tr><td><b>'+rhEsc(f.nome)+'</b></td><td>'+rhEsc(f.matricula||'-')+'</td><td>'+rhEsc(f.cargo||'-')+'</td><td>'+rhBR(f.admissao||'')+'</td><td>'+((t[1]||[]).join(' – ')||'-')+'</td><td>'+rhHM(s)+'</td><td>'+cel+'</td><td>'+(f.ativo===false?'<span class="rh-tag">Desligado</span>':'<span class="rh-tag" style="background:#d1fae5;color:#065f46">Ativo</span>')+'</td>'+
       '<td><button class="rh-btn sm" data-rh-fed="'+f.id+'">Editar</button> <button class="rh-btn sm" data-rh-ffolha="'+f.id+'">Folha</button></td></tr>';}).join(''):'<tr><td colspan="9" class="rh-mu">Nenhum funcionário cadastrado.</td></tr>')+'</table></div>';
   return h;
@@ -24627,6 +24732,10 @@ function rhLigar(){
   if(lsel)lsel.addEventListener('input',function(){lsel.dataset.mexeu='1';});
   on('#rhImprimir',rhImprimir);on('#rhCsv',rhCsv);
   // funcionários
+  w.querySelectorAll('[data-pa-aut]').forEach(function(b){b.onclick=function(){var l=b.dataset.paAut;var f=rhFuncs(true).filter(function(x){return x.login===l;})[0];
+    if(!confirm('Liberar '+(f?f.nome:l)+' para criar uma senha nova no link do ponto?\n\nA senha antiga para de valer quando ele criar a nova (no app também).'))return;
+    pontoConvidar(l,f?f.nome:l,f?f.id:'','recuperar').then(function(){if(RH.fEdit)rhFLer();rhMsg('✅ Liberado. Peça para '+(f?f.nome:l)+' abrir o link do ponto, digitar o usuário '+l+' e tocar em "Criar minha senha".');}).catch(function(e){rhMsg('Não foi possível ('+e.message+').','erro');});};});
+  w.querySelectorAll('[data-pa-rec]').forEach(function(b){b.onclick=function(){pontoRecusar(b.dataset.paRec).then(function(){rhMsg('Pedido recusado.');});};});
   on('#rhCopLk',function(){var t=this.dataset.lk;try{navigator.clipboard.writeText(t).then(function(){rhMsg('Link copiado: '+t);},function(){rhMsg(t,'av');});}catch(e){rhMsg(t,'av');}});
   on('#rhNovoF',function(){RH.fEdit={ativo:true,turno:JSON.parse(JSON.stringify(RH_TURNO_PADRAO))};rhDraw();});
   w.querySelectorAll('[data-rh-fed]').forEach(function(b){b.onclick=function(){var f=rhFunc(b.dataset.rhFed);RH.fEdit=JSON.parse(JSON.stringify(f));RH.fEdit.id=b.dataset.rhFed;if(!RH.fEdit.turno)RH.fEdit.turno=JSON.parse(JSON.stringify(RH_TURNO_PADRAO));rhDraw();window.scrollTo(0,0);};});
@@ -24642,24 +24751,29 @@ function rhLigar(){
     if(login&&!/^[a-z0-9._-]{3,30}$/.test(login))return falha('Usuário do ponto: use só letras minúsculas, números, ponto, - ou _ (mínimo 3).');
     if(window.fbInvalidarUsersCache)window.fbInvalidarUsersCache();
     fbGetUsers().then(function(us){
-      RH.users=Object.keys(us||{}).map(function(k){var u=us[k];u._k=k;return u;}).filter(function(u){return u&&u.usuario;});
+      RH.users=rhListaUsers(us);
       if(!login)return '';
       var ex=RH.users.filter(function(u){return u.usuario===login;})[0];
       if(ex){if(!ex.uid)throw new Error('o usuário '+login+' ainda não entrou no app novo; peça para ele entrar uma vez no app ou escolha outro usuário');
         if(e.senha)rhMsg('O usuário '+login+' já existia: a senha dele não foi alterada (troque em Configurações, se precisar).','av');
         return ex.uid;}
-      if(!e.senha||e.senha.length<6)throw new Error('informe a senha do ponto (mínimo 6 caracteres) para criar o usuário '+login);
+      if(!e.senha)return {convite:true};
+      if(e.senha.length<6)throw new Error('a senha do ponto precisa ter pelo menos 6 caracteres (ou deixe em branco para ele criar no 1º acesso)');
       var novoU={nome:e.nome,usuario:login,role:'user',ativo:true,abas:['mod34','_v2'],soPonto:true};
       return fbCriarContaUsuario('u_'+Date.now(),novoU,e.senha).then(function(n){RH.users.push(n);return n.uid;});
     }).then(function(uid){
-      var dados={nome:e.nome,matricula:e.matricula||'',cargo:e.cargo||'',admissao:e.admissao||'',ativo:e.ativo!==false,turno:e.turno||{},login:uid?login:'',uid:uid||''},p={};p['funcionarios/'+id]=dados;
+      var conv=uid&&uid.convite;if(conv)uid='';
+      var dados={nome:e.nome,matricula:e.matricula||'',cargo:e.cargo||'',admissao:e.admissao||'',ativo:e.ativo!==false,turno:e.turno||{},login:(uid||conv)?login:'',uid:uid||''},p={};p['funcionarios/'+id]=dados;
+      if(antes.uidsAnt)dados.uidsAnt=antes.uidsAnt;
+      if(conv&&dados.ativo!==false&&!PA.conv[login])RH._conv={login:login,nome:dados.nome,func:id};
       if(dados.uid&&Object.keys(RH.d.funcionarios).some(function(k){return k!==id&&RH.d.funcionarios[k].uid===dados.uid;}))throw new Error('este usuário já está ligado a outro funcionário');
       if(uidAnt&&uidAnt!==dados.uid)p['meu/'+uidAnt]=null;
       if(dados.uid)p['meu/'+dados.uid]={nome:dados.nome,matricula:dados.matricula,func:id};
       return rhGravar(p).then(function(){
         RH.d.funcionarios[id]=dados;if(uidAnt&&uidAnt!==dados.uid)delete RH.d.meu[uidAnt];if(dados.uid)RH.d.meu[dados.uid]=p['meu/'+dados.uid];rhIndexApp();RH.fEdit=null;
         return rhAbasPonto(antes.login,dados.ativo!==false?dados.login:'');
-      }).then(function(){rhMsg('✅ Funcionário salvo.'+(dados.uid&&dados.ativo!==false?' Ponto liberado: ele entra no link do ponto com o usuário '+dados.login+'.':''));});
+      }).then(function(){var c=RH._conv;RH._conv=null;return c?pontoConvidar(c.login,c.nome,c.func,'primeiro').then(function(){return 'c';}):'';})
+      .then(function(c){rhMsg('✅ Funcionário salvo.'+(c?' No 1º acesso, ele abre o link do ponto, digita o usuário '+dados.login+' e toca em "Criar minha senha".':(dados.uid&&dados.ativo!==false?' Ponto liberado: ele entra no link do ponto com o usuário '+dados.login+'.':'')));});
     }).catch(function(x){falha('Não foi possível salvar: '+(x&&x.message||x)+'.');});
   });
   // ausências
@@ -24686,7 +24800,7 @@ function renderApp(){
     setTimeout(function(){var b=document.getElementById('spSair');if(b)b.onclick=function(){STATE.auth=false;FBA.sair();try{localStorage.removeItem('maisacessivel_session');}catch(e){}render();};},0);
     return sp;
   }
-  if(STATE.roleLogado==='admin'&&!window._aclAbasSync&&(!FBA.ativo()||FBA.logado())){window._aclAbasSync=true;setTimeout(aclAbasSincronizar,2500);}
+  if(STATE.roleLogado==='admin'&&!window._aclAbasSync&&(!FBA.ativo()||FBA.logado())){window._aclAbasSync=true;setTimeout(aclAbasSincronizar,2500);setTimeout(function(){if(typeof pontoAvisoAdmin==='function')pontoAvisoAdmin();},4000);setInterval(function(){if(!document.hidden&&typeof pontoAvisoAdmin==='function')pontoAvisoAdmin();},120000);}
   if(typeof rppTrilha==='function'){rppTrilha();if(rppAdmin())rppVigiar();else rppVigiarColab();}
   if(typeof chtVigiar==='function')chtVigiar();
   if(typeof ocrVigiar==='function')ocrVigiar();
