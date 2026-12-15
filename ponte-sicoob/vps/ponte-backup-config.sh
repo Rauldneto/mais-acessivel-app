@@ -5,12 +5,16 @@ set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "Rode com sudo."; exit 1; }
 D=/etc/mais-backup; ARQ=$D/backup.env
 install -d -m 700 -o root -g root "$D"
-ler() { local v; read -r -s -p "$1: " v; echo >&2; printf '%s' "$v"; }
+# lê sem mostrar na tela; tira os códigos que o terminal do Lightsail põe ao colar (ESC[200~ … ESC[201~) e espaços/quebras das pontas
+ler() { local v; read -r -s -p "$1: " v; echo >&2; v=$(printf '%s' "$v" | sed -e 's/\x1b\[20[01]~//g' -e 's/\^\[\[20[01]~//g' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'); printf '%s' "$v"; }
+# o terminal do navegador cola em "modo colagem": desliga para a leitura da chave
+bind 'set enable-bracketed-paste off' 2>/dev/null || true; printf '\e[?2004l'
 echo "== Backup do app Mais Acessível =="
 CONTA=b1227592690312fc1ee86c5994980366
-TOKEN=$(ler "1) Cole a chave (API Token) da Cloudflare com permissão 'Workers KV Storage: Read'")
+TOKEN=$(ler "1) Cole a chave (API Token) da Cloudflare com permissão 'Workers KV Storage: Read'" | tr -d '[:space:]')
+[[ "$TOKEN" =~ ^[A-Za-z0-9_-]{30,}$ ]] || { echo "   ✗ A chave colada veio vazia ou com caracteres estranhos. Rode de novo: sudo ponte-backup-config"; exit 1; }
 echo "   Procurando a memória do servidor 'bling' na Cloudflare…"
-NS=$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CONTA/storage/kv/namespaces?per_page=100" || true)
+NS=$(curl -4 -fsS -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CONTA/storage/kv/namespaces?per_page=100" || true)
 [[ -n "$NS" ]] || { echo "   ✗ A Cloudflare recusou a chave. Confira a permissão e rode de novo."; exit 1; }
 echo "$NS" | /usr/local/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);(j.result||[]).forEach((n,i)=>console.log("   "+(i+1)+") "+n.title+"  ["+n.id+"]"))})'
 KVID=$(echo "$NS" | /usr/local/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=(JSON.parse(s).result||[]).filter(n=>/bling/i.test(n.title));if(r.length===1)console.log(r[0].id)})')
