@@ -54,6 +54,7 @@ Acessos ao Sicoob (Raul, 15/12/2026 — para não ser bloqueado; NÃO aumentar s
   das telas (máx. 1 a cada 10 min). Todas as rotinas e telas usam a cópia guardada (KV `extr:AAAA-MM:a|s`).
 - Baixa automática do Contas a Pagar: 8h15, 12h15 e 18h15 (`PAG_CRUZ_HORAS`), usando a leitura da mesma hora. Tarifas: 17h (usa a leitura das 14h).
 - PIX recebidos: de 30 em 30 min (hh:00 e hh:30) + botão "Verificar agora". Tokens do Sicoob ficam guardados no KV enquanto valem (1 login serve várias consultas).
+- PIX gerado no app: a tela confere o status a cada 15 s por no máximo 10 min (até 40 consultas por PIX).
 - DDA pela API: depois de uma recusa, pausa 24h (`dda:api:pausa`) e usa o DDA lido do Internet Banking.
 
 Boletos: são **emitidos no Sicoob**; a "Bling Conta" não existe mais. O app só **consulta** boletos (retorno →

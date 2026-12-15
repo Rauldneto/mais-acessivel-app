@@ -23703,7 +23703,7 @@ function blgPainelPix(x){
 function blgAcompanhar(k,txid){
   var ini=Date.now(),t=setInterval(function(){
     var p=BLG.pix[k];
-    if(!p||p.txid!==txid||Date.now()-ini>10*60e3){clearInterval(t);return;}   // 1 consulta por minuto, por 10 min (antes 10 s por 30 min = até 180 consultas ao Sicoob por PIX)
+    if(!p||p.txid!==txid||Date.now()-ini>10*60e3){clearInterval(t);return;}   // a cada 15 s, por no máximo 10 min = até 40 consultas ao Sicoob por PIX (Raul, 15/12/2026; antes 10 s por 30 min = até 180)
     if(document.hidden)return;
     blgApi('/pix/status?txid='+encodeURIComponent(txid)).then(function(r){
       if(!r||!r.ok||r.status!=='CONCLUIDA')return;
@@ -23711,7 +23711,7 @@ function blgAcompanhar(k,txid){
       blgApi('/pagamentos/verificar',{method:'POST',body:{}}).then(function(){blgCarregar(true);}).catch(function(){blgCarregar(true);});
       blgDraw();
     }).catch(function(){});
-  },60000);
+  },15000);
 }
 function blgValorNum(s){s=String(s||'').trim().replace(/\s|R\$/g,'');if(s.indexOf(',')>=0)s=s.replace(/\./g,'').replace(',','.');var n=Number(s);return isFinite(n)?Math.round(n*100)/100:NaN;}
 
