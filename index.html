@@ -19658,9 +19658,23 @@ function renderImpostosVendas(){
   impDraw();
   return w;
 }
+// Valores (qtd, preço, total, frete) direto da API oficial do Bling pelo Worker — números exatos.
+// A extensão continua trazendo cadastro do cliente (contribuinte/UF) e a origem de cada produto.
+function impComValoresBling(dd){
+  if(!dd||!dd.numero)return Promise.resolve(dd);
+  var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
+  return cfg.then(function(){return blgApi('/proposta?numero='+encodeURIComponent(dd.numero));}).then(function(w){
+    var p=w&&w.ok&&w.proposta;if(!p||String(p.numero)!==String(dd.numero)){dd.fonteValores='extensão';return dd;}
+    var wi=p.itens||[];
+    if(wi.length!==(dd.itens||[]).length){dd.fonteValores='extensão';dd.avisoValores='A proposta tem '+wi.length+' itens no Bling e a extensão leu '+(dd.itens||[]).length+'. Salve a proposta e calcule de novo.';return dd;}
+    dd.itens.forEach(function(it,k){var x=wi[k];it.qtd=+x.quantidade||0;it.valor=+x.valor||0;it.descPct=+x.desconto||0;if(!it.codigo)it.codigo=x.codigo||'';if(!it.descricao)it.descricao=x.descricao||'';});
+    dd.total=+p.total||0;dd.totalProdutos=+p.totalProdutos||0;dd.frete=+p.frete||0;dd.fonteValores='bling';
+    return dd;
+  }).catch(function(){dd.fonteValores='extensão';return dd;});
+}
 function impBuscar(q){
   if(IMP.carregando)return;IMP.carregando=true;IMP.erro='';IMP.msg='';IMP.aplicado=null;impDraw();
-  impBling('difalProposta',q).then(function(r){IMP.dados=r.dados;IMP.num=r.dados.numero||IMP.num;return impLerAplicado(r.dados.id);})
+  impBling('difalProposta',q).then(function(r){return impComValoresBling(r.dados);}).then(function(dd){IMP.dados=dd;IMP.num=dd.numero||IMP.num;return impLerAplicado(dd.id);})
     .then(function(ap){IMP.carregando=false;IMP.aplicado=ap;impDraw();})
     .catch(function(e){IMP.carregando=false;IMP.erro=e.message||String(e);impDraw();});
 }
@@ -19695,7 +19709,7 @@ function impAplicar(){
   IMP.aplicando=true;IMP.erro='';IMP.msg='⏳ Relendo a proposta no Bling para usar os preços de agora…';impDraw();
   var id=IMP.dados.id,ok=function(m){IMP.aplicando=false;IMP.msg='';IMP.erro=m;impDraw();};
   // relê na hora: o % vai em cima do preço que está na proposta agora (com a lista de preço à vista/boleto já aplicada)
-  impBling('difalProposta',{id:id}).then(function(r){
+  impBling('difalProposta',{id:id}).then(function(r){return impComValoresBling(r.dados).then(function(dd){return {dados:dd};});}).then(function(r){
     IMP.dados=r.dados;var c=impCalcular(r.dados,IMP.cfg);
     if(c.resp.st!=='nosso'){IMP.aplicando=false;IMP.msg='';impDraw();alert('Nesta proposta o DIFAL não é nosso. Nada para aplicar.');return;}
     var L=c.itens.map(function(i,k){return {i:k,codigo:i.codigo,antes:+i.valor||0,valor:i.novoUnit,desc:i.descricao};}).filter(function(x){return x.valor>x.antes;});
@@ -19737,6 +19751,7 @@ function impHtmlResultado(c,d){
     h+='<div class="imp-ban bad"><div class="t">✖ Não sei para qual estado vai</div><div class="s">O cadastro do cliente está sem UF. Corrija o endereço no Bling, salve e calcule de novo.</div></div>';
   }
   (r.avisos||[]).forEach(function(a){h+='<div class="imp-av">⚠️ '+impEsc(a)+'</div>';});
+  if(d.avisoValores)h+='<div class="imp-av">⚠️ '+impEsc(d.avisoValores)+'</div>';
   if(c.totalAjust)h+='<div class="imp-av">⚠️ O total que veio do Bling ('+impR(c.totalLido)+') não bate com a soma dos itens. Usei a soma dos itens: '+impR(c.total)+'. Confira o total da proposta no Bling.</div>';
   if(c.impN){
     var tot=c.itens.length;
