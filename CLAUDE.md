@@ -57,6 +57,13 @@ Acessos ao Sicoob (Raul, 15/12/2026 — para não ser bloqueado; NÃO aumentar s
 - PIX gerado no app: a tela confere o status a cada 15 s por no máximo 10 min (até 40 consultas por PIX).
 - DDA pela API: depois de uma recusa, pausa 24h (`dda:api:pausa`) e usa o DDA lido do Internet Banking.
 
+Ponte (VPS) também faz, desde 15/12/2026:
+- **Contador e freio** (`ponte-sicoob/vps/contador.js`): conta logins/consultas por app e por dia; freia (429 "freio_ponte") acima de
+  30 logins/h, 8 logins/5 min ou 900 consultas/h por app, pausando o app 15 min. Números em GET /saude (`acessos`) → Worker `/sicoob/acessos` → tela Situação dos pagamentos.
+- **Backup do app** (`vps/backup.js`, timer 12h e 19h): KV BLING_KV (sem tokens/cópias de extrato) + Firebase → `.json.gz.enc`
+  (openssl AES-256-CBC PBKDF2 200k, senha só do Raul) em /var/backups/mais-acessivel, guarda os 2 mais novos. Configuração: `sudo ponte-backup-config`.
+  O PC baixa a mesma dupla (pc/INSTALAR-BACKUP-PC.bat → C:\MaisAcessivel\Backups, 12h30/19h30/ao entrar). Worker avisa se falhar ou atrasar >14 h.
+
 Boletos: são **emitidos no Sicoob**; a "Bling Conta" não existe mais. O app só **consulta** boletos (retorno →
 baixa no Bling, sempre REAL — a simulação foi removida em 13/12/2026; nunca religar). A "Cobrança extra" por boleto (`cobrancaExtra` no worker) ainda usa a
 forma "Boleto - Bling Conta" e precisa ser refeita.

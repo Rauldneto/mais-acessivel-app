@@ -132,6 +132,9 @@ function handler(req, res) {
   let rota = '';
   try { const u = new URL(b.url); rota = String(b.metodo || 'GET').toUpperCase() + ' ' + u.hostname + u.pathname; } catch (e) {}
   if (recusa) return fim(401, { erro: 'Não autorizado.' }, 'RECUSADO: ' + recusa + ' ' + rota);
+  // Freio de acessos (só na VPS: servidor.js liga module.exports.antes = contador.antes)
+  const freio = typeof module.exports.antes === 'function' ? module.exports.antes(b) : null;
+  if (freio) return fim(200, { status: 429, headers: { 'content-type': 'application/json', server: 'ponte-freio' }, corpo: JSON.stringify({ error: 'freio_ponte', error_description: freio }), freio: true }, 'FREIO ' + rota);
   return chamar(b.url, b.metodo, b.headers, b.corpo)
     .then(r => fim(200, r, rota + ' -> ' + r.status))
     .catch(e => fim(200, { erro: String((e && e.message) || e) }, rota + ' -> erro'));

@@ -20318,6 +20318,22 @@ function extBancoAtualizar(){
     if(CPG.view==='det')cpgCarregar();else psCarregar();})
   .catch(function(e){EXTL.carr=false;PS.msg=CPG.msg='❌ '+cpgEsc(e.message);PS.msgTipo=CPG.msgTipo='bad';psRedesenhar();});
 }
+// 📊 Contador de acessos ao Sicoob (fica na ponte com IP fixo) — quantos logins e consultas por dia e o freio
+function psAcessosHtml(){
+  var a=PS.acessos;
+  if(!a)return PS.acessosErro?'<div style="font-size:12px;color:#78716c;margin:4px 0">📊 Acessos ao Sicoob: '+cpgEsc(PS.acessosErro)+'</div>':'';
+  var d=(a.dias||[])[0]||{total:{logins:0,consultas:0,freados:0},apps:{}},L=a.limites||{};
+  var linhas=Object.keys(d.apps||{}).map(function(k){var x=d.apps[k],u=(a.ultimaHora||{})[k]||{};
+    return '<tr><td>'+cpgEsc(k)+'</td><td style="text-align:right"><b>'+x.logins+'</b></td><td style="text-align:right"><b>'+x.consultas+'</b></td><td style="text-align:right">'+(u.logins||0)+' / '+(u.consultas||0)+'</td><td>'+(u.pausado?'<b style="color:#b91c1c">🛑 freado até '+new Date(u.pausado).toLocaleTimeString('pt-BR').slice(0,5)+'</b>':(x.freados?'⚠️ '+x.freados+' freado(s)':'✅'))+'</td></tr>';}).join('');
+  var hist=(a.dias||[]).slice(1,7).map(function(x){return cpgD(x.dia)+': '+x.total.logins+' logins · '+x.total.consultas+' consultas'+(x.total.freados?' · '+x.total.freados+' freados':'');}).join('<br>');
+  var bk=PS.backup,bkTxt=!bk?'💾 Backup: ainda não configurado no servidor':bk.ok?'💾 Último backup: <b>'+new Date(bk.fim).toLocaleString('pt-BR').slice(0,17)+'</b> ('+(bk.itensMemoria||0)+' itens · Firebase: '+cpgEsc(bk.firebase||'')+') · guardados: '+(bk.guardados||[]).length+' (12h e 19h)':'💾 <b style="color:#b91c1c">Backup falhou</b> em '+new Date(bk.fim).toLocaleString('pt-BR').slice(0,17)+': '+cpgEsc(bk.erro||'');
+  return '<div style="font-size:12px;color:#475569;margin:4px 0">'+bkTxt+'</div><details class="ps-acessos" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:8px 12px;margin:8px 0;font-size:12.5px"><summary style="cursor:pointer">📊 <b>Acessos ao Sicoob hoje</b>: '+d.total.logins+' logins · '+d.total.consultas+' consultas'+(d.total.freados?' · <b style="color:#b91c1c">'+d.total.freados+' freado(s)</b>':' · freio ✅')+'</summary>'+
+    '<table style="width:100%;border-collapse:collapse;margin-top:6px"><tr style="color:#64748b"><td>App do Sicoob</td><td style="text-align:right">Logins hoje</td><td style="text-align:right">Consultas hoje</td><td style="text-align:right">Última hora (L/C)</td><td>Freio</td></tr>'+linhas+'</table>'+
+    '<div style="color:#64748b;margin-top:6px">Freio: no máximo '+L.loginHora+' logins por hora ('+L.login5min+' em 5 min) e '+L.consultaHora+' consultas por hora por app; passou disso, o app fica '+L.pausaMin+' min parado e você recebe um aviso.</div>'+
+    (hist?'<div style="margin-top:6px"><b>Dias anteriores</b><br>'+hist+'</div>':'')+
+    ((a.freios||[]).length?'<div style="margin-top:6px"><b>Últimos freios</b><br>'+a.freios.slice(0,5).map(function(f){return new Date(f.em).toLocaleString('pt-BR').slice(0,17)+' · '+cpgEsc(f.app)+' · '+cpgEsc(f.motivo);}).join('<br>')+'</div>':'')+
+    '</details>';
+}
 function psRedesenhar(){try{if(CPG.view==='det')cpgDraw();else psDraw();}catch(e){}}
 function psCarregar(){
   if(PS.carr)return;var p=psPeriodo();PS.carr=true;PS.erro='';psDraw();
@@ -20325,6 +20341,7 @@ function psCarregar(){
     .catch(function(e){PS.carr=false;PS.erro='Não consegui falar com o servidor: '+e.message;psDraw();});
   blgApi('/pagar/cruz').then(function(r){PS.cruz=r&&r.ok?r:null;psDraw();}).catch(function(){});
   extLeituraCarregar(psDraw);
+  blgApi('/sicoob/acessos').then(function(r){PS.acessos=r&&r.ok?r.acessos:null;PS.backup=r&&r.ok?r.backup:null;PS.acessosErro=r&&!r.ok?r.erro:'';psDraw();}).catch(function(){});
   blgApi('/extrato/ofx').then(function(r){PS.ofx=r&&r.ok&&r.em?r:null;psDraw();}).catch(function(){});
   if(!PS.dda&&!PS.ddaCarr)psCarregarDda();
 }
@@ -20364,6 +20381,7 @@ function psDraw(){
      '<button class="rec" data-ps="rec" title="Conferir de novo agora">'+(PS.carr?'⏳':'🔄')+'</button></div></div>';
   var cz=PS.cruz;
   h+=extLeituraHtml();
+  h+=psAcessosHtml();
   h+='<div class="ps-auto">🤖 <b>Baixa automática</b>: às <b>8h, 12h e 18h</b> o servidor usa a leitura do extrato da mesma hora e baixa sozinho só o que tem <b>ligação segura</b>.'+
      (cz&&cz.ts?' Última rodada: '+new Date(cz.ts).toLocaleString('pt-BR').slice(0,17)+' — '+(cz.feitas||0)+' baixa(s)'+(cz.restantes?' · '+cz.restantes+' na fila':'')+(cz.erros&&cz.erros.length?' · <b style="color:#b91c1c">erro: '+cpgEsc(cz.erros[0])+'</b>':''):' Ainda não rodou (depois da publicação do servidor).')+
      ' <button class="ps-btn s mini" data-ps="cruzAgora">Rodar agora</button>'+

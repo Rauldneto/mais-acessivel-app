@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Configura o backup do app (pergunta as chaves na tela — nada passa por chat, nada fica em histórico).
+# Uso: sudo ponte-backup-config
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Rode com sudo."; exit 1; }
+D=/etc/mais-backup; ARQ=$D/backup.env
+install -d -m 700 -o root -g root "$D"
+ler() { local v; read -r -s -p "$1: " v; echo >&2; printf '%s' "$v"; }
+echo "== Backup do app Mais Acessível =="
+CONTA=b1227592690312fc1ee86c5994980366
+TOKEN=$(ler "1) Cole a chave (API Token) da Cloudflare com permissão 'Workers KV Storage: Read'")
+echo "   Procurando a memória do servidor 'bling' na Cloudflare…"
+NS=$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CONTA/storage/kv/namespaces?per_page=100" || true)
+[[ -n "$NS" ]] || { echo "   ✗ A Cloudflare recusou a chave. Confira a permissão e rode de novo."; exit 1; }
+echo "$NS" | /usr/local/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);(j.result||[]).forEach((n,i)=>console.log("   "+(i+1)+") "+n.title+"  ["+n.id+"]"))})'
+KVID=$(echo "$NS" | /usr/local/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=(JSON.parse(s).result||[]).filter(n=>/bling/i.test(n.title));if(r.length===1)console.log(r[0].id)})')
+if [[ -z "$KVID" ]]; then read -r -p "   Qual o número da memória do app (a do servidor bling)? " N
+  KVID=$(echo "$NS" | /usr/local/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).result||[];console.log((r['"$((N-1))"']||{}).id||"")})'); fi
+[[ -n "$KVID" ]] || { echo "   ✗ Memória não escolhida."; exit 1; }
+echo "   ✓ Memória: $KVID"
+FB=https://maisacessivel-1d0ad-default-rtdb.firebaseio.com
+FBS=$(ler "2) Chave secreta do banco do Firebase (Database secret) — Enter para pular")
+while :; do S1=$(ler "3) Crie a SENHA DO BACKUP (mín. 12 caracteres; guarde num lugar seguro — sem ela o backup não abre)"); S2=$(ler "   Repita a senha")
+  [[ ${#S1} -ge 12 && "$S1" == "$S2" ]] && break; echo "   ✗ Senhas diferentes ou curtas. De novo."; done
+while :; do P1=$(ler "4) Crie a senha de DOWNLOAD do PC (mín. 12 caracteres, diferente da do backup)"); P2=$(ler "   Repita"); [[ ${#P1} -ge 12 && "$P1" == "$P2" && "$P1" != "$S1" ]] && break; echo "   ✗ Senhas diferentes, curtas ou iguais à do backup. De novo."; done
+( umask 077; cat > "$ARQ" <<EOV
+CF_API_TOKEN=$TOKEN
+CF_ACCOUNT_ID=$CONTA
+CF_KV_ID=$KVID
+FIREBASE_URL=$FB
+FIREBASE_SECRET=$FBS
+BACKUP_SENHA=$S1
+EOV
+)
+install -d -m 751 -o root -g caddy /var/backups/mais-acessivel   # 751: a ponte lê só o status.json; os backups são 640 root:caddy
+HASH=$(caddy hash-password --plaintext "$P1")
+install -d -m 755 /etc/caddy/backup.d
+( umask 027; cat > /etc/caddy/backup.d/backup.caddy <<EOC
+@backup path /backup/*
+handle @backup {
+	basic_auth {
+		pc $HASH
+	}
+	uri strip_prefix /backup
+	root * /var/backups/mais-acessivel
+	file_server
+}
+EOC
+)
+chgrp caddy /etc/caddy/backup.d/backup.caddy
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null; chown -R caddy:caddy /var/log/caddy; systemctl reload caddy
+systemctl enable --now ponte-backup.timer >/dev/null
+echo "   Fazendo o primeiro backup agora (pode levar alguns minutos)…"
+if systemctl start ponte-backup.service; then cat /var/backups/mais-acessivel/status.json; echo; echo "✔ Backup configurado: todo dia às 12h e 19h, ficam os 2 mais novos."
+else echo "✗ O primeiro backup falhou:"; journalctl -u ponte-backup -n 5 --no-pager -o cat; fi
+IP=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
+echo; echo "No PC: rode pc\\INSTALAR-BACKUP-PC.bat — endereço: https://${IP//./-}.sslip.io/backup/  ·  usuário: pc  ·  senha: a de DOWNLOAD"

@@ -8,7 +8,7 @@
 //   $CREDENTIALS_DIRECTORY/ponte.chave segredo compartilhado com o Worker (SICOOB_PONTE_CHAVE)
 //
 // Rotas:  POST /api/fwd  → repassa ao Sicoob (exige assinatura)
-//         GET  /saude    → { ok, certDias } — sem segredo; usado pelo vigia do Worker
+//         GET  /saude    → { ok, certDias, acessos } — sem segredo (só números); usado pelo vigia do Worker e pela tela do app
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -24,6 +24,8 @@ process.env.PONTE_CHAVE = ler('ponte.chave');
 process.env.PONTE_SO_ASSINADO = 'sim';          // na VPS não existe o modo antigo (chave no header)
 
 const handler = require('../api/fwd.js');
+const contador = require('./contador.js');   // contador e freio de acessos ao Sicoob
+handler.antes = contador.antes;
 
 // Validade do A1 (dias que faltam) — lida uma vez na partida
 let CERT_DIAS = null;
@@ -53,7 +55,10 @@ const srv = http.createServer((req, res) => {
   const enviar = (st, obj) => { res.statusCode = st; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(JSON.stringify(obj)); };
   const url = String(req.url || '').split('?')[0];
 
-  if (req.method === 'GET' && url === '/saude') return enviar(200, { ok: true, certDias: CERT_DIAS });
+  if (req.method === 'GET' && url === '/saude') {
+    let backup = null; try { backup = JSON.parse(fs.readFileSync('/var/backups/mais-acessivel/status.json', 'utf8')); } catch (e) {}
+    return enviar(200, { ok: true, certDias: CERT_DIAS, acessos: contador.resumo(), backup });
+  }
   if (url !== '/api/fwd') return enviar(404, { erro: 'Não encontrado.' });
 
   const partes = []; let tam = 0;

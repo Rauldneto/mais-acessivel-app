@@ -111,12 +111,17 @@ fi
 install -m 755 "$APP/ponte-sicoob/vps/ponte-cert.sh" /usr/local/sbin/ponte-cert
 install -m 755 "$APP/ponte-sicoob/vps/ponte-chave.sh" /usr/local/sbin/ponte-chave
 install -m 755 "$APP/ponte-sicoob/vps/ponte-status.sh" /usr/local/sbin/ponte-status
+install -m 755 "$APP/ponte-sicoob/vps/ponte-backup-config.sh" /usr/local/sbin/ponte-backup-config
+install -d -m 755 /etc/caddy/backup.d
 
 passo "Serviço da ponte (reinício automático, isolado)"
 install -m 644 "$APP/ponte-sicoob/vps/ponte-sicoob.service" /etc/systemd/system/ponte-sicoob.service
 install -m 644 "$APP/ponte-sicoob/vps/ponte-vigia.service" /etc/systemd/system/ponte-vigia.service
 install -m 644 "$APP/ponte-sicoob/vps/ponte-vigia.timer" /etc/systemd/system/ponte-vigia.timer
+install -m 644 "$APP/ponte-sicoob/vps/ponte-backup.service" /etc/systemd/system/ponte-backup.service
+install -m 644 "$APP/ponte-sicoob/vps/ponte-backup.timer" /etc/systemd/system/ponte-backup.timer
 systemctl daemon-reload
+[[ -s /etc/mais-backup/backup.env ]] && systemctl enable --now ponte-backup.timer >/dev/null
 systemctl enable ponte-sicoob ponte-vigia.timer >/dev/null
 systemctl start ponte-vigia.timer
 
@@ -145,3 +150,4 @@ else
 fi
 echo
 echo "IP para cadastrar no Sicoob: $IP"
+[[ -s /etc/mais-backup/backup.env ]] || echo "Backup do app ainda não configurado: sudo ponte-backup-config"

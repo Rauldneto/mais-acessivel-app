@@ -428,6 +428,14 @@ export default {
       if (url.pathname === '/dda/manual' && req.method === 'POST') return resp(await ddaManualSalvar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ib' && req.method === 'POST') return resp(await extratoIbImportar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ofx' && req.method === 'POST') return resp(await extratoOfxImportar(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/sicoob/acessos') {   // contador de acessos ao Sicoob (guardado na ponte com IP fixo)
+        if (!env.SICOOB_PONTE_URL) return resp({ ok: false, erro: 'Ponte não configurada.' });
+        const base = String(env.SICOOB_PONTE_URL).trim().replace(/\/api\/fwd\/?$/, '');
+        const r = await fetch(base + '/saude').catch(() => null);
+        const j = r && await r.json().catch(() => null);
+        if (!j || !j.acessos) return resp({ ok: false, erro: 'A ponte ainda não tem o contador (precisa atualizar a ponte no Lightsail).' });
+        return resp({ ok: true, acessos: j.acessos, backup: j.backup || null });
+      }
       if (url.pathname === '/extrato/atualizar' && req.method === 'POST') return resp(await extratoAtualizar(env, 'botao').catch(e => ({ ok: false, erro: String(e.message || e) })));
       if (url.pathname === '/extrato/leitura') { const l = (await env.BLING_KV.get('extr:leitura', 'json')) || {}; return resp({ ok: true, em: l.em || 0, horas: EXTR_HORAS, proxima: extratoProxima(), botaoMin: EXTR_BOTAO_MIN }); }
       if (url.pathname === '/extrato/ofx') { const i = await env.BLING_KV.get('extr:ofx:info', 'json'); return resp(Object.assign({ ok: true }, i || {})); }
@@ -1233,6 +1241,10 @@ async function sicoobFetch(env, url, init) {
     body: JSON.stringify({ url, metodo, headers: h, corpo }) });
   const j = await r.json().catch(() => null);
   if (!j || j.status == null) throw new Error('Ponte do Sicoob falhou (' + r.status + '): ' + ((j && j.erro) || 'sem resposta'));
+  if (j.freio) {   // o contador da ponte segurou o pedido para o Sicoob não bloquear: avisa o Raul (1x por dia)
+    let txt = 'Freio da ponte acionado'; try { txt = JSON.parse(j.corpo).error_description || txt; } catch (e) {}
+    await alertaSicoob(env, 'freio', txt + ' Alguma rotina está acessando o Sicoob demais — veja em Situação dos pagamentos › Acessos ao Sicoob.');
+  }
   return new Response(j.corpo || '', { status: j.status, headers: { 'Content-Type': (j.headers && j.headers['content-type']) || 'application/json', server: 'ponte/' + ((j.headers && j.headers.server) || '') } });
 }
 // Apps do portal Sicoob: SICOOB_CLIENT_ID (PIX/cobrança) · SICOOB_CLIENT_ID_CCO (extrato, Conta Corrente) ·
@@ -1282,6 +1294,10 @@ async function vigiarPonte(env) {
     return;
   }
   if (falhas) await env.BLING_KV.delete('ponte:falhas').catch(() => {});
+  // backup do app (12h e 19h na ponte): falhou, ou o último tem mais de 14 h → avisa o Raul (1x/dia)
+  const bk = j.backup;
+  if (bk && (!bk.ok || Date.now() - Number(bk.fim || 0) > 14 * 3600e3))
+    await alertaSicoob(env, 'backup', bk.ok ? 'O backup do app não roda há mais de 14 h (último: ' + horaBR(bk.fim) + '). Veja no Lightsail: sudo ponte-status' : 'O backup do app FALHOU: ' + String(bk.erro || '').slice(0, 150));
   if (typeof j.certDias === 'number' && j.certDias <= 20) await alertaSicoob(env, 'certificado', 'O certificado A1 da JDFER na ponte vence em ' + j.certDias + ' dia(s). Renove e envie com: sudo ponte-cert arquivo.pfx');
 }
 function horaBR(ms) { return new Date(ms).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }); }
