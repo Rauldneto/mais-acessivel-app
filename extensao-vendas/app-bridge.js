@@ -48,6 +48,7 @@
   window.addEventListener('message', function(e) {
     if (e.source !== window || !e.data || e.data.source !== 'ma-app') return;
     var req = e.data;
+    if (req.type === 'chatAbrir') { try { chrome.runtime.sendMessage({ action: 'chatAbrir', conv: req.conv || '', com: req.com || '' }, function() { void chrome.runtime.lastError; }); } catch (err) {} return; }
     if (req.type === 'ibExtratoLer') {
       try {
         chrome.runtime.sendMessage({ tipo: 'ib_extrato_ler', cnpj: req.cnpj || '' }, function(r) {

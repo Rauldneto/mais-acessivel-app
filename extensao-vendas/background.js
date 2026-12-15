@@ -1012,28 +1012,31 @@ async function chatJanela(conv, com, aviso) {
     try {
       var w = await chrome.windows.get(s.chatWin);
       if (w) {
-        await chrome.windows.update(w.id, { focused: true, drawAttention: !!aviso, state: 'normal' });
+        await chrome.windows.update(w.id, { focused: true, drawAttention: !!aviso, state: 'normal', width: Math.min(w.width || 400, 520), height: Math.min(w.height || 540, 700) });
         if (conv) chrome.runtime.sendMessage({ action: 'chatAbrirConv', conv: conv, com: com }, function() { void chrome.runtime.lastError; });
         return;
       }
     } catch (e) {}
   }
-  // Abre no canto SUPERIOR DIREITO da tela. Se a pessoa mudar a janela de lugar ou de tamanho, da próxima vez abre onde ela deixou.
-  var larg = 430, alt = 660, left, top;
+  // Janela PEQUENA no canto SUPERIOR DIREITO da tela (nunca tela cheia). Tamanho fixo; só lembra a posição se a pessoa arrastar.
+  var larg = 400, alt = 540, left, top;
+  try {
+    var ult = await chrome.windows.getLastFocused();
+    if (ult && ult.width) { left = Math.max(0, (ult.left || 0) + ult.width - larg - 10); top = Math.max(0, (ult.top || 0) + 80); }
+  } catch (e) {}
   var pos = (await chrome.storage.local.get(['chatPos'])).chatPos;
-  if (pos && pos.width) { larg = pos.width; alt = pos.height; left = pos.left; top = pos.top; }
-  else {
-    try {
-      var ult = await chrome.windows.getLastFocused();
-      if (ult && ult.width) { left = Math.max(0, (ult.left || 0) + ult.width - larg - 8); top = Math.max(0, (ult.top || 0) + 8); alt = Math.min(alt, Math.max(420, (ult.height || alt) - 60)); }
-    } catch (e) {}
-  }
-  var nova = await chrome.windows.create({ url: url, type: 'popup', width: larg, height: alt, left: left, top: top, focused: true });
+  if (pos && typeof pos.left === 'number' && !pos.width) { left = pos.left; top = pos.top; }
+  var nova = await chrome.windows.create({ url: url, type: 'popup', width: larg, height: alt, left: left, top: top, focused: true, state: 'normal' });
   await chrome.storage.local.set({ chatWin: nova.id });
 }
 chrome.windows.onRemoved.addListener(function(id) { chrome.storage.local.get(['chatWin'], function(s) { if (s.chatWin === id) chrome.storage.local.remove('chatWin'); }); });
 if (chrome.windows.onBoundsChanged) chrome.windows.onBoundsChanged.addListener(function(w) {
-  chrome.storage.local.get(['chatWin'], function(s) { if (s.chatWin === w.id && w.width) chrome.storage.local.set({ chatPos: { left: w.left, top: w.top, width: w.width, height: w.height } }); });
+  chrome.storage.local.get(['chatWin'], function(s) {
+    if (s.chatWin !== w.id) return;
+    if (w.state && w.state !== 'normal') { chrome.windows.update(w.id, { state: 'normal', width: 400, height: 540 }).catch(function() {}); return; }
+    if (w.width > 520 || w.height > 700) { chrome.windows.update(w.id, { width: Math.min(w.width, 520), height: Math.min(w.height, 700) }).catch(function() {}); }
+    chrome.storage.local.set({ chatPos: { left: w.left, top: w.top } });
+  });
 });
 
 async function chatVerificar() {
