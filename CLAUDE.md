@@ -49,6 +49,13 @@ Enquanto isso: extrato e DDA vêm do **Internet Banking aberto** no Chrome do Ra
 (últimos 10 + próximos 10 dias), só leitura. Worker: `POST /extrato/ib` (KV `extr:ofx:AAAA-MM`) e `POST /dda/ib`
 (KV `dda:ib`, usado no `/dda/painel` quando a API falha). Nunca clicar/pagar nada no IB.
 
+Acessos ao Sicoob (Raul, 15/12/2026 — para não ser bloqueado; NÃO aumentar sem ele pedir):
+- Extrato: lido no banco SÓ às 8h, 12h, 14h e 18h (`EXTR_HORAS`, função `extratoAtualizar`) ou pelo botão "Atualizar do banco agora"
+  das telas (máx. 1 a cada 10 min). Todas as rotinas e telas usam a cópia guardada (KV `extr:AAAA-MM:a|s`).
+- Baixa automática do Contas a Pagar: 8h15, 12h15 e 18h15 (`PAG_CRUZ_HORAS`), usando a leitura da mesma hora. Tarifas: 17h (usa a leitura das 14h).
+- PIX recebidos: de 30 em 30 min (hh:00 e hh:30) + botão "Verificar agora". Tokens do Sicoob ficam guardados no KV enquanto valem (1 login serve várias consultas).
+- DDA pela API: depois de uma recusa, pausa 24h (`dda:api:pausa`) e usa o DDA lido do Internet Banking.
+
 Boletos: são **emitidos no Sicoob**; a "Bling Conta" não existe mais. O app só **consulta** boletos (retorno →
 baixa no Bling, sempre REAL — a simulação foi removida em 13/12/2026; nunca religar). A "Cobrança extra" por boleto (`cobrancaExtra` no worker) ainda usa a
 forma "Boleto - Bling Conta" e precisa ser refeita.

@@ -20265,6 +20265,7 @@ function renderConcPagar(){
 function cpgCarregar(){
   if(CPG.carregando)return;
   CPG.carregando=true;CPG.erro='';cpgDraw();
+  extLeituraCarregar(function(){if(!CPG.carregando)cpgDraw();});
   blgApi('/pagar/conciliar?mes='+CPG.mes).then(function(r){
     CPG.carregando=false;
     if(!r||!r.ok){CPG.erro=(r&&r.erro)||'Falhou';CPG.dados=null;}
@@ -20298,11 +20299,32 @@ function psPeriodo(){var h=psHoje(),d=new Date();
   if(PS.per==='Este mês')return [h.slice(0,8)+'01',h];
   if(PS.per==='Pendências')return [psMenos(h,30),h];
   return [cpgIso(new Date(d.getFullYear(),d.getMonth()-1,1)),cpgIso(new Date(d.getFullYear(),d.getMonth(),0))];}
+// 🏦 Leitura do extrato no Sicoob (Raul, 15/12/2026): o banco só é lido às 8h, 12h, 14h e 18h; as telas mostram a última leitura guardada.
+// O botão "Atualizar do banco agora" lê na hora (no máximo 1 vez a cada 10 min, para o Sicoob não bloquear).
+var EXTL={dados:null,carr:false};
+function extLeituraCarregar(cb){blgApi('/extrato/leitura').then(function(r){EXTL.dados=r&&r.ok?r:null;cb&&cb();}).catch(function(){cb&&cb();});}
+function extLeituraHtml(){
+  var l=EXTL.dados,quando=l&&l.em?new Date(l.em).toLocaleString('pt-BR').slice(0,17):'—';
+  return '<div class="ext-lei" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:12px;padding:8px 12px;margin:8px 0;font-size:12.5px;color:#14532d">'+
+    '<span>🏦 Extrato do Sicoob lido em <b>'+quando+'</b>'+(l?' · leituras automáticas às '+(l.horas||[]).map(function(x){return x+'h';}).join(', ')+' · próxima: <b>'+cpgEsc(l.proxima||'')+'</b>':'')+'</span>'+
+    '<button class="ps-btn p mini" onclick="extBancoAtualizar()"'+(EXTL.carr?' disabled':'')+'>'+(EXTL.carr?'⏳ Lendo o banco…':'🔄 Atualizar do banco agora')+'</button></div>';
+}
+function extBancoAtualizar(){
+  if(EXTL.carr)return;EXTL.carr=true;psRedesenhar();
+  blgApi('/extrato/atualizar',{method:'POST',body:{}}).then(function(r){EXTL.carr=false;
+    var m=r&&r.ok?(r.recente?'ℹ️ '+cpgEsc(r.aviso):'✅ Extrato lido do Sicoob agora ('+new Date(r.em).toLocaleTimeString('pt-BR').slice(0,5)+').'):'❌ '+cpgEsc((r&&r.erro)||'Não consegui ler o banco.');
+    var t=r&&r.ok?'ok':'bad';PS.msg=m;PS.msgTipo=t;CPG.msg=m;CPG.msgTipo=t;
+    extLeituraCarregar();PS.dados=null;CPG.dados=null;
+    if(CPG.view==='det')cpgCarregar();else psCarregar();})
+  .catch(function(e){EXTL.carr=false;PS.msg=CPG.msg='❌ '+cpgEsc(e.message);PS.msgTipo=CPG.msgTipo='bad';psRedesenhar();});
+}
+function psRedesenhar(){try{if(CPG.view==='det')cpgDraw();else psDraw();}catch(e){}}
 function psCarregar(){
   if(PS.carr)return;var p=psPeriodo();PS.carr=true;PS.erro='';psDraw();
   blgApi('/pagar/conciliar?de='+p[0]+'&ate='+p[1]).then(function(r){PS.carr=false;if(!r||!r.ok){PS.erro=(r&&r.erro)||'Falhou';PS.dados=null;}else PS.dados=r;psDraw();})
     .catch(function(e){PS.carr=false;PS.erro='Não consegui falar com o servidor: '+e.message;psDraw();});
   blgApi('/pagar/cruz').then(function(r){PS.cruz=r&&r.ok?r:null;psDraw();}).catch(function(){});
+  extLeituraCarregar(psDraw);
   blgApi('/extrato/ofx').then(function(r){PS.ofx=r&&r.ok&&r.em?r:null;psDraw();}).catch(function(){});
   if(!PS.dda&&!PS.ddaCarr)psCarregarDda();
 }
@@ -20341,11 +20363,15 @@ function psDraw(){
      '<button class="'+(PS.per==='Pendências'?'on':'')+' pend" data-ps="per" data-k="Pendências" title="Tudo que não foi baixado nos últimos 30 dias, com o motivo">⚠️ Pendências</button>'+
      '<button class="rec" data-ps="rec" title="Conferir de novo agora">'+(PS.carr?'⏳':'🔄')+'</button></div></div>';
   var cz=PS.cruz;
-  h+='<div class="ps-auto">🤖 <b>Baixa automática</b>: o servidor lê o extrato do Sicoob uma vez às 13h e uma vez às 19h e baixa sozinho só o que tem <b>ligação segura</b>.'+
+  h+=extLeituraHtml();
+  h+='<div class="ps-auto">🤖 <b>Baixa automática</b>: às <b>8h, 12h e 18h</b> o servidor usa a leitura do extrato da mesma hora e baixa sozinho só o que tem <b>ligação segura</b>.'+
      (cz&&cz.ts?' Última rodada: '+new Date(cz.ts).toLocaleString('pt-BR').slice(0,17)+' — '+(cz.feitas||0)+' baixa(s)'+(cz.restantes?' · '+cz.restantes+' na fila':'')+(cz.erros&&cz.erros.length?' · <b style="color:#b91c1c">erro: '+cpgEsc(cz.erros[0])+'</b>':''):' Ainda não rodou (depois da publicação do servidor).')+
-     ' <button class="ps-btn s mini" data-ps="cruzAgora">Rodar agora</button></div>';
+     ' <button class="ps-btn s mini" data-ps="cruzAgora">Rodar agora</button>'+
+     (cz&&cz.hist&&cz.hist.length?'<details style="margin-top:6px"><summary style="cursor:pointer">📜 Histórico das baixas automáticas ('+cz.hist.length+')</summary><div style="max-height:220px;overflow:auto;margin-top:4px">'+
+       cz.hist.slice().reverse().map(function(x){return '<div style="display:flex;gap:8px;justify-content:space-between;border-bottom:1px dashed #e5e7eb;padding:3px 0"><span>'+new Date(x.em).toLocaleString('pt-BR').slice(0,17)+' · '+cpgEsc(x.fornecedor||('conta '+x.contaId))+(x.data?' · pago em '+cpgD(x.data):'')+'</span><b>'+ddaR(x.valor)+'</b></div>';}).join('')+'</div></details>':'')+
+     '</div>';
   var ox=PS.ofx;
-  h+='<div class="ps-ofx"><div>📄 <b>Extrato por arquivo (OFX)</b>: enquanto a leitura automática do Sicoob estiver bloqueada, baixe o OFX no Internet Banking (Extrato › Exportar OFX) e importe aqui — as baixas das 13h15/19h15 e as tarifas das 17h usam este arquivo.'+
+  h+='<div class="ps-ofx"><div>📄 <b>Extrato por arquivo (OFX)</b>: enquanto a leitura automática do Sicoob estiver bloqueada, baixe o OFX no Internet Banking (Extrato › Exportar OFX) e importe aqui — as baixas das 8h, 12h e 18h e as tarifas das 17h usam este arquivo.'+
      (ox?'<br><small>Último importado: <b>'+new Date(ox.em).toLocaleString('pt-BR').slice(0,17)+'</b>'+(ox.por?' por '+cpgEsc(ox.por):'')+(ox.fonte==='ib'?' (tela do Internet Banking)':ox.fonte==='ofx'?' (arquivo OFX)':'')+' · de '+cpgD(ox.de)+' a '+cpgD(ox.ate)+' · '+ox.debitos+' saída(s)</small>':'<br><small>Nenhum OFX importado ainda.</small>')+
      '</div><button class="ps-btn p" data-ps="lerIB" title="Com o Internet Banking do Sicoob aberto e logado no Extrato, lê a tela e confere com o Bling">'+(PS.ibCarr?'⏳ Lendo o banco…':'🏦 Ler extrato e DDA do Internet Banking aberto')+'</button><label class="ps-btn s" style="cursor:pointer">'+(PS.ofxCarr?'⏳ Importando…':'📄 Importar extrato (OFX)')+'<input type="file" id="psOfx" accept=".ofx,.OFX,application/x-ofx,text/plain" style="display:none"></label></div>';
   if(PS.carr&&!PS.dados)h+='<div class="ps-carr"><span class="blg-spin"></span> Lendo o extrato do Sicoob e o Contas a Pagar do Bling…</div>';
@@ -20523,6 +20549,7 @@ function cpgDraw(){
      (CPG.dados&&CPG.dados.de?'<span class="cpg-mut">extrato Sicoob de '+cpgD(CPG.dados.de)+' a '+cpgD(CPG.dados.ate)+'</span>':'')+
      '<span style="flex:1"></span><label style="display:flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="cpgSoPend"'+(CPG.soPend?' checked':'')+'> Só pendências</label>'+
      '<button class="cpg-btn" id="cpgConf"'+(CPG.carregando?' disabled':'')+'>'+(CPG.carregando?'Conferindo…':'🔄 Conferir')+'</button></div>';
+  h+=extLeituraHtml();
   if(CPG.msg)h+='<div class="cpg-msg '+(CPG.msgTipo||'ok')+'">'+CPG.msg+'</div>';
   if(CPG.erro)h+='<div class="cpg-msg bad">'+cpgEsc(CPG.erro)+'</div>';
   var d=CPG.dados;
@@ -23676,7 +23703,7 @@ function blgPainelPix(x){
 function blgAcompanhar(k,txid){
   var ini=Date.now(),t=setInterval(function(){
     var p=BLG.pix[k];
-    if(!p||p.txid!==txid||Date.now()-ini>30*60e3){clearInterval(t);return;}
+    if(!p||p.txid!==txid||Date.now()-ini>10*60e3){clearInterval(t);return;}   // 1 consulta por minuto, por 10 min (antes 10 s por 30 min = até 180 consultas ao Sicoob por PIX)
     if(document.hidden)return;
     blgApi('/pix/status?txid='+encodeURIComponent(txid)).then(function(r){
       if(!r||!r.ok||r.status!=='CONCLUIDA')return;
@@ -23684,7 +23711,7 @@ function blgAcompanhar(k,txid){
       blgApi('/pagamentos/verificar',{method:'POST',body:{}}).then(function(){blgCarregar(true);}).catch(function(){blgCarregar(true);});
       blgDraw();
     }).catch(function(){});
-  },10000);
+  },60000);
 }
 function blgValorNum(s){s=String(s||'').trim().replace(/\s|R\$/g,'');if(s.indexOf(',')>=0)s=s.replace(/\./g,'').replace(',','.');var n=Number(s);return isFinite(n)?Math.round(n*100)/100:NaN;}
 

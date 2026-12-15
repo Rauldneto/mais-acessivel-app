@@ -142,7 +142,16 @@ export default {
     ctx.waitUntil(vigiarPonte(env).catch(() => {}));    // a cada 5 min: a ponte do Sicoob (VPS) responde? A1 perto de vencer?
     // 13h e 18h: a rodada é do ECONF automático (envio à Sefaz); nas outras, conferência de PIX e boletos
     if (await econfAgendado(env).catch(e => { registrarErro(env, 'ECONF automático: ' + String(e.message || e)); return false; })) return;
-    // 17h: tarifas de boleto do extrato Sicoob → Contas a Pagar. Lê o extrato UMA vez, lança e baixa tudo (as rodadas seguintes da hora só esvaziam a fila).
+    // EXTRATO: lido no Sicoob só às 8h, 12h, 14h e 18h (rodada hh:00–hh:04). Todo o resto usa essa cópia.
+    { const hx = new Date(Date.now() - 3 * 3600e3).getUTCHours(), mx = new Date().getUTCMinutes();
+      if (env.SICOOB_CLIENT_ID_CCO && EXTR_HORAS.includes(hx) && mx < 5) {
+        const sl = hojeLocal() + '-' + hx;
+        if (!String((await env.BLING_KV.get('extr:slot').catch(() => '')) || '').startsWith(sl)) {
+          await env.BLING_KV.put('extr:slot', sl + '-horario').catch(() => {});   // marca antes: se falhar, não insiste neste horário
+          await extratoAtualizar(env, 'horario').catch(e => registrarErro(env, 'Leitura do extrato (' + hx + 'h): ' + String(e.message || e)));
+        }
+      } }
+    // 17h: tarifas de boleto do extrato Sicoob → Contas a Pagar (usa a leitura das 14h; o que entrar depois é lançado no dia seguinte — a janela é de 35 dias). Lê o extrato UMA vez, lança e baixa tudo (as rodadas seguintes da hora só esvaziam a fila).
     const horaAgora = new Date(Date.now() - 3 * 3600e3).getUTCHours();
     if (env.SICOOB_CLIENT_ID_CCO && PAG_AUTO_HORAS.includes(horaAgora)) {
       const st = (await env.BLING_KV.get('pagar:auto', 'json')) || {};
@@ -168,7 +177,7 @@ export default {
       if (!ra) { ctx.waitUntil(relatorioAtraso(env).catch(e => registrarErro(env, 'Relatório de atraso: ' + String(e.message || e)))); return; }
     }
     // Contas a Pagar: cruzamento extrato Sicoob × Bling só às 13h e às 19h. Lê o Sicoob UMA vez (13h15/19h15); xx:20 e xx:25 só terminam as baixas da fila.
-    if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 15 && minAgora < 30) {
+    if (env.SICOOB_CLIENT_ID_CCO && PAG_CRUZ_HORAS.includes(horaAgora) && minAgora >= 15 && minAgora < 30) {
       ctx.waitUntil(pagarAutoCruzar(env).catch(e => registrarErro(env, 'Cruzamento automático (pagar): ' + String(e.message || e)))); return;
     }
     // Vigia: a baixa automática NÃO pode ficar em simulação sem o Raul saber (aviso 1x por dia, 08h)
@@ -186,7 +195,9 @@ export default {
     if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 30) {
       ctx.waitUntil(receberAuto(env).catch(e => registrarErro(env, 'Cruzamento automático: ' + String(e.message || e)))); return;
     }
-    ctx.waitUntil(verificarPagamentos(env).then(() => registrarErro(env, null)).catch(e => registrarErro(env, String(e.message || e)))
+    // PIX recebidos: de 30 em 30 min (rodadas hh:00 e hh:30) — Raul, 15/12/2026. Fora disso só pelo botão "Verificar agora".
+    const pixAgora = minAgora < 5 || (minAgora >= 30 && minAgora < 35);
+    ctx.waitUntil((pixAgora ? verificarPagamentos(env).then(() => registrarErro(env, null)).catch(e => registrarErro(env, String(e.message || e))) : Promise.resolve())
       .then(() => verificarBoletos(env)).catch(e => registrarErro(env, 'Boletos: ' + String(e.message || e))));
   },
   async fetch(req, env, ctx) {
@@ -417,6 +428,8 @@ export default {
       if (url.pathname === '/dda/manual' && req.method === 'POST') return resp(await ddaManualSalvar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ib' && req.method === 'POST') return resp(await extratoIbImportar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/extrato/ofx' && req.method === 'POST') return resp(await extratoOfxImportar(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/extrato/atualizar' && req.method === 'POST') return resp(await extratoAtualizar(env, 'botao').catch(e => ({ ok: false, erro: String(e.message || e) })));
+      if (url.pathname === '/extrato/leitura') { const l = (await env.BLING_KV.get('extr:leitura', 'json')) || {}; return resp({ ok: true, em: l.em || 0, horas: EXTR_HORAS, proxima: extratoProxima(), botaoMin: EXTR_BOTAO_MIN }); }
       if (url.pathname === '/extrato/ofx') { const i = await env.BLING_KV.get('extr:ofx:info', 'json'); return resp(Object.assign({ ok: true }, i || {})); }
       if (url.pathname === '/pagar/cruz' && req.method === 'POST') return resp(await pagarAutoCruzar(env, { forcar: true }));
       if (url.pathname === '/pagar/cruz') { const c = (await env.BLING_KV.get('pagar:cruz', 'json')) || {}; return resp(Object.assign({ ok: true }, c, { fila: undefined })); }
@@ -1278,9 +1291,10 @@ async function sicoobToken(env, escopo) {
   const c = TOK_MEM[chave];
   if (c && Date.now() < c.exp) return c.access;
   const cco = escopo !== ESCOPO_PIX && escopo !== ESCOPO_BOLETOS;
+  // todo token (PIX, boletos, extrato) fica guardado enquanto vale: o mesmo login serve para todas as consultas desses minutos (Raul, 15/12/2026)
+  { const kv = await env.BLING_KV.get(chave, 'json').catch(() => null);
+    if (kv && kv.access && Date.now() < kv.exp) { TOK_MEM[chave] = kv; return kv.access; } }
   if (cco) {
-    const kv = await env.BLING_KV.get(chave, 'json').catch(() => null);
-    if (kv && kv.access && Date.now() < kv.exp) { TOK_MEM[chave] = kv; return kv.access; }
     const bl = await env.BLING_KV.get(chaveBloqSicoob(env, escopo), 'json').catch(() => null);
     if (bl && Date.now() < bl.ate) throw new Error((bl.motivo === 'credencial' ? 'O Sicoob recusou a credencial do app "JDFER Baixa Contas a Pagar" (401). Verificar no Portal Sicoob Developers.' : 'Sicoob limitou os acessos (429 — muitas tentativas).') + ' O app tenta de novo sozinho depois das ' + horaBR(bl.ate) + '.');
   }
@@ -1311,7 +1325,7 @@ async function sicoobToken(env, escopo) {
   }
   const vida = Math.max(60, Number(j.expires_in || 300) - 30);
   TOK_MEM[chave] = { access: j.access_token, exp: Date.now() + vida * 1000 };
-  if (cco) await env.BLING_KV.put(chave, JSON.stringify(TOK_MEM[chave]), { expirationTtl: Math.max(60, vida) }).catch(() => {});
+  await env.BLING_KV.put(chave, JSON.stringify(TOK_MEM[chave]), { expirationTtl: Math.max(60, vida) }).catch(() => {});
   return j.access_token;
 }
 
@@ -3437,14 +3451,17 @@ async function chaveDebito(t) { return (await sha256hex([t.data, t.valor.toFixed
 // Todas as rotinas (tarifas, baixa do Contas a Pagar, baixa do Contas a Receber, telas do app) pedem o extrato por aqui.
 // O servidor busca o MÊS INTEIRO uma vez, guarda por 50 min e entrega a cada rotina só os dias que ela pediu.
 // Assim, num mesmo horário, o Sicoob é consultado 1 vez por mês de extrato (2 se tiver linha agrupada), não uma por rotina.
-const EXTR_CACHE_MIN = 50, EXTR_MEM = {};
+// Leitura do extrato no Sicoob (Raul, 15/12/2026): SÓ às 8h, 12h, 14h e 18h (ou no botão "Atualizar do banco" das telas).
+// Todas as rotinas e telas usam a cópia guardada; nenhuma outra lê o banco. Cada leitura = 1 login + as consultas do mês.
+const EXTR_HORAS = [8, 12, 14, 18], EXTR_GUARDA_S = 45 * 86400, EXTR_BOTAO_MIN = 10, EXTR_MEM = {};
+let EXTR_FORCAR = false;   // ligado só dentro de extratoAtualizar()
 async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
   const chave = 'extr:' + ano + '-' + String(mes).padStart(2, '0') + ':' + (semAgrupar ? 's' : 'a');
   const hoje = hojeLocal(), mesAtual = hoje.slice(0, 7) === ano + '-' + String(mes).padStart(2, '0');
   const dFim = mesAtual ? +hoje.slice(8) : new Date(Date.UTC(+ano, +mes, 0)).getUTCDate();
-  let c = EXTR_MEM[chave];
-  if (!c || Date.now() - c.em > EXTR_CACHE_MIN * 60000) c = await env.BLING_KV.get(chave, 'json').catch(() => null);
-  if (!c || Date.now() - c.em > EXTR_CACHE_MIN * 60000 || c.dFim < Math.min(+d2, dFim)) {
+  let c = EXTR_FORCAR ? null : EXTR_MEM[chave];
+  if (!c && !EXTR_FORCAR) c = await env.BLING_KV.get(chave, 'json').catch(() => null);
+  if (!c) {   // só lê o banco quando: horário marcado/botão (EXTR_FORCAR) ou o mês nunca foi lido (ex.: mês anterior)
     let lista;
     try { lista = await sicoobExtratoApi(env, mes, ano, 1, dFim, semAgrupar); }
     catch (e) {   // API do extrato fora (app inativo, limite, Sicoob fora): usa o extrato OFX importado pelo Raul, se houver
@@ -3457,11 +3474,32 @@ async function sicoobExtrato(env, mes, ano, d1, d2, semAgrupar) {
       return o.lista.filter(t => { const d = soData(t.data); if (!d) return false; const n = +d.slice(8); return n >= +d1 && n <= +d2; });
     }
     c = { em: Date.now(), dFim, lista };
-    await env.BLING_KV.put(chave, JSON.stringify(c), { expirationTtl: EXTR_CACHE_MIN * 60 }).catch(() => {});
+    await env.BLING_KV.put(chave, JSON.stringify(c), { expirationTtl: EXTR_GUARDA_S }).catch(() => {});
+    if (mesAtual) await env.BLING_KV.put('extr:leitura', JSON.stringify({ em: c.em }), { expirationTtl: EXTR_GUARDA_S }).catch(() => {});
   }
   EXTR_MEM[chave] = c;
   return (c.lista || []).filter(t => { const d = soData(t.data || t.dataLote); if (!d) return true; const n = +d.slice(8); return n >= +d1 && n <= +d2; });
 }
+// Lê o extrato do mês atual no Sicoob (as duas formas: agrupado e sem agrupar, com o MESMO login) e guarda para todas as rotinas.
+// motivo: 'horario' (8h/12h/14h/18h) ou 'botao' (tela; no máximo 1 a cada EXTR_BOTAO_MIN minutos).
+async function extratoAtualizar(env, motivo) {
+  const ult = (await env.BLING_KV.get('extr:leitura', 'json').catch(() => null)) || {};
+  if (motivo === 'botao' && ult.em && Date.now() - ult.em < EXTR_BOTAO_MIN * 60000)
+    return { ok: true, em: ult.em, recente: true, aviso: 'O extrato foi lido do banco às ' + horaBR(ult.em) + '. Para não ser bloqueado pelo Sicoob, a próxima leitura pelo botão fica liberada às ' + horaBR(ult.em + EXTR_BOTAO_MIN * 60000) + '.' };
+  const h = hojeLocal(), mes = +h.slice(5, 7), ano = +h.slice(0, 4), dia = +h.slice(8);
+  EXTR_FORCAR = true;
+  try { await sicoobExtrato(env, mes, ano, 1, dia); await sicoobExtrato(env, mes, ano, 1, dia, true); }
+  finally { EXTR_FORCAR = false; }
+  const novo = (await env.BLING_KV.get('extr:leitura', 'json').catch(() => null)) || {};
+  if (!novo.em || novo.em === ult.em) throw new Error('Não consegui ler o extrato no Sicoob agora (veja o aviso de erro). A tela continua com a leitura de ' + (ult.em ? horaBR(ult.em) : '—') + '.');
+  await env.BLING_KV.put('extr:slot', h + '-' + horaLocalAgora() + '-' + motivo).catch(() => {});
+  return { ok: true, em: novo.em };
+}
+function extratoProxima() {
+  const hr = horaLocalAgora(), prox = EXTR_HORAS.find(x => x > hr);
+  return prox != null ? prox + 'h' : 'amanhã às ' + EXTR_HORAS[0] + 'h';
+}
+
 // ===== Extrato por arquivo OFX (exportado do Internet Banking do Sicoob) =====
 // Enquanto a API do extrato estiver bloqueada, o Raul importa o OFX (lembrete às 12h e 18h dos dias úteis) e TODAS as rotinas
 // (baixa do Contas a Pagar 13h15/19h15, tarifas 17h, telas) usam esse arquivo no lugar da API. O OFX não traz CNPJ: menos ligação segura.
@@ -3938,6 +3976,7 @@ async function pagarLancar(env, b) {
 // se já existe conta com o mesmo vencimento e o mesmo valor (lançada à mão).
 const PAG_AUTO_MAX = 6;
 const PAG_AUTO_HORAS = [17];   // tarifas: UMA vez por dia às 17h — lê o extrato uma vez, lança e baixa tudo (Raul, 11/12/2026)
+const PAG_CRUZ_HORAS = [8, 12, 18];   // baixa automática do Contas a Pagar (Raul, 15/12/2026): usa a leitura do extrato da mesma hora, sem ler o banco de novo
 const CRUZ_HORAS = [13, 19];   // cruzamentos Sicoob × Bling (receber e pagar): só nessas horas (Raul, 03/12/2026)   // horário de Brasília (Raul, 11/11/2026)
 const PAG_AUTO_DIAS = 35;   // olha o extrato dos últimos 35 dias (pega o que ficou para trás)
 // Regra do Raul (11/11/2026): automático SÓ para tarifa de valor múltiplo de R$ 1,60 (tarifa de boleto) → categoria Tarifa bancária.
@@ -4060,8 +4099,13 @@ async function ddaPainel(env, dia, ateP) {
   const de = somaDias(dia, -10);
   // API do DDA bloqueada (ex.: 10039 "cliente não está ativo para pagamento") → usa a lista lida dos prints do app Sicoob
   let abertos, agendados = [], liquidados = [], fonte = 'api', apiErro = '';
-  try { abertos = await ddaListar(env, de, ate, 1); }
-  catch (e) { abertos = null; apiErro = String(e.message || e).slice(0, 200); }
+  const pausaDda = await env.BLING_KV.get('dda:api:pausa', 'json').catch(() => null);
+  if (pausaDda && Date.now() < pausaDda.ate) { abertos = null; apiErro = pausaDda.erro || 'API do DDA recusada — nova tentativa em 24h'; }
+  else {
+    try { abertos = await ddaListar(env, de, ate, 1); }
+    catch (e) { abertos = null; apiErro = String(e.message || e).slice(0, 200);
+      await env.BLING_KV.put('dda:api:pausa', JSON.stringify({ ate: Date.now() + 86400e3, erro: apiErro }), { expirationTtl: 86400 }).catch(() => {}); }
+  }
   if (abertos) {
     agendados = await ddaListar(env, de, somaDias(ate, 5), 2).catch(() => []);
     liquidados = await ddaListar(env, de, ate < hoje ? ate : hoje, 3).catch(() => []);
