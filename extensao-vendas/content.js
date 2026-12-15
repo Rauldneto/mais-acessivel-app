@@ -1103,7 +1103,15 @@ function difalAcha(o, re, prof) {
   for (var j = 0; j < ks.length; j++) { var w = o[ks[j]]; if (w && typeof w === 'object') { var x = difalAcha(w, re, (prof || 0) + 1); if (x !== undefined) return x; } }
   return undefined;
 }
-function difalNum(s) { if (typeof s === 'number') return s; var t = String(s == null ? '' : s).trim(); return /^-?\d+(\.\d+)?$/.test(t) ? parseFloat(t) : (parseFloat(t.replace(/\./g, '').replace(',', '.')) || 0); }
+function difalNum(s) {
+  if (typeof s === 'number') return s;
+  var t = String(s == null ? '' : s).replace(/[^\d,.\-]/g, '');
+  if (!t) return 0;
+  var c = t.lastIndexOf(','), p = t.lastIndexOf('.');
+  if (c >= 0 && p >= 0) t = c > p ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''); // "101.169,46" (BR) ou "101,169.46" (US)
+  else if (c >= 0) t = /^-?\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.'); // "101,169" milhar US / "12,5" decimal BR
+  return parseFloat(t) || 0;
+}
 async function difalIdPorNumero(num) {
   num = String(num || '').replace(/\D/g, ''); if (!num) return '';
   function br(d) { return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }

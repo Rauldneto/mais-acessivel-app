@@ -19597,7 +19597,9 @@ function impCalcular(d,cfg){
   var a=+u.a||0,f=+u.f||0,dupla=u.b!=='unica';
   var itens=(d.itens||[]).map(function(i){return Object.assign({},i,{bruto:(+i.qtd||0)*(+i.valor||0)*(1-(+i.descPct||0)/100)});});
   var somaItens=itens.reduce(function(s,i){return s+i.bruto;},0);
-  var total=+d.total>0?+d.total:somaItens+(+d.frete||0)+(+d.outras||0)-(+d.desconto||0);
+  var calc=somaItens+(+d.frete||0)+(+d.outras||0)-(+d.desconto||0),total=+d.total>0?+d.total:calc,totalAjust=false;
+  // segurança: se o total lido do Bling não bate com a soma dos itens (ex.: número em outro formato), usa a soma
+  if(calc>0&&Math.abs(total-calc)>Math.max(1,calc*0.02)){total=calc;totalAjust=true;}
   var tDifal=0,tFcp=0,semCad=0,impN=0,impQ=0,impBase=0,impTx=0,impExtra=0;
   itens.forEach(function(i){
     i.base=somaItens>0?total*i.bruto/somaItens:0;
@@ -19617,7 +19619,7 @@ function impCalcular(d,cfg){
   var acresc=pct<1?pct*total/(1-pct):0;            // quanto subir no total para o imposto novo também ficar coberto
   var fator=somaItens>0?1+acresc/somaItens:1;       // o acréscimo vai só nos produtos (o frete não muda)
   itens.forEach(function(i){i.novoUnit=Math.ceil((+i.valor||0)*fator*100)/100;});
-  return {impN:impN,impQ:impQ,impBase:impBase,impTx:impTx,impExtra:impExtra,resp:resp,a:a,f:f,dupla:dupla,itens:itens,total:total,somaItens:somaItens,difal:tDifal,fcp:tFcp,imp:imp,pct:pct*100,acresc:acresc,pctPreco:(fator-1)*100,novoTotal:total+acresc,semCad:semCad,cfgSalvo:!!cfg.salvo};
+  return {totalAjust:totalAjust,totalLido:+d.total||0,impN:impN,impQ:impQ,impBase:impBase,impTx:impTx,impExtra:impExtra,resp:resp,a:a,f:f,dupla:dupla,itens:itens,total:total,somaItens:somaItens,difal:tDifal,fcp:tFcp,imp:imp,pct:pct*100,acresc:acresc,pctPreco:(fator-1)*100,novoTotal:total+acresc,semCad:semCad,cfgSalvo:!!cfg.salvo};
 }
 
 // ---- tela ----
@@ -19735,6 +19737,7 @@ function impHtmlResultado(c,d){
     h+='<div class="imp-ban bad"><div class="t">✖ Não sei para qual estado vai</div><div class="s">O cadastro do cliente está sem UF. Corrija o endereço no Bling, salve e calcule de novo.</div></div>';
   }
   (r.avisos||[]).forEach(function(a){h+='<div class="imp-av">⚠️ '+impEsc(a)+'</div>';});
+  if(c.totalAjust)h+='<div class="imp-av">⚠️ O total que veio do Bling ('+impR(c.totalLido)+') não bate com a soma dos itens. Usei a soma dos itens: '+impR(c.total)+'. Confira o total da proposta no Bling.</div>';
   if(c.impN){
     var tot=c.itens.length;
     h+='<div class="imp-card" style="border-left:5px solid #7c3aed"><h3>🌎 Produtos importados nesta proposta: '+c.impN+' de '+tot+' ite'+(tot>1?'ns':'m')+'</h3>'+
