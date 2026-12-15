@@ -1505,23 +1505,34 @@ function extAjuda(){
   document.getElementById('extAjAtu').onclick=function(){bg.remove();extMostrarAviso(true);extAtualizar();};
   var cp=document.getElementById('extAjCp');cp.onclick=function(){cqCopiar('chrome://extensions',cp);};
 }
+// Extensão desatualizada = APP BLOQUEADO: tela cheia por cima de tudo, sem fechar, até atualizar (pedido do Raul, 15/12/2026).
+// Não bloqueia: computador sem a extensão (ex.: celular) e a versão da Chrome Web Store (atualiza sozinha).
 function extMostrarAviso(forcar){
-  var el=document.getElementById('extAviso'),fechado=false;try{fechado=sessionStorage.getItem('extAvisoX')===EXT_VER_VENDAS;}catch(e){}
-  if(!extDesatualizada()||(fechado&&!forcar)){if(el)el.remove();return;}
+  var el=document.getElementById('extAviso');
+  if(!extDesatualizada()){if(el)el.remove();document.documentElement.style.overflow='';return;}
   if(el)return;
   if(!document.getElementById('extAvCss')){var s=document.createElement('style');s.id='extAvCss';s.textContent='@media print{.ma-noprint,#extAviso{display:none!important}}';document.head.appendChild(s);}
   el=document.createElement('div');el.id='extAviso';el.className='ma-noprint';
-  el.style.cssText='position:fixed;left:14px;bottom:14px;z-index:99990;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border:1px solid #fcd34d;border-left:4px solid #f59e0b;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:8px 10px;font-size:12px;color:#44403c;max-width:520px;font-family:inherit';
-  el.innerHTML='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>🧩 Extensão desatualizada <b>(v'+cqEsc(extVerAtual())+' → v'+EXT_VER_VENDAS+')</b></span>'+
-    '<button id="extAvAtu" class="vb sm grn">⬆ Atualizar</button><button id="extAvAj" class="vb sm">❔ Ajuda</button><button id="extAvX" title="Esconder até fechar o navegador" style="border:none;background:none;cursor:pointer;color:#a8a29e;font-size:15px;margin-left:auto">×</button></div><div id="extAvMsg" style="margin-top:4px;line-height:1.45"></div>';
+  el.style.cssText='position:fixed;inset:0;z-index:99990;background:rgba(28,25,23,.78);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;font-family:inherit';
+  el.innerHTML='<div style="background:#fff;border-radius:16px;max-width:480px;width:100%;padding:24px 24px 20px;box-shadow:0 24px 60px rgba(0,0,0,.35);text-align:center;color:#1c1917">'+
+    '<div style="font-size:42px;line-height:1">🧩</div>'+
+    '<h2 style="margin:10px 0 4px;font-size:20px">Atualize a extensão para continuar</h2>'+
+    '<div style="font-size:13.5px;color:#57534e;line-height:1.5">O app fica bloqueado enquanto a extensão deste computador estiver desatualizada.</div>'+
+    '<div style="margin:12px auto 16px;display:inline-block;background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:6px 14px;font-size:13px">Instalada: <b>v'+cqEsc(extVerAtual())+'</b> &nbsp;→&nbsp; Nova: <b>v'+EXT_VER_VENDAS+'</b></div>'+
+    '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button id="extAvAtu" class="vb grn" style="font-size:14px;padding:10px 18px">⬆ Atualizar agora</button><button id="extAvAj" class="vb" style="font-size:14px;padding:10px 18px">❔ Ajuda</button></div>'+
+    '<div id="extAvMsg" style="margin-top:12px;font-size:12.5px;line-height:1.5;text-align:left"></div>'+
+    '<div style="margin-top:10px;font-size:11.5px;color:#a8a29e">Depois de atualizar, a página recarrega sozinha. Se não recarregar, aperte F5.</div></div>';
   document.body.appendChild(el);
+  document.documentElement.style.overflow='hidden';
+  // engole teclado/cliques fora do quadro (nada do app funciona por trás)
+  el.addEventListener('keydown',function(e){e.stopPropagation();},true);
   document.getElementById('extAvAtu').onclick=extAtualizar;
   document.getElementById('extAvAj').onclick=extAjuda;
-  document.getElementById('extAvX').onclick=function(){try{sessionStorage.setItem('extAvisoX',EXT_VER_VENDAS);}catch(e){}el.remove();};
 }
+document.addEventListener('keydown',function(e){if(document.getElementById('extAviso')&&!(e.target&&e.target.closest&&e.target.closest('#extAviso,#extAjudaBg'))){e.preventDefault();e.stopPropagation();}},true);
 setTimeout(function(){
   if(typeof cqEstiloV==='function')cqEstiloV();// estilos dos botões .vb
-  extMostrarAviso();setInterval(extMostrarAviso,15000);
+  extMostrarAviso();setInterval(extMostrarAviso,5000);
   setTimeout(extMostrarAusente,9000);setInterval(extMostrarAusente,5000);
   var inst=null;try{inst=sessionStorage.getItem('extInstalando');sessionStorage.removeItem('extInstalando');}catch(e){}
   if(inst)setTimeout(function(){if(!extVerAtual())extGuiaCarregar(inst,'⚠️ O Chrome ainda não carregou a extensão. Confira os passos 2 e 3 e clique em <b>Pronto</b> de novo.');},4000);
