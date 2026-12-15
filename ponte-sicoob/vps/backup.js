@@ -12,7 +12,8 @@
 //   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in ARQUIVO.enc -out backup.json.gz
 //
 // Configuração (só o root lê): /etc/mais-backup/backup.env  — criada por: sudo ponte-backup-config
-//   CF_API_TOKEN, CF_ACCOUNT_ID, CF_KV_ID, FIREBASE_URL, FIREBASE_SECRET (opcional), BACKUP_SENHA
+//   BACKUP_SENHA, FIREBASE_URL, FIREBASE_SECRET (opcional). A memória vem do servidor do app (/backup/kv),
+//   com pedido assinado pela chave da ponte (a mesma que o Worker já usa) — sem chave da Cloudflare.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -21,39 +22,40 @@ const { execFileSync } = require('child_process');
 
 const PASTA = process.env.BACKUP_PASTA || '/var/backups/mais-acessivel';
 const MANTER = 2;
-const FORA = [/^sicoob:token/, /^extr:/, /^alerta:/, /^lembrete:/, /^state:/, /^vigia:/, /^dda:trava:/, /^recente:/];
-const MAX_LEITURAS = 40000;   // proteção do limite diário de leituras do plano grátis da Cloudflare (100 mil/dia)
 
 function env(n, obrig) { const v = String(process.env[n] || '').trim(); if (obrig && !v) throw new Error('Falta ' + n + ' em /etc/mais-backup/backup.env (rode: sudo ponte-backup-config)'); return v; }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function cf(caminho, init) {
-  const url = 'https://api.cloudflare.com/client/v4/accounts/' + env('CF_ACCOUNT_ID', 1) + '/storage/kv/namespaces/' + env('CF_KV_ID', 1) + caminho;
-  for (let t = 0; t < 4; t++) {
-    const r = await fetch(url, Object.assign({}, init, { headers: Object.assign({ Authorization: 'Bearer ' + env('CF_API_TOKEN', 1), 'Content-Type': 'application/json' }, (init || {}).headers) }));
-    if (r.status === 429 || r.status >= 500) { await sleep(2000 * (t + 1)); continue; }
-    const j = await r.json().catch(() => null);
-    if (!r.ok || !j || j.success === false) throw new Error('Cloudflare ' + r.status + ': ' + JSON.stringify((j && j.errors) || '').slice(0, 200));
-    return j;
-  }
-  throw new Error('Cloudflare não respondeu (limite ou fora do ar).');
+const WORKER = String(process.env.WORKER_URL || 'https://bling.rauldias.workers.dev').replace(/\/+$/, '');
+function chavePonte() {
+  const dir = process.env.CREDENTIALS_DIRECTORY || '/etc/ponte-sicoob';
+  return fs.readFileSync(path.join(dir, 'ponte.chave'), 'utf8').trim();
 }
-
-async function lerKV() {
-  const nomes = []; let cursor = '';
-  do {
-    const j = await cf('/keys?limit=1000' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-    for (const k of j.result || []) if (!FORA.some(re => re.test(k.name))) nomes.push(k.name);
-    cursor = (j.result_info && j.result_info.cursor) || '';
-  } while (cursor);
-  if (nomes.length > MAX_LEITURAS) throw new Error('A memória tem ' + nomes.length + ' itens (acima de ' + MAX_LEITURAS + '): backup suspenso para não estourar o limite da Cloudflare. Avise o Claude.');
-  const kv = {};
-  for (let i = 0; i < nomes.length; i += 100) {
-    const lote = nomes.slice(i, i + 100);
-    const j = await cf('/bulk/get', { method: 'POST', body: JSON.stringify({ keys: lote, type: 'text' }) });
-    const vals = (j.result && j.result.values) || {};
-    for (const k of lote) if (vals[k] != null) kv[k] = vals[k];
+function assinar(chave, ts, url) {
+  const crypto = require('crypto');
+  const hc = crypto.createHash('sha256').update('', 'utf8').digest('hex');
+  return crypto.createHmac('sha256', chave).update(ts + '\nGET\n' + url + '\n' + hc, 'utf8').digest('hex');
+}
+async function pagina(cursor) {
+  const url = WORKER + '/backup/kv' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '');
+  for (let t = 0; t < 4; t++) {
+    const ts = String(Date.now());
+    const r = await fetch(url, { headers: { 'x-ponte-ts': ts, 'x-ponte-assinatura': assinar(chavePonte(), ts, url) } }).catch(e => null);
+    const j = r && await r.json().catch(() => null);
+    if (j && j.ok) return j;
+    if (j && /autorizado/.test(String(j.erro))) throw new Error('O servidor do app recusou o backup (assinatura). Falta publicar a versão nova do servidor do app?');
+    await sleep(3000 * (t + 1));
   }
+  throw new Error('O servidor do app não respondeu ao backup.');
+}
+async function lerKV() {
+  const kv = {}; let cursor = null, paginas = 0;
+  do {
+    const j = await pagina(cursor);
+    Object.assign(kv, j.itens || {});
+    cursor = j.fim ? null : j.cursor;
+    if (++paginas > 400) throw new Error('Memória grande demais (mais de 400 páginas) — avise o Claude.');
+  } while (cursor);
   return kv;
 }
 

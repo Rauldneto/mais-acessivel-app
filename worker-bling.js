@@ -125,6 +125,26 @@ async function assinarPonte(chave, ts, metodo, url, corpo) {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(chave), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return hexDe(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(ts + '\n' + String(metodo || 'GET').toUpperCase() + '\n' + url + '\n' + hc)));
 }
+// ---------------- Backup do app (lido pela ponte, 12h e 19h) ----------------
+const BACKUP_FORA = [/^sicoob:token/, /^extr:/, /^alerta:/, /^lembrete:/, /^state:/, /^vigia:/, /^dda:trava:/, /^recente:/];
+const BACKUP_POR_PAGINA = 300;   // 1 listagem + até 300 leituras por chamada (o limite do plano grátis é 1.000 operações por chamada)
+let BACKUP_VISTOS = new Map();
+async function backupKV(req, env) {
+  const chave = String(env.SICOOB_PONTE_CHAVE || '').trim();
+  const ts = String(req.headers.get('x-ponte-ts') || ''), sig = String(req.headers.get('x-ponte-assinatura') || '').toLowerCase();
+  if (chave.length < 32 || !/^\d{13}$/.test(ts) || Math.abs(Date.now() - Number(ts)) > 120000 || !/^[0-9a-f]{64}$/.test(sig)) return { ok: false, erro: 'não autorizado' };
+  const certo = await assinarPonte(chave, ts, 'GET', req.url, '');
+  let dif = certo.length ^ sig.length; for (let i = 0; i < certo.length; i++) dif |= certo.charCodeAt(i) ^ sig.charCodeAt(i);
+  if (dif) return { ok: false, erro: 'não autorizado' };
+  const agora = Date.now(); for (const [k, v] of BACKUP_VISTOS) if (v < agora) BACKUP_VISTOS.delete(k);
+  if (BACKUP_VISTOS.has(sig)) return { ok: false, erro: 'pedido repetido' };
+  BACKUP_VISTOS.set(sig, agora + 120000);
+  const cursor = new URL(req.url).searchParams.get('cursor') || undefined;
+  const l = await env.BLING_KV.list({ cursor, limit: BACKUP_POR_PAGINA });
+  const itens = {};
+  for (const k of l.keys) { if (BACKUP_FORA.some(re => re.test(k.name))) continue; const v = await env.BLING_KV.get(k.name); if (v != null) itens[k.name] = v; }
+  return { ok: true, itens, n: l.keys.length, cursor: l.list_complete ? null : l.cursor, fim: !!l.list_complete };
+}
 const API = 'https://api.bling.com.br/Api/v3';
 const TOKEN_URL = 'https://www.bling.com.br/Api/v3/oauth/token';
 const AUTH_URL = 'https://www.bling.com.br/Api/v3/oauth/authorize';
@@ -221,6 +241,9 @@ export default {
       const d = await pixPublico(env, m[1]);
       return new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
     } }
+    // Backup do app (Raul, 15/12/2026): o servidor com IP fixo (ponte) busca a memória (KV) em páginas.
+    // Sem login do app e sem chave da Cloudflare: só aceita pedido ASSINADO com o segredo da ponte (SICOOB_PONTE_CHAVE), válido por 2 min.
+    if (new URL(req.url).pathname === '/backup/kv') return resp(await backupKV(req, env));
     if (!okOrigem) return resp({ ok: false, erro: 'Origem não autorizada' }, 403);
     // Login obrigatório (o Origin sozinho não protege nada)
     {

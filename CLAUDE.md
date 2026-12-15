@@ -60,7 +60,8 @@ Acessos ao Sicoob (Raul, 15/12/2026 — para não ser bloqueado; NÃO aumentar s
 Ponte (VPS) também faz, desde 15/12/2026:
 - **Contador e freio** (`ponte-sicoob/vps/contador.js`): conta logins/consultas por app e por dia; freia (429 "freio_ponte") acima de
   30 logins/h, 8 logins/5 min ou 900 consultas/h por app, pausando o app 15 min. Números em GET /saude (`acessos`) → Worker `/sicoob/acessos` → tela Situação dos pagamentos.
-- **Backup do app** (`vps/backup.js`, timer 12h e 19h): KV BLING_KV (sem tokens/cópias de extrato) + Firebase → `.json.gz.enc`
+- **Backup do app** (`vps/backup.js`, timer 12h e 19h): KV BLING_KV lido pelo Worker em `GET /backup/kv` (pedido assinado com a chave da ponte;
+  sem chave da Cloudflare) + Firebase opcional → `.json.gz.enc`
   (openssl AES-256-CBC PBKDF2 200k, senha só do Raul) em /var/backups/mais-acessivel, guarda os 2 mais novos. Configuração: `sudo ponte-backup-config`.
   O PC baixa a mesma dupla (pc/INSTALAR-BACKUP-PC.bat → Google Drive › Mais Acessivel › backup; 12h30, 19h30, ao entrar, ao acordar e de hora em hora se faltar). Worker avisa se falhar ou atrasar >14 h.
 
