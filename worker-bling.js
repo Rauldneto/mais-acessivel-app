@@ -142,7 +142,11 @@ async function backupKV(req, env) {
   const cursor = new URL(req.url).searchParams.get('cursor') || undefined;
   const l = await env.BLING_KV.list({ cursor, limit: BACKUP_POR_PAGINA });
   const itens = {};
-  for (const k of l.keys) { if (BACKUP_FORA.some(re => re.test(k.name))) continue; const v = await env.BLING_KV.get(k.name); if (v != null) itens[k.name] = v; }
+  const nomes = l.keys.map(k => k.name).filter(n => !BACKUP_FORA.some(re => re.test(n)));
+  for (let i = 0; i < nomes.length; i += 25) {   // 25 leituras ao mesmo tempo (uma por vez levava ~1 min por página)
+    const lote = nomes.slice(i, i + 25), vals = await Promise.all(lote.map(n => env.BLING_KV.get(n).catch(() => null)));
+    lote.forEach((n, j) => { if (vals[j] != null) itens[n] = vals[j]; });
+  }
   return { ok: true, itens, n: l.keys.length, cursor: l.list_complete ? null : l.cursor, fim: !!l.list_complete };
 }
 const API = 'https://api.bling.com.br/Api/v3';
