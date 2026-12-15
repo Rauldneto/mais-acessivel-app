@@ -1,5 +1,37 @@
 importScripts('fb-auth.js'); // todo acesso ao banco leva o token do usuário logado no app
 
+// ── v3.0.2: "✅ Marcar como lido" em TODAS as notificações (Raul, 15/12/2026) ──
+// Toda notificação da extensão fica na tela até confirmar, leva a frase de responsabilidade e o botão.
+// Quem confirmou e quando: Firebase notifLidas/{usuario}/{push} = {t, u, tit, txt, origem: 'extensao'}.
+var NOTIF_FRASE = 'Ao marcar como lido, você confirma que viu este aviso e fica responsável por ele.';
+if (chrome.notifications) (function() {
+  var criar = chrome.notifications.create.bind(chrome.notifications);
+  chrome.notifications.create = function(id, op, cb) {
+    if (id && typeof id === 'object') { cb = op; op = id; id = 'ma' + Date.now(); }
+    op = Object.assign({}, op || {});
+    var corpo = String(op.message || '');
+    op.message = (corpo ? corpo + '\n' : '') + '✅ ' + NOTIF_FRASE;
+    op.requireInteraction = true;
+    op.buttons = [{ title: '✅ Marcar como lido' }];
+    chrome.storage.local.get(['notifInfo'], function(s) {
+      var info = s.notifInfo || {}; info[id] = { tit: String(op.title || ''), txt: corpo, em: Date.now() };
+      var ks = Object.keys(info); if (ks.length > 80) ks.sort(function(x, y) { return info[x].em - info[y].em; }).slice(0, ks.length - 80).forEach(function(k) { delete info[k]; });
+      chrome.storage.local.set({ notifInfo: info });
+    });
+    return cb ? criar(id, op, cb) : criar(id, op);
+  };
+  chrome.notifications.onButtonClicked.addListener(function(id, idx) {
+    if (idx !== 0) return;
+    chrome.notifications.clear(id);
+    chrome.storage.local.get(['appUsuario', 'notifInfo'], function(s) {
+      var info = s.notifInfo || {}, n = info[id] || {}; delete info[id]; chrome.storage.local.set({ notifInfo: info });
+      if (!s.appUsuario) return;
+      fetch(FB + '/notifLidas/' + encodeURIComponent(chatK(s.appUsuario)) + '.json', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ t: Date.now(), u: s.appUsuario, tit: String(n.tit || '').slice(0, 160), txt: String(n.txt || '').replace(/\s+/g, ' ').slice(0, 300), origem: 'extensao' }) }).catch(function() {});
+    });
+  });
+})();
+
 // ── Loja do Chrome x modo desenvolvedor (v2.1.9) ──
 // A versão da loja (instalada automaticamente pela política do Windows) responde "estou aqui".
 // A do modo desenvolvedor pergunta ao abrir e a cada minuto; se a da loja responder, ela se desinstala

@@ -38,6 +38,25 @@ async function pushUsuario() {
 // ids já mostrados neste navegador (para um toque de pagamento não repetir mensagem do Chat e vice-versa)
 async function vistosLer() { try { var c = await caches.open('push-cfg'); var r = await c.match('./push-vistos'); return r ? JSON.parse(await r.text()) : []; } catch (e) { return []; } }
 async function vistosGravar(l) { try { var c = await caches.open('push-cfg'); await c.put('./push-vistos', new Response(JSON.stringify(l.slice(-150)))); } catch (e) {} }
+// ---- "✅ Marcar como lido" em todas as notificações (Raul, 15/12/2026) ----
+var FRASE = 'Ao marcar como lido, você confirma que viu este aviso e fica responsável por ele.';
+function mostrar(tit, op) {
+  op = Object.assign({}, op || {});
+  var corpo = String(op.body || '');
+  op.body = (corpo ? corpo + '\n' : '') + '✅ ' + FRASE;
+  op.requireInteraction = true;
+  op.actions = [{ action: 'lido', title: '✅ Marcar como lido' }, { action: 'abrir', title: 'Abrir no app' }];
+  op.data = Object.assign({ tit: tit, txt: corpo }, op.data || {});
+  return self.registration.showNotification(tit, op);
+}
+// guarda quem confirmou; o app (com login) grava em Firebase notifLidas/{usuario}
+async function lidoGuardar(tit, txt) {
+  try {
+    var c = await caches.open('push-cfg'), r = await c.match('./notif-lidas'), l = r ? JSON.parse(await r.text()) || [] : [];
+    l.push({ t: Date.now(), u: await pushUsuario(), tit: String(tit || ''), txt: String(txt || '') });
+    await c.put('./notif-lidas', new Response(JSON.stringify(l.slice(-200))));
+  } catch (e) {}
+}
 function brl(v) { return Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 self.addEventListener('push', function(e) {
   e.waitUntil((async function() {
@@ -52,12 +71,12 @@ self.addEventListener('push', function(e) {
     for (var k = 0; k < novosChat.length; k++) {
       var m = novosChat[k]; vistos.push(m.id); mostrou++;
       if (m.conv === 'ocorrencia') {
-        await self.registration.showNotification('📋 Registro de Erros · ' + (m.nome || m.de || 'Mais Acessível'), {
+        await mostrar('📋 Registro de Erros · ' + (m.nome || m.de || 'Mais Acessível'), {
           body: m.txt || 'Você tem um erro registrado no app para justificar.', tag: 'ocr-' + m.id, renotify: true, requireInteraction: true,
           icon: 'logo.jpg', data: { url: new URL('./#ocorrencias', self.registration.scope).href, tipo: 'abrirOcorrencias' } });
         continue;
       }
-      await self.registration.showNotification((m.av ? '🔔 Aviso de ' : '💬 ') + (m.nome || m.de || 'Mais Acessível'), {
+      await mostrar((m.av ? '🔔 Aviso de ' : '💬 ') + (m.nome || m.de || 'Mais Acessível'), {
         body: m.txt || 'Nova mensagem no Chat.', tag: 'cht-' + (m.conv || m.id), renotify: true, requireInteraction: !!m.av,
         icon: 'logo.jpg', data: m.conv === 'site' ? { url: new URL('./#site', self.registration.scope).href } : { url: new URL('./#chat', self.registration.scope).href, tipo: 'abrirChat' } });
     }
@@ -69,23 +88,24 @@ self.addEventListener('push', function(e) {
       var ref = a.numero ? (a.tipo === 'nota' ? 'NF ' : 'Pedido ') + a.numero + ' · ' : '';
       var corpo = a.uso ? a.cliente : a.teste ? (a.cliente || 'Os avisos de pagamento estão funcionando neste computador.') : ref + 'R$ ' + brl(a.valor) + (a.cliente ? ' · ' + a.cliente : '') + (a.forma ? ' (' + a.forma + ')' : '');
       if (a.retorno) {   // retorno de boletos Sicoob: fica na tela até clicar e tem o botão "Já vi"
-        await self.registration.showNotification(titulo, { body: corpo, tag: a.id, icon: 'logo.jpg', requireInteraction: true,
-          actions: [{ action: 'visto', title: '✅ Já vi' }, { action: 'abrir', title: 'Abrir no app' }],
+        await mostrar(titulo, { body: corpo, tag: a.id, icon: 'logo.jpg',
           data: { url: new URL('./#retornos', self.registration.scope).href, tipo: 'abrirRetornos', retorno: a.retorno } });
         continue;
       }
-      await self.registration.showNotification(titulo, { body: corpo, tag: a.id, icon: 'logo.jpg', data: { url: new URL('./#bling', self.registration.scope).href } });
+      await mostrar(titulo, { body: corpo, tag: a.id, icon: 'logo.jpg', data: { url: new URL('./#bling', self.registration.scope).href } });
     }
     await vistosGravar(vistos);
-    if (!mostrou) return self.registration.showNotification('📬 Mais Acessível', { body: 'Abra o app para ver.', tag: 'generico', icon: 'logo.jpg' });
+    if (!mostrou) return mostrar('📬 Mais Acessível', { body: 'Abra o app para ver.', tag: 'generico', icon: 'logo.jpg' });
   })());
 });
 self.addEventListener('notificationclick', function(e) {
   e.notification.close();
   var dd = e.notification.data || {};
-  if (dd.retorno && e.action === 'visto') {   // "Já vi": registra no servidor quem viu, sem abrir o app
+  if (e.action === 'lido' || e.action === 'visto') {   // "✅ Marcar como lido": registra quem confirmou, sem abrir o app
     e.waitUntil((async function() {
-      try { var u = await pushServidor(), ch = await pushChave(); if (u) await fetch(u + '/push/visto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-push-chave': ch }, body: JSON.stringify({ id: dd.retorno }) }); } catch (err) {}
+      await lidoGuardar(dd.tit || e.notification.title, dd.txt || '');
+      if (dd.retorno) { try { var u = await pushServidor(), ch = await pushChave(); if (u) await fetch(u + '/push/visto', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-push-chave': ch }, body: JSON.stringify({ id: dd.retorno }) }); } catch (err) {} }
+      try { var abas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }); abas.forEach(function(a) { a.postMessage({ tipo: 'maNotifLido' }); }); } catch (err) {}
     })());
     return;
   }
@@ -93,7 +113,7 @@ self.addEventListener('notificationclick', function(e) {
   e.waitUntil((async function() {
     var abas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     var tipo = (e.notification.data && e.notification.data.tipo) || 'abrirConciliacao';
-    for (var i = 0; i < abas.length; i++) { if (abas[i].url.indexOf(self.registration.scope) === 0) { try { await abas[i].focus(); abas[i].postMessage({ tipo: tipo }); return; } catch (err) {} } }
+    for (var i = 0; i < abas.length; i++) { if (abas[i].url.indexOf(self.registration.scope) === 0) { try { await abas[i].focus(); abas[i].postMessage({ tipo: tipo, tag: dd.tag }); return; } catch (err) {} } }
     return self.clients.openWindow(alvo);
   })());
 });
