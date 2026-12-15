@@ -158,12 +158,12 @@ function mostrarCheck(res,tabId,dados,continuar){
   var html=lista.map(function(i){
     if(i.cad&&!cadItem)cadItem=i;
     return '<div class="ck-item ck-'+i.status+'"><span>'+ICON[i.status]+'</span><div style="flex:1"><b>'+esc(i.campo)+'</b>'+
-      (i.msg?'<div class="ck-msg">'+esc(i.msg)+'</div>':'')+(i.cad&&i===cadItem?cadHtml(i.cad):'')+(i.baruc?'<button class="baCopiar" style="margin-top:6px;width:100%;padding:7px;border:1px solid #f59e0b;border-radius:6px;background:#fff;color:#92400e;font-weight:700;font-size:12px;cursor:pointer">📋 Copiar dados para cadastrar na Baruc</button>':'')+'</div></div>';
+      (i.msg?'<div class="ck-msg">'+esc(i.msg)+'</div>':'')+(i.cad&&i===cadItem?cadHtml(i.cad):'')+(i.copiar&&i.status!=='ok'?'<button class="ckCopiar" data-t="'+esc(i.copiar)+'" style="margin-top:6px;width:100%;padding:7px;border:1px solid #2563eb;border-radius:6px;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:12px;cursor:pointer">📋 Copiar "'+esc(i.copiar)+'"</button>':'')+'</div></div>';
   }).join('');
 
   dynamicWrap.innerHTML=
     '<div class="num" style="font-size:16px;margin-bottom:8px">Check · Proposta Nº '+esc(res.numeroProposta)+' <span style="font-size:10px;color:#999;font-weight:400">v'+chrome.runtime.getManifest().version+'</span></div>'+
-    resumo+'<div class="ck-list"'+(cadItem?' style="max-height:none"':'')+'>'+html+'</div>'+'<div id="ckSug"></div>'+
+    resumo+(ok?'':'<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:6px 9px;font-size:11.5px;color:#991b1b;margin:-2px 0 8px">📌 Os erros ficam fixos no topo da página do Bling até você corrigir e conferir de novo.</div>')+'<div class="ck-list"'+(cadItem?' style="max-height:none"':'')+'>'+html+'</div>'+'<div id="ckSug"></div>'+
     (continuar&&!ok?'<button class="btn btn-warn" id="btnSeguir">Seguir para a cotação mesmo assim</button>':'')+
     (continuar&&ok?'<button class="btn btn-ok" id="btnSeguir">🚛 Seguir para a cotação de frete</button>':'')+
     '<button class="btn btn-sec" id="btnRecheck">🔄 Conferir de novo</button>'+
@@ -175,14 +175,38 @@ function mostrarCheck(res,tabId,dados,continuar){
   if(s)s.onclick=continuar;
   montarSugestoes(tabId,dados);
   if(cadItem)cadBind(cadItem.cad,tabId,dados,continuar,res);
-  var baItem=res.itens.filter(function(i){return i.baruc;})[0];
-  document.querySelectorAll('.baCopiar').forEach(function(b){b.onclick=function(){
-    var baTxt=baTexto(baItem.baruc);
-    var baFalta=['🧾 '+(baItem.baruc.tipoDoc||'CNPJ')+': (não informado)','📞 Telefone: (não informado)','✉️ E-mail: (não informado)'].some(function(l){return baTxt.indexOf(l)!==-1;});
-    if(baFalta&&!confirm('Atenção: um ou mais campos obrigatórios (CNPJ, telefone, e-mail) estão sem informação. O cadastro chegará incompleto para a Jéssica. Deseja copiar mesmo assim?'))return;
-    navigator.clipboard.writeText(baTxt).then(function(){b.textContent='✅ Copiado! Cole no WhatsApp da Jéssica';setTimeout(function(){b.textContent='📋 Copiar dados para cadastrar na Baruc';},2500);})
+  document.querySelectorAll('.ckCopiar').forEach(function(b){b.onclick=function(){
+    var tx=b.getAttribute('data-t'),orig=b.textContent;
+    navigator.clipboard.writeText(tx).then(function(){b.textContent='✅ Copiado! Cole no campo do Bling';setTimeout(function(){b.textContent=orig;},2500);})
       .catch(function(){b.textContent='⚠️ Não consegui copiar';});
   };});
+}
+
+// ====================== 🏢 DADOS DO CLIENTE PARA A BARUC (antes de montar a cotação) ======================
+// Assim que o cliente for escolhido na proposta, o colaborador já manda os dados para a Jéssica cadastrar
+// na Baruc; quando for fazer o check, o código da Baruc já voltou.
+function mostrarBaruc(tabId,dados){
+  dynamicWrap.innerHTML='<p class="status">⏳ Buscando o cadastro do cliente...</p>';
+  chrome.tabs.sendMessage(tabId,{action:'dadosBaruc'},function(r){
+    var volta='<button class="btn btn-sec" id="baVoltar">← Voltar</button>';
+    if(chrome.runtime.lastError||!r){dynamicWrap.innerHTML='<div class="erro">⚠️ Não consegui ler a página do Bling. Recarregue (F5) e tente de novo.</div>'+volta;}
+    else if(!r.ok){dynamicWrap.innerHTML='<div class="erro">⚠️ '+esc(r.erro||'Falhou')+'</div>'+volta;}
+    else{
+      var txt=baTexto(r.baruc);
+      dynamicWrap.innerHTML='<div class="num" style="font-size:15px;margin-bottom:6px">🏢 Dados para cadastrar na Baruc</div>'+
+        (r.falha?'<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:6px 9px;font-size:11.5px;color:#991b1b;margin-bottom:6px">⚠️ O Bling não devolveu o cadastro ('+esc(r.falha)+'). Confira os dados antes de mandar.</div>':'')+
+        '<pre style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-family:inherit;font-size:12px;line-height:1.45;margin:0 0 8px">'+esc(txt)+'</pre>'+
+        '<button class="btn btn-ok" id="baCopiar">📋 Copiar e mandar para a Jéssica</button>'+volta;
+      var b=document.getElementById('baCopiar');
+      b.onclick=function(){
+        var baFalta=['🧾 '+(r.baruc.tipoDoc||'CNPJ')+': (não informado)','📞 Telefone: (não informado)','✉️ E-mail: (não informado)'].some(function(l){return txt.indexOf(l)!==-1;});
+        if(baFalta&&!confirm('Atenção: um ou mais campos obrigatórios (CNPJ, telefone, e-mail) estão sem informação. O cadastro chegará incompleto para a Jéssica. Deseja copiar mesmo assim?'))return;
+        navigator.clipboard.writeText(txt).then(function(){b.textContent='✅ Copiado! Cole no WhatsApp da Jéssica';setTimeout(function(){b.textContent='📋 Copiar e mandar para a Jéssica';},2500);})
+          .catch(function(){b.textContent='⚠️ Não consegui copiar';});
+      };
+    }
+    document.getElementById('baVoltar').onclick=function(){mostrarProposta(tabId,dados);};
+  });
 }
 
 // ====================== 📋 TEXTO PARA CADASTRO NA BARUC ======================
@@ -304,6 +328,7 @@ function mostrarProposta(tabId,dados){
     '</div>'+
     '<button class="btn btn-ok" id="btnImp">🚛 Cotação de Frete</button>'+
     '<button class="btn btn-sec" id="btnImpAvulsa">🧾 Cotação avulsa (Baruc)</button>'+
+    '<button class="btn" id="btnBaruc" style="background:#fff7ed;color:#9a3412;border:1.5px solid #fdba74">🏢 Dados do cliente para a Baruc</button>'+
     '<button class="btn btn-check" id="btnCheck">✅ Check Proposta</button>'+
     '<button class="btn" id="btnImpostos" style="background:#0a7d6b;color:#fff">🧾 Impostos Vendas (DIFAL)</button>'+
     '<hr class="sep">';
@@ -317,6 +342,7 @@ function mostrarProposta(tabId,dados){
     this.disabled=true;this.textContent='⏳ Importando...';
     importarAvulsa(dados);
   };
+  document.getElementById('btnBaruc').onclick=function(){mostrarBaruc(tabId,dados);};
   document.getElementById('btnCheck').onclick=function(){
     pedirCheck(tabId,function(res){mostrarCheck(res,tabId,dados,null);});
   };
@@ -423,7 +449,7 @@ function montarBlocoWhatsApp(){
 
 // ====================== BOTÕES QUE CADA PESSOA VÊ (configurado pelo administrador no app) ======================
 var FB_POP='https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
-var BOTOES_CSS={frete:'#btnImp,#btnSeguir',avulsa:'#btnImpAvulsa',check:'#btnCheck',impostos:'#btnImpostos',app:'#btnAbrirAppFixo',whats:'#waSyncBox'};
+var BOTOES_CSS={frete:'#btnImp,#btnSeguir',avulsa:'#btnImpAvulsa',check:'#btnCheck,#btnBaruc',impostos:'#btnImpostos',app:'#btnAbrirAppFixo',whats:'#waSyncBox'};
 function aplicarBotoes(cfg,usuario,role,waSync){
   var o={};
   if(role!=='admin'&&cfg){o=(cfg.usuarios&&usuario&&cfg.usuarios[usuario])||cfg.padrao||{};}

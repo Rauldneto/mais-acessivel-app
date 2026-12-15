@@ -107,7 +107,7 @@ function regraFrete(transp, mod, frete) {
   var nome = /cortesia/.test(t) ? 'cortesia' : /retir/.test(t) ? 'retirada' : /mais acessivel/.test(t) ? 'mais' : 'transp';
   var rot = { cortesia: 'Cortesia', retirada: 'Retirada na loja', mais: 'Transp. Mais Acessivel', transp: 'Transportadora' }[nome];
   if (vazio(transp)) return { ok: false, msg: 'Informe o transportador: Cortesia, Transp. Mais Acessivel, FOB - Retirada na loja ou a transportadora que vai coletar' };
-  if (nome === 'mais' && !/^transp/.test(t)) return { ok: false, msg: 'Transportador "' + transp.trim() + '": use "Transp. Mais Acessivel" (escolha na lista ao digitar)' };
+  if (nome === 'mais' && !/^transp/.test(t)) return { ok: false, copiar: 'Transp. Mais Acessivel', msg: 'Transportador "' + transp.trim() + '" está errado. O padrão é "Transp. Mais Acessivel": copie no botão abaixo, cole no campo Transportador e escolha na lista.' };
   if (mod !== 'R' && mod !== 'D') return { ok: false, msg: 'Frete por conta: use CIF ou FOB' };
   if (nome === 'transp' && !t.replace(/\b(cif|fob|frete|por conta|do|da|de)\b/g, '').replace(/[^a-z0-9]/g, ''))
     return { ok: false, msg: 'Transportador "' + transp.trim() + '" não é um nome: informe a transportadora que vai coletar (ou Cortesia / Transp. Mais Acessivel / FOB - Retirada na loja)' };
@@ -261,6 +261,105 @@ async function cadConfirmar(req) {
   return { ok: true, alterou: mudou, responsavel: selo.u };
 }
 
+// ====================== 🏢 DADOS PARA A BARUC (v3.0.0: botão próprio, antes de montar a cotação) ======================
+function montaBaruc(c, nomeContato) {
+  c = c || {};
+  var docB = String(c.cpf_cnpj || c.cnpj || '').replace(/\D/g, '');
+  return {
+    razao: c.nome || nomeContato || '', fantasia: c.fantasia || '',
+    doc: docB.length === 14 ? docB.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : docB.length === 11 ? docB.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : (c.cpf_cnpj || c.cnpj || ''),
+    tipoDoc: docB.length === 11 ? 'CPF' : 'CNPJ',
+    celular: String(c.celular || '').trim(), fone: String(c.fone || '').trim(),
+    email: String(c.email || '').split(/[;,\s]+/).filter(Boolean).join('; '),
+    contato: fld('contato_ac'), vendedor: fld('nomeVendedor'), numero: fld('numeroProposta')
+  };
+}
+async function dadosBaruc() {
+  var idContato = fld('idContato'), nomeContato = fld('contato');
+  if (vazio(idContato) || idContato === '0') return { ok: false, erro: 'Escolha o cliente na proposta primeiro (selecione da lista, não digite só o nome).' };
+  var H = { Accept: 'application/json' }, c = null, falha = '';
+  // 1º o cadastro completo; se o Bling recusar (ex.: HTTP 400), tenta a ficha da tela de edição
+  for (var u of ['/Api/v3/contatos/' + idContato, '/Api/v3/contatos/listagem/' + idContato]) {
+    try {
+      var x = await fetch(u, { credentials: 'include', headers: H });
+      if (!x.ok) { falha = 'HTTP ' + x.status; continue; }
+      var d = ((await x.json()) || {}).data;
+      if (d && (d.id || d.nome)) { c = d; break; }
+      falha = 'resposta sem cadastro';
+    } catch (e) { falha = 'sem conexão'; }
+  }
+  return { ok: true, baruc: montaBaruc(c, nomeContato), falha: c ? '' : falha };
+}
+
+// ====================== 📌 CHECK PENDENTE FIXO NO TOPO (v3.0.0) ======================
+// Check com erro fica minimizado e destacado no topo da página da proposta até o colaborador corrigir
+// e conferir de novo. Só some quando o check der 100%.
+var CKP_KEY = 'ckPendentes';
+function ckpLer() { return new Promise(function(ok) { try { chrome.storage.local.get([CKP_KEY], function(o) { void chrome.runtime.lastError; ok((o && o[CKP_KEY]) || {}); }); } catch (e) { ok({}); } }); }
+function ckpGravar(m) { try { chrome.storage.local.set({ [CKP_KEY]: m }); } catch (e) {} }
+async function ckpAtualizar(res) {
+  if (!res || !res.numeroProposta) return;
+  var m = await ckpLer(), n = String(res.numeroProposta);
+  Object.keys(m).forEach(function(k) { if (Date.now() - (m[k].ts || 0) > 15 * 864e5) delete m[k]; }); // limpa antigos
+  if (res.erros > 0) {
+    m[n] = { numero: n, ts: Date.now(), erros: (res.itens || []).filter(function(i) { return i.status === 'erro'; })
+      .map(function(i) { return { campo: i.campo, msg: i.msg, copiar: i.copiar || '', cad: !!i.cad }; }) };
+    ckpGravar(m); ckpDesenhar(m[n], false);
+  } else {
+    var tinha = !!m[n]; delete m[n]; ckpGravar(m);
+    if (tinha || document.getElementById('maCkPend')) ckpDesenhar(null, true);
+  }
+}
+var _ckpAberto = false;
+function ckpEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function ckpDesenhar(p, okAgora) {
+  var el = document.getElementById('maCkPend');
+  if (!p && !okAgora) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'maCkPend';
+    el.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483646;width:min(560px,94vw);font:13px/1.4 Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.35);border-radius:10px;overflow:hidden';
+    document.body.appendChild(el);
+  }
+  if (okAgora) {
+    el.innerHTML = '<div style="background:#15803d;color:#fff;padding:10px 14px;font-weight:700">✅ Proposta completa — check 100%. Pode enviar ao cliente.</div>';
+    setTimeout(function() { var e = document.getElementById('maCkPend'); if (e && e.textContent.indexOf('100%') > -1) e.remove(); }, 4000);
+    return;
+  }
+  var n = p.erros.length;
+  var lista = p.erros.map(function(e, i) {
+    return '<div style="padding:8px 12px;border-top:1px solid #fecaca;background:#fff;color:#1f2937"><b style="color:#b91c1c">❌ ' + ckpEsc(e.campo) + '</b>' +
+      (e.msg ? '<div style="font-size:12px;color:#4b5563">' + ckpEsc(e.msg) + '</div>' : '') +
+      (e.cad ? '<div style="font-size:11.5px;color:#92400e;margin-top:2px">Responda pela extensão: ✅ Check Proposta.</div>' : '') +
+      (e.copiar ? '<button data-ckcopiar="' + i + '" style="margin-top:5px;padding:5px 10px;border:1px solid #2563eb;border-radius:6px;background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:12px;cursor:pointer">📋 Copiar "' + ckpEsc(e.copiar) + '"</button>' : '') +
+      '</div>';
+  }).join('');
+  el.innerHTML =
+    '<div id="maCkTopo" style="background:#b91c1c;color:#fff;padding:9px 14px;display:flex;align-items:center;gap:10px;cursor:pointer">' +
+      '<span style="font-size:16px">⚠️</span><div style="flex:1"><b>Proposta Nº ' + ckpEsc(p.numero) + ': falta' + (n > 1 ? 'm ' : ' ') + n + ' ' + (n > 1 ? 'itens' : 'item') + ' no check</b>' +
+      '<div style="font-size:11.5px;opacity:.9">Corrija, salve e confira de novo. Este aviso só some com o check 100%.</div></div>' +
+      '<span style="font-weight:700">' + (_ckpAberto ? '▴ minimizar' : '▾ ver') + '</span></div>' +
+    (_ckpAberto ? '<div style="max-height:55vh;overflow:auto">' + lista + '</div>' +
+      '<div style="background:#fff;padding:8px 12px;border-top:1px solid #fecaca"><button id="maCkRe" style="width:100%;padding:8px;border:none;border-radius:6px;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer">🔄 Conferir de novo</button></div>' : '');
+  el.querySelector('#maCkTopo').onclick = function() { _ckpAberto = !_ckpAberto; ckpDesenhar(p, false); };
+  el.querySelectorAll('[data-ckcopiar]').forEach(function(b) {
+    b.onclick = function() { var tx = p.erros[+b.getAttribute('data-ckcopiar')].copiar; navigator.clipboard.writeText(tx).then(function() { b.textContent = '✅ Copiado! Cole no campo'; }).catch(function() { b.textContent = '⚠️ Não consegui copiar'; }); };
+  });
+  var re = el.querySelector('#maCkRe');
+  if (re) re.onclick = function() {
+    re.disabled = true; re.textContent = '⏳ Conferindo...';
+    checarProposta().then(function(r) { registrarCheck(r); return ckpAtualizar(r); }).catch(function() { re.disabled = false; re.textContent = '⚠️ Falhou — tente de novo'; });
+  };
+}
+// mostra de novo o aviso quando a proposta pendente for aberta (o Bling troca de tela sem recarregar)
+setInterval(async function() {
+  if (!/orcamentos\.php/.test(location.pathname)) { ckpDesenhar(null, false); return; }
+  var n = fld('numeroProposta'), el = document.getElementById('maCkPend');
+  if (!n || !/#(edit|add)/.test(location.hash)) { if (el && el.textContent.indexOf('100%') === -1) el.remove(); return; }
+  var m = await ckpLer();
+  if (m[n]) { if (!el || el.textContent.indexOf('Nº ' + n + ':') === -1) ckpDesenhar(m[n], false); }
+  else if (el && el.textContent.indexOf('100%') === -1) el.remove();
+}, 2000);
+
 async function checarProposta() {
   await aguardarFormulario();
   var r = [];
@@ -304,20 +403,7 @@ async function checarProposta() {
       }
     }
   }
-  var itB = item('Cliente', 'Lembrete: cadastro na Baruc', 'aviso', 'Confirme se o cliente já está cadastrado na Baruc. Se não estiver, copie os dados e mande para a Jéssica.');
-  // v2.7.0: dados prontos para copiar e mandar à Jéssica cadastrar na Baruc
-  if (c) {
-    var docB = String(c.cpf_cnpj || '').replace(/\D/g, '');
-    itB.baruc = {
-      razao: c.nome || nomeContato || '', fantasia: c.fantasia || '',
-      doc: docB.length === 14 ? docB.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') : docB.length === 11 ? docB.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : (c.cpf_cnpj || ''),
-      tipoDoc: docB.length === 11 ? 'CPF' : 'CNPJ',
-      celular: String(c.celular || '').trim(), fone: String(c.fone || '').trim(),
-      email: String(c.email || '').split(/[;,\s]+/).filter(Boolean).join('; '),
-      contato: fld('contato_ac'), vendedor: fld('nomeVendedor'), numero: fld('numeroProposta')
-    };
-  } else itB.baruc = { razao: nomeContato || '', contato: fld('contato_ac'), vendedor: fld('nomeVendedor'), numero: fld('numeroProposta') };
-  r.push(itB);
+  // v3.0.0: os dados para a Baruc saem pelo botão próprio (antes da cotação), não mais pelo check
 
   // ---------- Dados gerais ----------
   r.push(vazio(fld('contato_ac'))
@@ -397,7 +483,9 @@ async function checarProposta() {
   r.push(vazio(transp)
     ? item('Transporte', 'Transportador', 'erro', 'Informe o transportador')
     : item('Transporte', 'Transportador', 'ok', transp));
-  r.push(item('Transporte', 'Frete (transportador × CIF/FOB × valor)', rf.ok ? 'ok' : 'erro', rf.msg));
+  var itF = item('Transporte', 'Frete (transportador × CIF/FOB × valor)', rf.ok ? 'ok' : 'erro', rf.msg);
+  if (rf.copiar) itF.copiar = rf.copiar;
+  r.push(itF);
 
   // ---------- Entrega em endereço diferente do cadastro ----------
   var cbEntrega = document.getElementById('etiqueta_mostrar') || document.querySelector('[name="etiqueta_mostrar"]');
@@ -684,9 +772,13 @@ chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
   }
   if (request.action === 'checkProposta') {
     checarProposta()
-      .then(function(res) { registrarCheck(res); sendResponse(res); })
+      .then(function(res) { registrarCheck(res); ckpAtualizar(res); sendResponse(res); })
       .catch(function(e) { sendResponse({ falha: String(e) }); });
     return true; // resposta assíncrona
+  }
+  if (request.action === 'dadosBaruc') {
+    dadosBaruc().then(sendResponse).catch(function(e) { sendResponse({ ok: false, erro: String(e.message || e) }); });
+    return true;
   }
   if (request.action === 'ping') { sendResponse({ ok: true }); return true; }
   // v2.9.2: o popup decide se o DIFAL é nosso (abre o app) ou do cliente (mostra só um aviso)
