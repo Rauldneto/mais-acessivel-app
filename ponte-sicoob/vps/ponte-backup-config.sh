@@ -39,7 +39,7 @@ handle @backup {
 EOC
 )
 chgrp caddy /etc/caddy/backup.d/backup.caddy
-caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null; chown -R caddy:caddy /var/log/caddy; systemctl reload caddy
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null; chown -R caddy:caddy /var/log/caddy; systemctl restart caddy   # o Caddyfile usa "admin off": reload não funciona
 systemctl enable --now ponte-backup.timer >/dev/null
 echo "   Fazendo o primeiro backup agora (pode levar alguns minutos)…"
 if systemctl start ponte-backup.service; then cat /var/backups/mais-acessivel/status.json; echo; echo "✔ Backup configurado: todo dia às 12h e 19h, ficam os 2 mais novos."
