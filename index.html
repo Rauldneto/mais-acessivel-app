@@ -6370,7 +6370,13 @@ async function dspBlingServidor(op,dados){
     throw new Error(er);}
   return r;
 }
-function dspBling(op,dados,tmo){
+function dspBling(op,dados,tmo){ // se a extensão recusar por validação, tenta pela API oficial (servidor), que também diz qual campo está errado
+  if(dspViaServidor())return dspBlingServidor(op,dados);
+  return dspBlingExt(op,dados,tmo).catch(function(e){
+    if(op==='lancar'&&/valida/i.test(String(e&&e.message)))return dspBlingServidor(op,dados).catch(function(e2){throw new Error('O Bling recusou o lançamento: '+String(e2.message||e2).replace(/^Bling \d+:\s*/,''));});
+    throw e;});
+}
+function dspBlingExt(op,dados,tmo){
   if(dspViaServidor())return dspBlingServidor(op,dados);
   return new Promise(function(res,rej){
     var id='fin'+Date.now()+Math.random().toString(36).slice(2,7);
@@ -7808,7 +7814,13 @@ function frtBaixaPadrao(f){var m=(frtCfg().baixaPorForma)||{};if(f.formaId&&m[f.
 function frtExtDupOk(){return frtExtNum()>=2000005;}
 function frtExtOk(){var v=frtExtVer();return !!v&&v.split('.').map(Number).reduce(function(a,n,i){return a+n*Math.pow(1000,2-i);},0)>=2000004;}
 function frtViaServidor(){return !frtExtOk();}
-function frtBling(op,dados){
+function frtBling(op,dados,tmo){ // se a extensão recusar por validação, tenta pela API oficial (servidor), que também diz qual campo está errado
+  if(frtViaServidor())return dspBlingServidor(op,dados);
+  return frtBlingExt(op,dados,tmo).catch(function(e){
+    if(op==='lancar'&&/valida/i.test(String(e&&e.message)))return dspBlingServidor(op,dados).catch(function(e2){throw new Error('O Bling recusou o lançamento: '+String(e2.message||e2).replace(/^Bling \d+:\s*/,''));});
+    throw e;});
+}
+function frtBlingExt(op,dados){
   if(frtViaServidor())return dspBlingServidor(op,dados); // celular: API oficial do Bling pelo servidor
   return new Promise(function(res,rej){
     var id='fin'+Date.now()+Math.random().toString(36).slice(2,7);

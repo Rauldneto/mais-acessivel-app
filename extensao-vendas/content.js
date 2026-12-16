@@ -954,7 +954,8 @@ async function finLancar(d) {
   var r = await finJson('/Api/v3/contas/pagar', { method: 'POST', body: JSON.stringify(body) });
   var id = r.json && r.json.data && r.json.data.id;
   if (r.ok && id) return { ok: true, id: id };
-  var msg = (r.json && r.json.error && (r.json.error.description || r.json.error.message)) || ('O Bling respondeu ' + r.status + ' sem confirmar o lançamento. Confira no Contas a Pagar antes de tentar de novo.');
+  var er = r.json && r.json.error, cps = er && er.fields && er.fields.length ? er.fields.map(function(x) { return (x.element ? x.element + ': ' : '') + (x.msg || x.message || ''); }).join('; ') : '';
+  var msg = (er && ((er.description || er.message || '') + (cps ? ' (' + cps + ')' : ''))) || ('O Bling respondeu ' + r.status + ' sem confirmar o lançamento. Confira no Contas a Pagar antes de tentar de novo.');
   return { ok: false, erro: msg };
 }
 // Baixa (marca como paga) uma conta a pagar já lançada. Confere depois se o Bling mudou a situação para paga.
