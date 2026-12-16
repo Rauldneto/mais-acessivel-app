@@ -10,6 +10,9 @@ on:
     branches: [main]
     paths:
       - 'extensao-vendas/**'
+      - 'extensao-vendas-teste/**'
+      - 'index.html'
+      - 'index-teste.html'
   workflow_dispatch:
 
 permissions:
@@ -26,16 +29,22 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 400
+      - name: Versão só do Raul recebe o que mudou no app de todos
+        if: hashFiles('index-teste.html') != ''
+        run: python3 testes/canal.py sincronizar || echo "::warning::Conflito ao sincronizar a versão pendente do Raul; resolver à mão (testes/canal.py)."
       - name: Atualizar o app
         run: python3 testes/empacotar-extensao.py
       - name: Gravar
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- index.html; then echo "Nada a mudar."; exit 0; fi
+          if git diff --quiet && [ -z "$(git status --porcelain)" ]; then echo "Nada a mudar."; exit 0; fi
           VER=$(python3 -c "import json;print(json.load(open('extensao-vendas/manifest.json'))['version'])")
           git config user.name "Empacotar extensão"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -am "App: extensão v$VER embutida (aviso de atualização e botão Atualizar)"
+          git add -A index.html index-teste.html canal-teste.json extensao-vendas-teste 2>/dev/null || git add -A
+          git commit -q -m "App: extensão v$VER embutida / versão só do Raul sincronizada"
           for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
           gh api -X POST "repos/${{ github.repository }}/pages/builds" >/dev/null && echo "Site em atualização."

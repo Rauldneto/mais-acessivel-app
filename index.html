@@ -8,6 +8,12 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8"/><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/><meta http-equiv="Pragma" content="no-cache"/><meta http-equiv="Expires" content="0"/>
+<script>/* CANAL DE TESTE (NAO REMOVER): no computador do admin com ma_canal=teste, abre a versao pendente (index-teste.html)
+   no MESMO endereco; os demais continuam nesta. Ver CLAUDE.md "Alterar todos ou so o seu". */
+(function(){if(window.MA_CANAL)return;var t=false;try{t=localStorage.getItem('ma_canal')==='teste'&&!/[?&]canal=normal/.test(location.search);}catch(e){}
+if(!t)return;try{var x=new XMLHttpRequest();x.open('GET','index-teste.html?v='+Date.now(),false);x.send();
+if(x.status===200&&x.responseText.indexOf('\x3c!-- MA_VERSAO'+'_TESTE:')>=0){var h=x.responseText,i=h.search(/<head[^>]*>/i);if(i<0)return;h=h.slice(i).replace(/^<head[^>]*>/i,'');
+window.MA_CANAL='teste';document.write(h+'<plaintext style="display:none">');}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Mais Acessível App</title>
 <style>
@@ -1110,21 +1116,55 @@ var STATE={
 };
 
 // ── AVISO DE NOVA VERSÃO: compara o código em uso com o publicado ──
+// Canal de teste: no admin, ma_canal fica 'teste' (sai só se ele clicar em "voltar à normal" → 'normal').
+// Com mudanças pendentes (index-teste.html), o app dele abre essa versão no mesmo endereço; os demais não.
 (function(){
   function meu(){var m='';Array.prototype.forEach.call(document.scripts,function(x){if(!x.src&&x.text.length>m.length)m=x.text;});return m;}
-  function checar(){
+  function canal(){try{return localStorage.getItem('ma_canal')||'';}catch(e){return '';}}
+  function setCanal(v){try{localStorage.setItem('ma_canal',v);}catch(e){}}
+  function admin(){return typeof STATE!=='undefined'&&STATE&&STATE.auth&&STATE.roleLogado==='admin';}
+  function faixa(txt,cor,acao){
     if(document.getElementById('appNovaVersao'))return;
-    fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).then(function(t){
-      if(!t)return;var d=new DOMParser().parseFromString(t,'text/html'),m='';
-      Array.prototype.forEach.call(d.querySelectorAll('script:not([src])'),function(x){if(x.textContent.length>m.length)m=x.textContent;});
-      if(!m||m===meu())return;
-      var b=document.createElement('div');b.id='appNovaVersao';
-      b.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:#d97706;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer';
-      b.textContent='🔄 Nova versão do app disponível — clique aqui para atualizar';
-      b.onclick=function(){location.reload();};document.body.appendChild(b);
-    }).catch(function(){});
+    var b=document.createElement('div');b.id='appNovaVersao';
+    b.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99999;background:'+(cor||'#d97706')+';color:#fff;padding:10px 16px;border-radius:10px;font:600 14px sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer';
+    b.textContent=txt;b.onclick=acao||function(){location.reload();};document.body.appendChild(b);
   }
-  setTimeout(checar,20000);setInterval(checar,180000);
+  function selo(){
+    if(window.MA_CANAL!=='teste'||document.getElementById('appSeloTeste')||!document.body)return;
+    var s=document.createElement('div');s.id='appSeloTeste';s.className='ma-noprint';
+    s.title='Este computador está usando a versão com as mudanças que ainda não foram para os colaboradores. Clique para voltar à versão normal.';
+    s.style.cssText='position:fixed;right:12px;bottom:12px;z-index:99998;background:#7c3aed;color:#fff;padding:5px 10px;border-radius:999px;font:700 12px sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.2);cursor:pointer;opacity:.92';
+    s.textContent='🧪 Versão só sua';
+    s.onclick=function(){if(confirm('Voltar à versão normal (a dos colaboradores) neste computador?\n\nPara usar de novo a versão com as mudanças, clique na faixa roxa que vai aparecer.')){setCanal('normal');location.reload();}};
+    document.body.appendChild(s);
+  }
+  function txt(u){return fetch(u+(u.indexOf('?')<0?'?':'&')+'v='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.text():'';}).catch(function(){return '';});}
+  function maior(t){var d=new DOMParser().parseFromString(t,'text/html'),m='';Array.prototype.forEach.call(d.querySelectorAll('script:not([src])'),function(x){if(x.textContent.length>m.length)m=x.textContent;});return m;}
+  function checar(){
+    selo();
+    if(document.getElementById('appNovaVersao'))return;
+    if(admin()&&!canal())setCanal('teste');
+    var emTeste=window.MA_CANAL==='teste';
+    if(emTeste||(admin()&&canal()==='teste')||(admin()&&canal()==='normal')){
+      txt('index-teste.html').then(function(t){
+        var tem=t&&t.indexOf('\x3c!-- MA_VERSAO'+'_TESTE:')>=0;
+        if(emTeste){
+          if(!tem)faixa('✅ Suas mudanças foram para todos (ou descartadas) — clique para atualizar','#15803d');
+          else if(maior(t)!==meu())faixa('🔄 Nova versão (só sua) disponível — clique para atualizar');
+          return;
+        }
+        if(tem&&canal()==='teste'){faixa('🧪 Há mudanças só para você — clique para usar','#7c3aed');return;}
+        if(tem&&canal()==='normal'){faixa('🧪 Há mudanças só para você — clique para usar neste computador','#7c3aed',function(){setCanal('teste');location.reload();});return;}
+        normal();
+      });
+      return;
+    }
+    normal();
+  }
+  function normal(){
+    txt(location.pathname).then(function(t){if(!t)return;var m=maior(t);if(!m||m===meu())return;faixa('🔄 Nova versão do app disponível — clique aqui para atualizar');});
+  }
+  setTimeout(checar,20000);setInterval(checar,180000);setTimeout(selo,1500);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)checar();});
 })();
 

@@ -3,6 +3,29 @@
 App Mais Acessível / JDFER (CNPJ 35.017.646/0001-66). Produção: https://rauldneto.github.io/mais-acessivel-app/
 (também https://maisacessivelapp.pages.dev). Fale com o Raul em português, direto e passo a passo.
 
+## "Alterar todos ou só o seu?" — PERGUNTE SEMPRE (Raul, 16/12/2026)
+
+Antes de mudar o app (`index.html`) ou a extensão (`extensao-vendas/`), pergunte ao Raul:
+**"Alterar todos ou só o seu?"** — ele escolhe a cada mudança (mudanças atrapalham quem está trabalhando).
+
+- **Só o seu** (versão pendente, MESMO endereço, sem tela de teste):
+  1. `git fetch --depth=400 origin main` e `python3 testes/canal.py iniciar` (cria ou sincroniza `index-teste.html`,
+     `extensao-vendas-teste/` e `canal-teste.json`).
+  2. Faça a mudança em **`index-teste.html`** e/ou **`extensao-vendas-teste/`** (suba a versão do manifest dela).
+     NÃO mexa em `index.html`/`extensao-vendas/` nesse caso.
+  3. `python3 testes/empacotar-extensao.py`, commit e push.
+  O carregador no topo do `index.html` abre o `index-teste.html` no navegador do **admin** (localStorage `ma_canal=teste`,
+  ligado sozinho no login de admin; selo roxo "🧪 Versão só sua" no canto, clique = voltar à normal). Os colaboradores
+  continuam no `index.html` e na extensão `extensao-vendas/` (o aviso da extensão no GitHub lê só essa).
+- **Alterar todos** (ou "pode publicar"): `python3 testes/canal.py publicar` (junta a pendente com o que mudou no app de
+  todos e apaga a pendente), `python3 testes/empacotar-extensao.py`, commit e push. Sem pendente: mude `index.html` direto.
+- Mudança direto em `index.html` com pendente aberta (rotinas, "publica já"): o workflow `empacotar-extensao.yml` roda
+  `canal.py sincronizar` e leva a mudança para a versão do Raul. Conflito = aviso no Actions; resolver à mão.
+- `python3 testes/canal.py status` mostra se há pendente; `descartar` joga fora.
+- Os **dados** (Firebase/Worker) são os mesmos nas duas versões: mudança que grava/lê diferente afeta todos — avise antes.
+  Workers (`worker-*.js`), `ponte-sicoob/`, `ponto/`, `pagar/` e `site/` não têm versão "só do Raul".
+- Rotinas automáticas (Google Ads, orgânico, chamados) não perguntam: seguem como estão.
+
 ## Integração Sicoob — LEIA ANTES DE MEXER (mudou em 13/12/2026)
 
 Todo o tráfego com o Sicoob (PIX, cobrança/retorno de boletos, extrato, pagamentos/DDA) sai por um
