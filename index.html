@@ -4245,7 +4245,9 @@ function chtVigiar(){
   var checar=function(){
     if(!STATE.auth)return;
     var eu=rppUsuario();
-    if(CHT.eu!==eu){CHT.eu=eu;CHT.caixa={};CHT.avisados={};CHT.sel=null;CHT.com=null;CHT.users=null;}
+    if(CHT.eu!==eu){CHT.eu=eu;CHT.caixa={};CHT.avisados={};CHT.sel=null;CHT.com=null;CHT.users=null;
+      // lembra entre recarregamentos quais mensagens já viraram aviso (senão o card volta toda vez que atualiza a página)
+      try{CHT.avisados=JSON.parse(localStorage.getItem('chtAvisados_'+chtK(eu))||'{}')||{};}catch(e){CHT.avisados={};}}
     chtCarregarUsers().catch(function(){}).then(function(){return chtGetCaixa();}).then(function(cx){
       var novas=[];
       Object.keys(cx).forEach(function(conv){
@@ -4253,6 +4255,7 @@ function chtVigiar(){
         if(chtConvAberta()&&conv===CHT.sel)return;
         if(CHT.avisados[conv]!==c.ultT){CHT.avisados[conv]=c.ultT;c.conv=conv;novas.push(c);}
       });
+      if(novas.length){try{localStorage.setItem('chtAvisados_'+chtK(eu),JSON.stringify(CHT.avisados));}catch(e){}}
       if(chtConvAberta())chtAbrirConversa(CHT.sel,CHT.com,true);
       chtBadge();
       if(STATE.modulo==='mod25')chtDrawLista();
