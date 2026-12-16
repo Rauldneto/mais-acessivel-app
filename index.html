@@ -26986,14 +26986,25 @@ function abrirLancarFinanceiro(c,onSaved){
     nomeClienteDaCotacao().then(function(nm){dados.obs=montaObs(nm||'');
       // o histórico é o texto que vai para o Bling: leva o nome do cliente junto
       if(nm&&!/Cliente:/i.test(dados.historico||'')){var hh=String(dados.historico||'');dados.historico=/Orçamento [^|]+/.test(hh)?hh.replace(/(Orçamento [^|]+?)(\s*\||$)/,'$1 | Cliente: '+nm+'$2'):(hh+(hh?' | ':'')+'Cliente: '+nm);}
-    }).then(function(){return fetch(url,{cache:'no-store'});}).then(function(x){return x.ok?x.json():Promise.reject(new Error('HTTP '+x.status));}).then(function(ex){
+    }).then(function(){
+      // confere só o status (e, se já lançado, as pendências): quem não é admin não pode ler o frete inteiro
+      var base=FIREBASE_DB+'/financeiro/fretes/'+chave;
+      function lerCampo(cp){return fetch(base+'/'+cp+'.json',{cache:'no-store'}).then(function(x){
+        if(x.status===401||x.status===403)throw new Error('HTTP '+x.status+' — sem permissão para conferir o frete; avise o Raul para publicar as regras novas do banco');
+        return x.ok?x.json():Promise.reject(new Error('HTTP '+x.status));});}
+      return lerCampo('status').then(function(st){
+        if(st===null||st===undefined)return null;
+        if(st!=='lancado')return {status:st};
+        return lerCampo('pendencias').then(function(pd){return {status:st,pendencias:pd||[]};});
+      });
+    }).then(function(ex){
       if(ex&&ex.status==='lancado'){
         // já lançado no Bling: NÃO mexe nos dados lançados; registra o pedido de alteração e avisa o financeiro (aba Lançados)
         var rot={valor:'Valor',emissao:'Emissão',vencimento:'Vencimento',nf:'NF',despacho:'Coleta',obs:'Observações',fornecedor:'Transportadora',categoria:'Categoria',aVista:'À vista'};
         var difs=[];Object.keys(rot).forEach(function(k){var a=String(prev[k]==null?'':prev[k]),b2=String(d[k]==null?'':d[k]);if(k==='aVista'){a=prev[k]?'sim':'não';b2=d[k]?'sim':'não';}if(a!==b2)difs.push(rot[k]+': '+(a||'—')+' → '+(b2||'—'));});
         if(!difs.length){erroSalvar('Este frete já foi lançado no Bling e você não mudou nada. Altere o que precisa e envie de novo.');return null;}
         var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'colaborador';
-        var pend=(ex.pendencias||[]).filter(function(x){return !/^Colaborador /.test(x);});
+        var pend=(Array.isArray(ex.pendencias)?ex.pendencias:Object.values(ex.pendencias||{})).filter(function(x){return !/^Colaborador /.test(x);});
         pend.push('Colaborador '+por+' pediu alteração — '+difs.join('; '));
         return fetch(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({precisaAtualizar:true,pendencias:pend,alteracao:{em:agora,por:por,mudancas:difs,dados:dados},atualizadoEm:agora})}).then(function(x){if(!x.ok)throw new Error('HTTP '+x.status);return 'alteracao';});
       }

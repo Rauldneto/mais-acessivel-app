@@ -31,7 +31,7 @@
 - `acl/{uid}` = `'admin'` ou `'user'` (pode entrar). `aclAbas/{uid}` = `{mod2:true, ...}` (abas liberadas).
   O app grava `aclAbas` ao salvar um usuário em Configurações e refaz a lista toda sempre que o admin abre o app.
 - Nó sem regra própria (`$no`): qualquer usuário logado (Frete, Cotações, Chat, Chamados, extensão...).
-- Só admin: `rh`, `financeiro` (exceto gravar `fretes/{id}` e `emailLidos`), `formacaoPreco`, `controle` (exceto o registro de uso da IA),
+- Só admin: `rh`, `financeiro` (exceto gravar `fretes/{id}`, ler só `status` e `pendencias` de cada frete — o pop-up "Lançar financeiro" confere se já foi lançado — e `emailLidos`), `formacaoPreco`, `controle` (exceto o registro de uso da IA),
   `energiaSolar*`, `leilao_sites`, `bling_token`, `tabela_precos`, `acessos` (leitura).
 - Por aba: crédito (mod2), normas (mod7), cotação avulsa (mod4), cotação compra (mod20), frete compra (mod24),
   impostos (mod31), Google Ads/Site (mod29/mod30).
