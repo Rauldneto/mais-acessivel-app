@@ -6466,7 +6466,8 @@ function dspDupHtml(id,curto){
     '<button type="button" class="fin-btn sm" style="margin-top:6px" data-naodup="'+dspEsc(id)+'">Não é duplicado — é outra compra</button></div>';
 }
 // Só o valor impede o lançamento. O resto é pendência: lança assim mesmo e fica lembrando o que falta.
-function dspFaltas(d){if(!(d&&d.valor>0))return ['Valor'];var pg=d.pagamentos;if(pg&&pg.length>1&&pg.some(function(p){return !(p.valor>0)||!p.data;}))return ['Valor e data de cada pagamento'];return [];}
+var DSP_FALTA_LEIT='Leitura automática falhou: toque em "Ler de novo" ou marque "Conferi tudo à mão"';
+function dspFaltas(d){if(d&&d.leituraErro&&!d.leituraConferida)return [DSP_FALTA_LEIT];if(!(d&&d.valor>0))return ['Valor'];var pg=d.pagamentos;if(pg&&pg.length>1&&pg.some(function(p){return !(p.valor>0)||!p.data;}))return ['Valor e data de cada pagamento'];return [];}
 var DSP_SEM_FORN='FORNECEDOR A IDENTIFICAR';
 function dspPendencias(d){var p=[];if(!d)return p;var fn=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'';
   if(d.fornCand&&d.fornCand.length&&!d.contato)p.push('Escolher fornecedor no Bling');
@@ -6769,7 +6770,7 @@ function dspBindPag(){
 }
 async function dspSalvarForm(quieto){
   var f=dspLerCampos();if(!f||!DSP.sel)return false;
-  var campos=['fornecedor','contato','valor','emissao','vencimento','competencia','numeroDocumento','historico','formaId','contaId','categoria','parcelas','pagamentos','parcelado'];
+  var campos=['fornecedor','contato','valor','emissao','vencimento','competencia','numeroDocumento','historico','formaId','contaId','categoria','parcelas','pagamentos','parcelado','leituraConferida'];
   var upd={atualizadoEm:Date.now(),editadoEm:Date.now()};campos.forEach(function(k){upd[k]=f[k]===undefined?null:f[k];});
   try{await dspFb('despesas/'+DSP.sel,{method:'PATCH',body:upd});DSP.desp[DSP.sel]=Object.assign({},DSP.desp[DSP.sel],upd);f._editado=false;
     if(!quieto){DSP.msg='Salvo. Continua em Pendentes.';DSP.msgTipo='ok';}return true;}
@@ -6889,6 +6890,7 @@ async function dspLancarCore(id,f,passo){
   DSP_TRAVA[id]=1;try{return await dspLancarCore2(id,f,passo);}finally{delete DSP_TRAVA[id];}
 }
 async function dspLancarCore2(id,f,passo){
+  if(f&&f.leituraErro&&!f.leituraConferida)throw new Error('a leitura automática desta despesa falhou. Ela fica pendente até você tocar em "Ler de novo" ou marcar "Conferi tudo à mão".');
   passo=passo||function(){};
   // nunca lançar a mesma despesa duas vezes: confere no Firebase se já tem ID do Bling
   try{var atual=await dspFb('despesas/'+id);if(atual&&(atual.blingId||atual.status==='lancado')){if(DSP.desp[id])Object.assign(DSP.desp[id],atual);throw new Error('Esta despesa já foi lançada no Bling (ID '+(atual.blingId||'?')+').');}}catch(e){if(/já foi lançada/.test(e.message))throw e;}
@@ -7411,7 +7413,7 @@ function dspHtmlFormCard(f,mob,ext){
   var lan=DSP.desp[DSP.sel].status==='lancado';var pnd=lan?(DSP.desp[DSP.sel].pendencias||[]):[];
   var h='<div class="fin-card">'+(lan?'<div class="fin-msg '+(pnd.length?'warn':'ok')+'" style="display:block"><b>✓ Já lançado no Bling'+(f.blingId?' (ID '+dspEsc(f.blingId)+')':'')+'.</b>'+(pnd.length?' Ainda falta: <b>'+dspEsc(pnd.join(', '))+'</b>. Complete aqui e clique em <b>Atualizar no Bling</b>, ou corrija direto no Bling e clique em <b>Já resolvi</b>.':'')+'</div>':'')+(lendo||lan?'':dspDupHtml(DSP.sel,false))+
    (lendo?'<div class="fin-msg info">⏳ A IA está lendo este comprovante. Os campos se preenchem sozinhos em alguns segundos.</div>':'')+
-   (f.leituraErro?'<div class="fin-msg warn">'+dspEsc(f.leituraErro)+'</div>':'')+
+   (f.leituraErro?'<div class="fin-msg '+(f.leituraConferida?'info':'err')+'" style="display:block"><b>⚠️ '+dspEsc(f.leituraErro)+'</b><div style="margin-top:4px">Enquanto isso, esta despesa <b>não vai para o Bling</b>: fica pendente aqui.</div><label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:700;cursor:pointer"><input type="checkbox" id="fLeitOk"'+(f.leituraConferida?' checked':'')+'> Conferi tudo à mão (valor, data, fornecedor e histórico): pode lançar</label></div>':'')+
    (f.obs?'<div class="fin-msg info">Observação de quem enviou: '+dspEsc(f.obs)+'</div>':'')+
    (f.obsNfe&&f.nfe55Em?'<div class="fin-msg warn">'+dspEsc(f.obsNfe)+'</div>':'')+
    '<div class="fin-sec"><p class="fin-st">Comprovante <span class="fin-mu">'+(f.nFotos?f.nFotos+' imagem(ns) · toque para ampliar':'')+'</span></p><div class="fin-fotos" id="dspFotos"></div>'+
@@ -7452,6 +7454,7 @@ function dspHtmlFormCard(f,mob,ext){
   return h;
 }
 function dspBindConferencia(){
+  var lo=dspEl('fLeitOk');if(lo)lo.onchange=function(){dspLerCampos();DSP.form.leituraConferida=lo.checked||null;DSP.form._editado=true;dspSalvarForm(true).then(function(){dspDraw();});};
   dspBindAnexar();dspBindJuntar();dspBindPag();
   DSP.root.querySelectorAll('[data-dup]').forEach(function(b){b.onclick=function(e){e.preventDefault();if(DSP.form&&DSP.form._editado)dspSalvarForm(true);if(DSP.mob)dspMobAbrir(b.dataset.dup);else dspAbrir(b.dataset.dup);};});
   dspBindLista();var cf=dspEl('dspConfNovo');if(cf)cf.onclick=dspConferirTudo;var ic=dspEl('dspIrCap');if(ic)ic.onclick=function(){DSP.tela='captura';dspDraw();};
