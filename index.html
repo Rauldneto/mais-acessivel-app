@@ -6214,6 +6214,96 @@ if((location.hash||'')==='#celular'){STATE.modulo='mod14';DSP.forcarMob=true;}
 if((location.hash||'')==='#compartilhado'){STATE.modulo='mod14';DSP.forcarMob=true;DSP.compartilhado=true;DSP.mtela='enviar';history.replaceState(null,'',location.pathname+'#celular');}
 // Registra o service worker que recebe comprovantes compartilhados (Android: Compartilhar -> Despesas)
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});}catch(_e){}
+// ===================== ✅ "MARCAR COMO LIDO" EM TODAS AS NOTIFICAÇÕES (Raul, 15/12/2026) =====================
+// 1) Notificação do Windows/Chrome: qualquer "new Notification(...)" do app passa por aqui e vira notificação do
+//    service worker com o botão "✅ Marcar como lido" (+ "Abrir no app"), fica na tela até confirmar e leva a frase abaixo.
+// 2) Avisos na tela do app (.rpp-toast e .tef-toast): ganham o botão + a frase; o ✕ some (sai só confirmando ou abrindo).
+// Quem confirmou e quando: Firebase notifLidas/{usuario}/{push} = {t, u, tit, txt, origem: tela|computador}.
+var NOTIF_FRASE='Ao marcar como lido, você confirma que viu este aviso e fica responsável por ele.';
+function notifRegistrarLido(tit,txt,origem,quem,quando){
+  try{var eu=String(STATE.usuarioLogado||quem||'').trim();if(!eu)return Promise.resolve(false);
+    return fetch(FIREBASE_DB+'/notifLidas/'+encodeURIComponent(chtK(eu))+'.json',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({t:quando||Date.now(),u:eu,tit:String(tit||'').replace(/\s+/g,' ').trim().slice(0,160),txt:String(txt||'').replace(/\s+/g,' ').trim().slice(0,300),origem:origem||'tela'})})
+      .then(function(r){return r.ok;}).catch(function(){return false;});
+  }catch(e){return Promise.resolve(false);}
+}
+// confirmações feitas na notificação do computador (o service worker guarda; o app grava no banco com o login)
+async function notifEnviarPendentes(){
+  if(!STATE.auth||!('caches' in window))return;
+  try{var c=await caches.open('push-cfg'),r=await c.match('./notif-lidas');if(!r)return;var l=JSON.parse(await r.text())||[];if(!l.length)return;
+    await c.delete('./notif-lidas');var sobra=[];
+    for(var i=0;i<l.length;i++){var ok=await notifRegistrarLido(l[i].tit,l[i].txt,'computador',l[i].u,l[i].t);if(!ok)sobra.push(l[i]);}
+    if(sobra.length){var r2=await c.match('./notif-lidas'),l2=r2?JSON.parse(await r2.text())||[]:[];await c.put('./notif-lidas',new Response(JSON.stringify(sobra.concat(l2).slice(-200))));}
+  }catch(e){}
+}
+setInterval(notifEnviarPendentes,60e3);setTimeout(notifEnviarPendentes,6000);
+function notifSw(){
+  try{if(!('serviceWorker' in navigator)||location.protocol!=='https:')return Promise.resolve(null);
+    return navigator.serviceWorker.getRegistration('./').then(function(r){
+      if(r&&r.active)return r;
+      if(!r)navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});
+      return Promise.race([navigator.serviceWorker.ready,new Promise(function(ok){setTimeout(function(){ok(null);},4000);})]);
+    }).catch(function(){return null;});
+  }catch(e){return Promise.resolve(null);}
+}
+(function(){
+  var N=window.Notification;if(!N||N.__ma)return;
+  var mapa={};
+  function MaNotif(tit,o){
+    o=o||{};var corpo=String(o.body||''),nat=null;
+    var tag=o.tag||('ma-'+Date.now()+'-'+Math.random().toString(36).slice(2,7));
+    var fake={title:tit,body:corpo,tag:tag,onclick:null,onclose:null,onshow:null,onerror:null,
+      addEventListener:function(ev,fn){if(ev==='click')fake.onclick=fn;},removeEventListener:function(){},
+      close:function(){try{if(nat)nat.close();}catch(e){}notifSw().then(function(r){if(r)r.getNotifications({tag:tag}).then(function(l){l.forEach(function(n){n.close();});});});}};
+    mapa[tag]=fake;var ks=Object.keys(mapa);if(ks.length>60)delete mapa[ks[0]];
+    var op={body:(corpo?corpo+'\n':'')+'✅ '+NOTIF_FRASE,tag:tag,renotify:true,icon:o.icon||'logo.jpg',requireInteraction:true};
+    notifSw().then(function(r){
+      if(!r||!r.showNotification)throw 0;
+      return r.showNotification(tit,Object.assign({},op,{actions:[{action:'lido',title:'✅ Marcar como lido'},{action:'abrir',title:'Abrir no app'}],
+        data:{tipo:'maNotif',tag:tag,tit:String(tit||''),txt:corpo,url:location.href.split('#')[0]}}));
+    }).catch(function(){   // sem service worker: notificação simples (sem botão), confirmação fica no aviso da tela
+      try{nat=new N(tit,op);nat.onclick=function(e){if(fake.onclick)fake.onclick.call(fake,e);};}catch(e){}});
+    return fake;
+  }
+  Object.defineProperty(MaNotif,'permission',{get:function(){return N.permission;}});
+  MaNotif.requestPermission=function(){return N.requestPermission.apply(N,arguments);};
+  MaNotif.__ma=true;MaNotif.__orig=N;MaNotif.__mapa=mapa;
+  window.Notification=MaNotif;
+  try{if(navigator.serviceWorker)navigator.serviceWorker.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.tipo==='maNotifLido'){notifEnviarPendentes();return;}
+    if(d.tipo==='maNotif'){var f=mapa[d.tag];try{window.focus();}catch(x){}if(f&&typeof f.onclick==='function')try{f.onclick.call(f,{});}catch(x){}}
+  });}catch(e){}
+})();
+// ---- avisos na tela do app ----
+function notifToastPreparar(el){
+  if(!el||el.id==='pushPede'||el.querySelector('.ma-lido'))return;
+  el.classList.add('ma-tem-lido');
+  var f=document.createElement('div');f.className='ma-lido';
+  f.innerHTML='<button type="button" class="ma-lido-b">✅ Marcar como lido</button><div class="ma-lido-f">'+NOTIF_FRASE+'</div>';
+  f.querySelector('button').onclick=function(ev){
+    ev.stopPropagation();
+    var h=el.querySelector('.rpp-toast-h,h4'),b=el.querySelectorAll('.rpp-toast-b,p'),tx=[];
+    for(var i=0;i<b.length;i++)tx.push(b[i].textContent);
+    notifRegistrarLido(h?h.textContent.replace(/✕/g,''):'',tx.join(' · '),'tela');
+    var ok=el.querySelector('button[data-t="ok"]');   // retornos, contas em atraso, certificado: mantém o "Já vi" de cada um
+    if(ok){ok.click();return;}
+    el.remove();
+  };
+  el.appendChild(f);
+}
+(function(){
+  if(!document.getElementById('maLidoCss')){var st=document.createElement('style');st.id='maLidoCss';
+    st.textContent='.ma-lido{padding:8px 14px 12px;border-top:1px solid #eee;background:#fafafa}'+
+      '.ma-lido-b{width:100%;font:inherit;font-size:13px;font-weight:700;border-radius:9px;padding:8px 10px;cursor:pointer;border:1px solid #15803d;background:#16a34a;color:#fff}'+
+      '.ma-lido-b:hover{background:#15803d}.ma-lido-f{margin-top:6px;font-size:11px;line-height:1.35;color:#6b7280;text-align:center}'+
+      '.ma-tem-lido .rpp-toast-h>button,.ma-tem-lido h4>button,.ma-tem-lido .bt button[data-t="ok"],.ma-tem-lido .bt button[data-t="x"]{display:none!important}';
+    document.head.appendChild(st);}
+  var pend=false;
+  var varrer=function(){pend=false;var l=document.querySelectorAll('.rpp-toast,.tef-toast');for(var i=0;i<l.length;i++)notifToastPreparar(l[i]);};
+  var iniciar=function(){try{new MutationObserver(function(){if(!pend){pend=true;setTimeout(varrer,0);}}).observe(document.body,{childList:true,subtree:true});}catch(e){}varrer();};
+  if(document.body)iniciar();else document.addEventListener('DOMContentLoaded',iniciar);
+})();
 async function dspPegarCompartilhado(){
   DSP.compartilhado=false;
   try{if(!('caches' in window))return;var c=await caches.open('dsp-compartilhado');var ks=await c.keys();if(!ks.length)return;
