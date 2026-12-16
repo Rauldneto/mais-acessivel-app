@@ -7994,13 +7994,14 @@ async function frtPdf(file){var pdf=await pdfjsLib.getDocument({data:await file.
   for(var p=1;p<=Math.min(pdf.numPages,2);p++){var pg=await pdf.getPage(p);var v0=pg.getViewport({scale:1});var vp=pg.getViewport({scale:Math.min(2.2,1800/Math.max(v0.width,v0.height))});
     var c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:x,viewport:vp}).promise;out.push(c.toDataURL('image/jpeg',0.82).split(',')[1]);}
   return out;}
-async function frtAddArquivos(list){
+async function frtAddArquivos(list,via){
   FRT.pdfsNovos=FRT.pdfsNovos||[];
+  if(!FRT.fotosNovas.length)FRT.viasNovas={};FRT.viasNovas=FRT.viasNovas||{};via=via||'arquivo';
   for(var i=0;i<list.length;i++){var f=list[i];
-    try{if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){var imgs=await frtPdf(f);imgs.forEach(function(b){FRT.fotosNovas.push(b);});
+    try{if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){FRT.viasNovas.pdf=1;var imgs=await frtPdf(f);imgs.forEach(function(b){FRT.fotosNovas.push(b);});
         if(f.size<=4*1024*1024){var b64=await new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(String(fr.result).split(',')[1]);};fr.onerror=rej;fr.readAsDataURL(f);});
           FRT.pdfsNovos.push({nome:f.name||'documento.pdf',b64:b64,imgs:imgs});}}
-      else{var r=await frtRecortar(f);if(r)FRT.fotosNovas.push(r);}}
+      else{var r=await frtRecortar(f);if(r){FRT.fotosNovas.push(r);FRT.viasNovas[via]=1;}}}
     catch(e){FRT.msg='Não consegui abrir "'+(f.name||'arquivo')+'". Tente uma foto (JPG ou PNG).';FRT.msgTipo='err';}}
   if(FRT.fotosNovas.length>4){FRT.fotosNovas=FRT.fotosNovas.slice(0,4);FRT.msg='Fiquei com as 4 primeiras imagens, o máximo por frete.';FRT.msgTipo='warn';}
   frtDraw();
@@ -8285,7 +8286,7 @@ async function frtEnviar(){
   if(!FRT.fotosNovas.length||FRT.enviando)return;
   var obs=(frtEl('frtObs')||{}).value||'';
   var fts=FRT.fotosNovas.slice();var pdfs=(FRT.pdfsNovos||[]).filter(function(p){return p.imgs.some(function(x){return fts.indexOf(x)>=0;});});
-  var item={fotos:fts,obs:obs.trim(),ts:Date.now(),pdfs:pdfs.map(function(p){return {nome:p.nome,b64:p.b64};}),
+  var item={fotos:fts,vias:Object.keys(FRT.viasNovas||{}),obs:obs.trim(),ts:Date.now(),pdfs:pdfs.map(function(p){return {nome:p.nome,b64:p.b64};}),
     fotosDoPdf:fts.map(function(x,i){return pdfs.some(function(p){return p.imgs.indexOf(x)>=0;})?i:-1;}).filter(function(i){return i>=0;})};
   var hh=item.fotos[0]?await frtHash(item.fotos[0]):'';
   var ja=hh&&Object.keys(FRT.desp).filter(function(k){var d=FRT.desp[k];return d&&d.fotoHash===hh&&d.status!=='ignorado';})[0];
@@ -8299,7 +8300,7 @@ async function frtEnviar(){
 async function frtSubir(item){
   var agora=Date.now();
   var doc={status:'lendo',criadoEm:item.ts||agora,atualizadoEm:agora,criadoPor:STATE.usuarioLogado||'',origem:frtMobile()?'celular':'computador',obs:item.obs||'',nFotos:item.fotos.length,emissao:frtIso(new Date(item.ts||agora))};
-  doc.fotoHash=item.fotos[0]?await frtHash(item.fotos[0]):'';doc.nPdf=(item.pdfs||[]).length;doc.fotosDoPdf=item.fotosDoPdf||[];
+  doc.fotoHash=item.fotos[0]?await frtHash(item.fotos[0]):'';doc.nPdf=(item.pdfs||[]).length;doc.fotosDoPdf=item.fotosDoPdf||[];doc.docVia=item.vias||[];
   var r=await frtFb('fretes',{method:'POST',body:doc});var id=r.name;
   await frtFb('fretesFotos/'+id,{method:'PUT',body:item.fotos});
   if(item.pdfs&&item.pdfs.length)await frtFb('fretesPdf/'+id,{method:'PUT',body:item.pdfs});
@@ -8312,18 +8313,18 @@ async function frtFilaEnviar(){
 }
 window.addEventListener('online',function(){frtFilaEnviar();});
 // anexa a foto/PDF do CT-e a um item que veio sem imagem (ex.: do botão Lançar financeiro) e manda a IA ler
-async function frtAnexarAoItem(arquivos){
+async function frtAnexarAoItem(arquivos,via){
   var id=FRT.sel;if(!id||!FRT.desp[id]||!arquivos.length)return;
   if(FRT.form&&FRT.form._editado)await frtSalvarForm(true);
   FRT.fotosNovas=[];FRT.pdfsNovos=[];FRT.msg='Preparando o documento…';FRT.msgTipo='info';
-  await frtAddArquivos(arquivos);
+  await frtAddArquivos(arquivos,via);
   var fts=FRT.fotosNovas.slice(),pdfs=(FRT.pdfsNovos||[]).filter(function(p){return p.imgs.some(function(x){return fts.indexOf(x)>=0;});});
   if(!fts.length){FRT.msg=FRT.msg||'Não consegui abrir o arquivo.';FRT.msgTipo='err';frtDraw();return;}
   try{
     var dpdf=fts.map(function(x,i){return pdfs.some(function(p){return p.imgs.indexOf(x)>=0;})?i:-1;}).filter(function(i){return i>=0;});
     await frtFb('fretesFotos/'+id,{method:'PUT',body:fts});
     if(pdfs.length)await frtFb('fretesPdf/'+id,{method:'PUT',body:pdfs.map(function(p){return {nome:p.nome,b64:p.b64};})});
-    var upd={nFotos:fts.length,nPdf:pdfs.length,fotosDoPdf:dpdf,fotoHash:await frtHash(fts[0]),atualizadoEm:Date.now()};
+    var upd={nFotos:fts.length,nPdf:pdfs.length,fotosDoPdf:dpdf,fotoHash:await frtHash(fts[0]),docVia:Object.keys(FRT.viasNovas||{}),atualizadoEm:Date.now()};
     await frtFb('fretes/'+id,{method:'PATCH',body:upd});FRT.desp[id]=Object.assign({},FRT.desp[id],upd);
     FRT.fotosNovas=[];FRT.pdfsNovos=[];FRT.form=null;FRT.msg='Documento anexado. A IA está lendo para completar os dados.';FRT.msgTipo='ok';frtDraw();
     frtLerDespesa(id,fts,FRT.desp[id].obs);
@@ -8913,16 +8914,25 @@ function frtHtmlCaptura(){
   return h;
 }
 function frtBindCaptura(){
-  frtEl('frtCam').onchange=function(e){frtAddArquivos([].slice.call(e.target.files));e.target.value='';};
+  frtEl('frtCam').onchange=function(e){frtAddArquivos([].slice.call(e.target.files),'camera');e.target.value='';};
   frtEl('frtArq').onchange=function(e){frtAddArquivos([].slice.call(e.target.files));e.target.value='';};
   FRT.root.querySelectorAll('[data-rm]').forEach(function(b){b.onclick=function(){FRT.fotosNovas.splice(+b.dataset.rm,1);frtDraw();};});FRT.root.querySelectorAll('[data-gira]').forEach(function(b){b.onclick=function(){b.disabled=true;frtGirarNova(+b.dataset.gira);};});
   var en=frtEl('frtEnviar');if(en)en.onclick=frtEnviar;var fl=frtEl('frtFila');if(fl)fl.onclick=frtFilaEnviar;
   frtBindLista();
 }
+function frtDocChips(d){
+  var v=d.docVia||[],h='';
+  if(v.indexOf('camera')>=0)h+='<span class="fin-chip ok" title="O documento foi fotografado na hora, pela câmera">📷 Foto tirada</span>';
+  if(v.indexOf('arquivo')>=0)h+='<span class="fin-chip ok" title="A imagem do documento foi escolhida da galeria/arquivos">🖼️ Imagem carregada (arquivo)</span>';
+  if(v.indexOf('pdf')>=0||(!v.length&&d.nPdf>0))h+='<span class="fin-chip ok" title="O PDF original do documento foi carregado">📄 PDF original carregado</span>';
+  if(!h&&d.nFotos>0)h='<span class="fin-chip ok" title="Lançado antes do app registrar se foi foto ou arquivo">📎 Documento anexado</span>';
+  if(!h)h='<span class="fin-chip warn" title="Lançado pela cotação, sem foto nem arquivo do documento">⚠ Sem documento (só cotação)</span>';
+  return h;
+}
 function frtChips(d){
   var lendo=d.status==='lendo'||FRT.lendo[d.id];if(lendo)return '<span class="fin-chip">⏳ lendo</span>';
   var h='';if(d.aVista)h+='<span class="fin-chip ok" title="O colaborador informou que o pagamento é à vista">💵 À vista</span>';
-  if(d.status==='lancado'){h+='<span class="fin-chip ok">✓ Lançado no Bling</span>';(d.pendencias||[]).forEach(function(x){h+='<span class="fin-chip warn">falta: '+frtEsc(x)+'</span>';});return h;}
+  if(d.status==='lancado'){h+='<span class="fin-chip ok">✓ Lançado no Bling</span>'+frtDocChips(d);(d.pendencias||[]).forEach(function(x){h+='<span class="fin-chip warn">falta: '+frtEsc(x)+'</span>';});return h;}
   if(d.leituraErro)h+='<span class="fin-chip err">leitura falhou</span>';
   if(d.autoErro)h+='<span class="fin-chip err" title="'+frtEsc(d.autoErro.msg||'')+'">não lançou: '+frtEsc(String(d.autoErro.msg||'').slice(0,60))+'</span>';
   if(!(d.valor>0))h+='<span class="fin-chip err">sem valor</span>';if(!d.vencimento)h+='<span class="fin-chip err">informar vencimento</span>';if(!(d.nFotos>0))h+='<span class="fin-chip err">sem imagem</span>';
@@ -9052,7 +9062,7 @@ function frtBindConferencia(){
   var rv=frtEl('fRevisar');if(rv)rv.onclick=frtRevisar;
   var ex=frtEl('fExcluir');if(ex)ex.onclick=frtExcluir;
   var rl=frtEl('fReler');if(rl)rl.onclick=function(){FRT.form=null;frtLerDespesa(FRT.sel,null,FRT.desp[FRT.sel].obs);};
-  ['fAnexo','fAnexoCam'].forEach(function(i){var an=frtEl(i);if(an)an.onchange=function(e){var l=[].slice.call(e.target.files);e.target.value='';frtAnexarAoItem(l);};});
+  ['fAnexo','fAnexoCam'].forEach(function(i){var an=frtEl(i);if(an)an.onchange=function(e){var l=[].slice.call(e.target.files);e.target.value='';frtAnexarAoItem(l,i==='fAnexoCam'?'camera':'arquivo');};});
   var gr=frtEl('fGirar');if(gr)gr.onclick=async function(){gr.disabled=true;gr.textContent='Girando…';var id=FRT.sel;
     try{var fts=await frtFb('fretesFotos/'+id);var dp=(FRT.desp[id]&&FRT.desp[id].fotosDoPdf)||[];for(var i=0;i<(fts||[]).length;i++){if(dp.indexOf(i)<0)fts[i]=await frtGirarB64(fts[i],90);}
       await frtFb('fretesFotos/'+id,{method:'PUT',body:fts});FRT.form=null;frtLerDespesa(id,fts,FRT.desp[id].obs);}catch(e){FRT.msg='Não consegui girar: '+e.message;FRT.msgTipo='err';frtDraw();}};
@@ -9257,7 +9267,7 @@ function frtDrawMob(){
   var vt=frtEl('dmVoltar');if(vt)vt.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);FRT.mtela='pend';FRT.sel=null;FRT.form=null;FRT.msg='';frtDraw();window.scrollTo(0,0);};
   if(!FRT.carregado)return;
   if(t==='enviar'){
-    ['frtCam','frtArq','dmMais'].forEach(function(id){var el=frtEl(id);if(el)el.onchange=function(e){frtAddArquivos([].slice.call(e.target.files));e.target.value='';};});
+    ['frtCam','frtArq','dmMais'].forEach(function(id){var el=frtEl(id);if(el)el.onchange=function(e){frtAddArquivos([].slice.call(e.target.files),id==='frtArq'?'arquivo':'camera');e.target.value='';};});
     FRT.root.querySelectorAll('[data-rm]').forEach(function(b){b.onclick=function(){FRT.fotosNovas.splice(+b.dataset.rm,1);frtDraw();};});FRT.root.querySelectorAll('[data-gira]').forEach(function(b){b.onclick=function(){b.disabled=true;frtGirarNova(+b.dataset.gira);};});
     var en=frtEl('frtEnviar');if(en)en.onclick=frtEnviar;var fl=frtEl('frtFila');if(fl)fl.onclick=frtFilaEnviar;
     var vu=frtEl('dmVerUlt');if(vu)vu.onclick=function(){frtMobAbrir(FRT.ultimoEnvio);};
