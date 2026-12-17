@@ -8883,7 +8883,7 @@ function renderFretes(){
 }
 function frtTabs(){
   var n=frtLista('pend').length,nlp=frtLista('lancado').filter(frtLancadoPend).length;
-  var t=[['captura','📷 Envio'],['conferencia','🧾 Conferência'+(n?' <span class="fin-badge">'+n+'</span>':'')],['lancados','✅ Lançados'+(nlp?' <span class="fin-badge" title="Lançados com pendência">'+nlp+'</span>':'')],['config','⚙️ Configurações']];
+  var t=[['captura','📷 Envio'],['conferencia','🧾 Conferência'+(n?' <span class="fin-badge">'+n+'</span>':'')],['lancados','✅ Lançados'+(nlp?' <span class="fin-badge" title="Lançados com pendência">'+nlp+'</span>':'')],['ranking','📊 Ranking'],['config','⚙️ Configurações']];
   return '<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px"><button type="button" class="fin-btn sm" id="frtVerMob">📱 Ver tela do celular</button></div><div class="fin-tabs" role="tablist">'+t.map(function(x){return '<button type="button" role="tab" data-t="'+x[0]+'" class="'+(FRT.tela===x[0]?'on':'')+'">'+x[1]+'</button>';}).join('')+'</div>';
 }
 function frtMsgHtml(){return FRT.msg?'<div class="fin-msg '+(FRT.msgTipo||'info')+'" role="status">'+frtEsc(FRT.msg)+'</div>':'';}
@@ -8896,12 +8896,13 @@ function frtDraw(){
   else if(FRT.tela==='captura')h+=frtHtmlCaptura();
   else if(FRT.tela==='conferencia')h+=frtHtmlConferencia();
   else if(FRT.tela==='lancados')h+=frtHtmlLancados();
+  else if(FRT.tela==='ranking')h+=frtHtmlRanking();
   else h+=frtHtmlConfig();
   h+='<div id="frtZoom" hidden></div>';
   FRT.root.innerHTML=h;
   var vm=frtEl('frtVerMob');if(vm)vm.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);FRT.forcarMob=true;FRT.modoPc=false;FRT.sel=null;FRT.form=null;FRT.msg='';render();window.scrollTo(0,0);};
   FRT.root.querySelectorAll('.fin-tabs [data-t]').forEach(function(b){b.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);FRT.tela=b.dataset.t;FRT.msg='';FRT.revisao=null;frtDraw();};});
-  if(FRT.carregado){if(FRT.tela==='captura')frtBindCaptura();else if(FRT.tela==='conferencia')frtBindConferencia();else if(FRT.tela==='config')frtBindConfig();else frtBindLancados();}
+  if(FRT.carregado){if(FRT.tela==='captura')frtBindCaptura();else if(FRT.tela==='conferencia')frtBindConferencia();else if(FRT.tela==='config')frtBindConfig();else if(FRT.tela==='ranking')frtBindRanking();else frtBindLancados();}
 }
 function frtDrawLista(){if(FRT.mob)return;var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}var b=FRT.root&&FRT.root.querySelector('.fin-tabs [data-t="conferencia"]');if(b){var n=frtLista('pend').length;b.innerHTML='🧾 Conferência'+(n?' <span class="fin-badge">'+n+'</span>':'');}}
 
@@ -9082,6 +9083,53 @@ function frtBindConferencia(){
   var la=frtEl('fLancar');if(la)la.onclick=frtLancar;
   var at=frtEl('fAtualizar');if(at)at.onclick=frtAtualizarBling;var rs=frtEl('fResolvido');if(rs)rs.onclick=frtResolvido;
   if(!f.contato&&(f.fornecedor.doc||f.fornecedor.nome)&&frtExtOk()&&!f._buscou&&FRT.desp[FRT.sel].status!=='lendo'){f._buscou=true;frtBuscarFornecedor();}
+}
+
+// ---------- Ranking: transportadoras que mudam o preço da cotação ----------
+// Compara o PRIMEIRO valor da cotação (transportadora escolhida) com o valor que foi lançado no Bling.
+function frtNormNome(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\b(LTDA|ME|EIRELI|EPP|SA|DE|E|DO|DA)\b/g,' ').replace(/\s+/g,' ').trim();}
+function frtCotadoDe(d){
+  if(d.valorCotado>0)return Number(d.valorCotado);
+  var S=(typeof SAVED!=='undefined'&&SAVED)||[];var c=S.filter(function(x){return String(x.id)===String(d.cotacaoId);})[0];if(!c)return null;
+  try{var dd=c.financeiro&&c.financeiro.dados;var t3=finTop3(c);if(dd&&dd.vencedor!=null&&t3[dd.vencedor]){var v=parseFloat(t3[dd.vencedor].valor);if(v>0)return v;}}catch(e){}
+  var fn=frtNormNome((d.fornecedor&&d.fornecedor.nome)||(d.contato&&d.contato.nome)).split(' ')[0];if(!fn)return null;
+  var t=(c.transportadoras||[]).filter(function(t){return parseFloat(t.valor)>0&&frtNormNome(t.nome).split(' ')[0]===fn;})[0];
+  return t?parseFloat(t.valor):null;
+}
+function frtRankingDados(){
+  var G={},sem=0;
+  frtLista('lancado').forEach(function(d){
+    if(d.origem!=='cotacao'||!d.cotacaoId)return;
+    var cot=frtCotadoDe(d);if(!(cot>0)||!(d.valor>0)){sem++;return;}
+    var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'(sem nome)';
+    var doc=String((d.contato&&d.contato.doc)||(d.fornecedor&&d.fornecedor.doc)||'').replace(/\D/g,'');
+    var k=doc.length>=11?doc:frtNormNome(nome);
+    var g=G[k]||(G[k]={nome:nome,n:0,alt:0,mais:0,menos:0,itens:[]});
+    var dif=Math.round((d.valor-cot)*100)/100;g.n++;
+    if(Math.abs(dif)>=0.005){g.alt++;if(dif>0)g.mais+=dif;else g.menos+=dif;g.itens.push({id:d.id,cot:d.cotacaoId,quando:d.lancadoEm,cotado:cot,lancado:d.valor,dif:dif});}
+  });
+  var L=Object.keys(G).map(function(k){var g=G[k];g.k=k;g.mais=Math.round(g.mais*100)/100;g.menos=Math.round(g.menos*100)/100;g.saldo=Math.round((g.mais+g.menos)*100)/100;g.mov=g.mais-g.menos;g.itens.sort(function(a,b){return (b.quando||0)-(a.quando||0);});return g;});
+  L.sort(function(a,b){return b.mov-a.mov||b.alt-a.alt||b.n-a.n;});
+  return {L:L,sem:sem};
+}
+function frtDifFmt(v){var c=v>0?'#b91c1c':(v<0?'#166534':'#666');return '<b style="color:'+c+'">'+(v>0?'+':(v<0?'−':''))+'R$ '+frtMoney(Math.abs(v))+'</b>';}
+function frtHtmlRanking(){
+  var r=frtRankingDados(),L=r.L;
+  if(!L.length)return '<div class="fin-empty"><b>Ainda não há dados para o ranking</b>Aparecem aqui os fretes lançados no Bling que vieram de uma cotação. A diferença é entre o primeiro valor cotado e o valor lançado.</div>';
+  var h='<div class="fin-msg info" style="margin-bottom:10px">📊 Compara o <b>primeiro valor da cotação</b> (transportadora escolhida) com o <b>valor lançado no Bling</b>. Vermelho = ficou mais caro, verde = ficou mais barato. Clique na transportadora para ver as cotações com valor diferente.'+(r.sem?' <span class="fin-mu">('+r.sem+' lançamento(s) sem valor cotado de referência ficaram de fora.)</span>':'')+'</div>';
+  h+='<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>#</th><th>Transportadora</th><th style="text-align:right">Fretes lançados</th><th style="text-align:right">Com valor alterado</th><th style="text-align:right">% alterados</th><th style="text-align:right">Aumentos</th><th style="text-align:right">Reduções</th><th style="text-align:right">Saldo</th></tr>';
+  L.forEach(function(g,i){
+    var aberto=FRT.rkAberto===g.k;
+    h+='<tr data-rk="'+frtEsc(g.k)+'" style="cursor:'+(g.alt?'pointer':'default')+(aberto?';background:#fff8eb':'')+'" title="'+(g.alt?'Ver as cotações com valor diferente':'Nenhuma alteração')+'"><td>'+(i+1)+'</td><td><b>'+frtEsc(g.nome)+'</b>'+(g.alt?' <span class="fin-mu">'+(aberto?'▲':'▼')+'</span>':'')+'</td><td class="n">'+g.n+'</td><td class="n">'+g.alt+'</td><td class="n">'+Math.round(g.alt/g.n*100)+'%</td><td class="n">'+(g.mais?frtDifFmt(g.mais):'—')+'</td><td class="n">'+(g.menos?frtDifFmt(g.menos):'—')+'</td><td class="n">'+(g.alt?frtDifFmt(g.saldo):'—')+'</td></tr>';
+    if(aberto&&g.itens.length){
+      h+='<tr><td></td><td colspan="7" style="background:#fafaf8"><table class="fin-tbl" style="margin:4px 0"><tr><th>Cotação Nº</th><th>Lançado em</th><th style="text-align:right">1º valor cotado</th><th style="text-align:right">Valor lançado</th><th style="text-align:right">Diferença</th><th style="text-align:right">%</th></tr>'+
+        g.itens.map(function(x){return '<tr><td>'+frtEsc(x.cot)+'</td><td>'+(x.quando?new Date(x.quando).toLocaleDateString('pt-BR'):'')+'</td><td class="n">'+frtMoney(x.cotado)+'</td><td class="n">'+frtMoney(x.lancado)+'</td><td class="n">'+frtDifFmt(x.dif)+'</td><td class="n">'+(x.dif>0?'+':'−')+(Math.abs(x.dif)/x.cotado*100).toFixed(1).replace('.',',')+'%</td></tr>';}).join('')+'</table></td></tr>';
+    }
+  });
+  return h+'</table></div>';
+}
+function frtBindRanking(){
+  FRT.root.querySelectorAll('[data-rk]').forEach(function(tr){tr.onclick=function(){var k=tr.getAttribute('data-rk');FRT.rkAberto=(FRT.rkAberto===k)?null:k;frtDraw();};});
 }
 
 // Lançados
@@ -27568,9 +27616,13 @@ function abrirLancarFinanceiro(c,onSaved){
     var tipoFrete=((catId==='14700094019')?'Frete de Venda':'Frete de Compra')+(d.aVista?' · PAGAMENTO À VISTA':'');
     function montaObs(nomeCli){return ['Cotação Nº '+c.id+(c.compra?(' · Fornecedor: '+(c.fornNome||c.cnpjRem||'não informado')+' · Pedido de compra '+(c.pedidoCompra||'')):(' · Cliente: '+(nomeCli||c.cnpjDest||'não informado')))+' · '+tipoFrete+(c.solicitante?' · solicitante '+c.solicitante:''),d.obs].filter(Boolean).join(' | ');}
     var obsDoc=montaObs('');
+    // primeiro valor da cotação (da transportadora escolhida), guardado uma vez só: serve de base para o ranking de diferenças
+    var cotadoPrimeiro=null;
+    try{var _tw=top3[d.vencedor]; var _v=parseFloat(_tw&&_tw.valor); if(_v>0)cotadoPrimeiro=_v; if(prev.valorCotado>0)cotadoPrimeiro=Number(prev.valorCotado);}catch(_e){}
+    if(cotadoPrimeiro==null)cotadoPrimeiro=0;
     var dados={status:'pendente',origem:'cotacao',cotacaoId:String(c.id),atualizadoEm:agora,
       fornecedor:{nome:existeBling?existeBling[0]:d.fornecedor,doc:[11,14].indexOf(docCnpj.length)>=0?docCnpj:'',docParcial:''},
-      valor:valorNum,emissao:d.emissao,competencia:d.emissao,vencimento:d.vencimento||'',numeroDocumento:d.nf,historico:d.historico,
+      valor:valorNum,valorCotado:cotadoPrimeiro,emissao:d.emissao,competencia:d.emissao,vencimento:d.vencimento||'',numeroDocumento:d.nf,historico:d.historico,
       aVista:!!d.aVista,categoria:catId,parcelas:1,coletaProgramada:d.despacho||'',obs:obsDoc,
       freteTipo:d.frete,cotacaoDestino:(c.destCity||'')+'/'+(c.destUF||''),tipoDoc:'',itens:[],incertos:[],leituraErro:null};
     if(d.forma){dados.formaId=d.forma;dados.contaId=contaId;} // sem forma informada: não mexe no que o financeiro já tenha escolhido
@@ -27675,13 +27727,70 @@ async function cotSitConferir(redesenhar,forcar){
     if(mudou&&redesenhar)redesenhar();
   }finally{COTSIT_RODANDO=false;}
 }
+// ---------- Busca nas Cotações Salvas: Nº, transportadora, cliente (razão social/CNPJ) e valor ----------
+var COT_CLI_LS='ma_cli_razao';
+function cotCliCache(){try{return JSON.parse(localStorage.getItem(COT_CLI_LS)||'{}')||{};}catch(e){return {};}}
+function cotCliGravar(o){try{localStorage.setItem(COT_CLI_LS,JSON.stringify(o));}catch(e){}}
+function cotNorm(t){return String(t==null?'':t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function cotCliNome(c){
+  var dg=String(c.cnpjDest||'').replace(/\D/g,'');var ca=cotCliCache();if(dg&&ca[dg])return ca[dg];
+  try{var h=(c.financeiro&&c.financeiro.dados&&c.financeiro.dados.historico)||'';var m=String(h).match(/Cliente:\s*([^|]+)/i);if(m&&m[1].trim())return m[1].trim();}catch(e){}
+  return '';
+}
+function cotNumeros(c){
+  var n=[];var add=function(v){v=parseFloat(v);if(v>0)n.push(v);};
+  (c.transportadoras||[]).forEach(function(t){add(t.valor);});add(c.valorNF);
+  return n;
+}
+function cotBate(c,q){
+  var toks=cotNorm(q).split(/\s+/).filter(Boolean);if(!toks.length)return true;
+  var nomes=(c.transportadoras||[]).map(function(t){return t.nome;}).join(' ');
+  var cli=cotCliNome(c);
+  var txt=cotNorm([c.id,c.destCity,c.destUF,c.cnpjDest,String(c.cnpjDest||'').replace(/\D/g,''),cli,c.solicitante,nomes,c.fornNome,c.cnpjRem].join(' '));
+  var nums=null;
+  return toks.every(function(t){
+    if(txt.indexOf(t)>=0)return true;
+    var tn=t.replace(/^r\$/,'');
+    if(/^[\d.,]+$/.test(tn)&&/\d/.test(tn)){
+      var v=tn.indexOf(',')>=0?parseFloat(tn.replace(/\./g,'').replace(',','.')):parseFloat(tn);
+      if(!isNaN(v)){nums=nums||cotNumeros(c);return nums.some(function(x){return Math.abs(x-v)<0.005;});}
+    }
+    return false;
+  });
+}
+var COT_CLI_FILA={rodando:false,feito:0,total:0};
+function cotCliBuscarFila(lista,aoProgredir){
+  if(COT_CLI_FILA.rodando)return;
+  var ca=cotCliCache(),vistos={},fila=[];
+  lista.forEach(function(c){var dg=String(c.cnpjDest||'').replace(/\D/g,'');if(dg.length===14&&!ca[dg]&&!ca['x'+dg]&&!vistos[dg]){vistos[dg]=1;fila.push(dg);}});
+  if(!fila.length)return;
+  COT_CLI_FILA={rodando:true,feito:0,total:fila.length};
+  var falhas=0;
+  (async function(){
+    for(var i=0;i<fila.length;i++){
+      var dg=fila[i],nome='';
+      try{
+        var r=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+dg,{cache:'no-store'});
+        if(r.ok){var j=await r.json();nome=String(j.razao_social||j.nome_fantasia||'').trim();falhas=0;}
+        else if(r.status===404){ca=cotCliCache();ca['x'+dg]=1;cotCliGravar(ca);}
+        else{falhas++;}
+      }catch(e){falhas++;}
+      if(!nome&&falhas===0){/*404: não tenta de novo*/}
+      if(nome){ca=cotCliCache();ca[dg]=nome;cotCliGravar(ca);}
+      COT_CLI_FILA.feito=i+1;try{aoProgredir&&aoProgredir();}catch(e){}
+      if(falhas>=3)break; // limite da API: para e tenta de novo na próxima abertura
+      await new Promise(function(res){setTimeout(res,1100);});
+    }
+    COT_CLI_FILA.rodando=false;try{aoProgredir&&aoProgredir(true);}catch(e){}
+  })();
+}
 function renderSalvas(){
   var SAVED=fcSaved(), _fc=fcAtivo(); // Frete compra: lista própria (fretesCompra)
   var wrap=document.createElement('div');
   // Barra de busca
   var searchBar=document.createElement('div'); searchBar.style.cssText='display:flex;gap:10px;margin-bottom:14px;align-items:center';
   var srch=document.createElement('input'); srch.className='inp'; srch.style.cssText='max-width:260px;font-size:13px';
-  srch.placeholder=_fc?'🔍 Buscar pelo Nº (PC + pedido) ou fornecedor...':'🔍 Buscar pelo Nº da Cotação...';
+  srch.placeholder=_fc?'🔍 Buscar pelo Nº (PC + pedido) ou fornecedor...':'🔍 Buscar por Nº, transportadora, cliente ou valor...';if(!_fc)srch.style.maxWidth='430px';srch.style.width='100%';
   var srchBtn=document.createElement('button'); srchBtn.className='btn-main'; srchBtn.textContent='Buscar';
   var cnt=document.createElement('span'); cnt.style.cssText='color:#888;font-size:12px';
   cnt.textContent=SAVED.length+' cotação(ões) salva(s)';
@@ -27693,7 +27802,7 @@ function renderSalvas(){
 
   function buildList(filter){
     listEl.innerHTML='';
-    var dados0=filter ? SAVED.filter(function(s){return s.id.toString().includes(filter)||(_fc&&String(s.fornNome||'').toUpperCase().indexOf(String(filter).toUpperCase())>=0);}) : SAVED;
+    var dados0=filter ? SAVED.filter(function(s){return _fc?(s.id.toString().includes(filter)||String(s.fornNome||'').toUpperCase().indexOf(String(filter).toUpperCase())>=0):(s.id.toString().includes(filter)||cotBate(s,filter));}) : SAVED;
     // Mais nova primeiro: as salvas mais recentemente (_savedAt) no topo; as antigas, por nº da cotação decrescente.
     var dados=dados0.slice().sort(function(x,y){
       var tx=Number(x&&x._savedAt)||0, ty=Number(y&&y._savedAt)||0;
@@ -27722,6 +27831,7 @@ function renderSalvas(){
       badge.textContent='Nº '+c.id;
       var title=document.createElement('span'); title.style.cssText='font-weight:700;font-size:13px;flex:1';
       title.textContent=c.compra?((c.fornNome||'Fornecedor')+' · '+(c.origCity||'—')+'/'+(c.origUF||'—')+' → '+(c.destCity||'—')+'/'+(c.destUF||'—')):((c.destCity||'—')+' — '+(c.destUF||'—'));
+      if(!c.compra){var _cn=cotCliNome(c);if(_cn){var _sp=document.createElement('span');_sp.style.cssText='font-weight:500;font-size:12px;color:#666;margin-left:8px';_sp.textContent='· '+_cn;title.appendChild(_sp);}}
       var sub=document.createElement('span'); sub.style.cssText='font-size:11px;color:#888;white-space:nowrap';
       // só o frete da transportadora vencedora (o mesmo valor que se lança no Financeiro), sem outras despesas, crédito ou lucro
       var vFrete=best?(parseFloat(best.valor)||0):0,nTransp=best?String(best.nome||best.transportadora||'').trim():'';
@@ -27861,6 +27971,15 @@ function renderSalvas(){
     bConf.onclick=function(){bConf.disabled=true;bConf.textContent='⏳ Conferindo...';cotSitConferir(_redes,true).then(function(){bConf.disabled=false;bConf.textContent='🔄 Conferir situação no Bling';_redes();});};
     searchBar.appendChild(bConf);
     (COTSIT?Promise.resolve():cotSitCarregar(_redes)).then(function(){cotSitConferir(_redes,false);});
+  }
+  if(!_fc){
+    var _cntBase=cnt.textContent;
+    var _prog=function(fim){
+      if(!cnt.isConnected&&!fim)return;
+      cnt.textContent=_cntBase+(COT_CLI_FILA.rodando?' · buscando razão social dos clientes ('+COT_CLI_FILA.feito+'/'+COT_CLI_FILA.total+')…':'');
+      if(fim&&srch.isConnected)buildList(srch.value.trim());
+    };
+    cotCliBuscarFila(SAVED,_prog);
   }
   srchBtn.onclick=function(){buildList(srch.value.trim());};
   srch.onkeydown=function(e){if(e.key==='Enter')buildList(srch.value.trim());};
