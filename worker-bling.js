@@ -3785,6 +3785,20 @@ async function pagarConciliar(env, de, ate, mes) {
   const tokNome = s => semAcento(s).replace(/\b(LTDA|ME|EPP|EIRELI|S\/?A|SA|COMERCIO|INDUSTRIA|SERVICOS|DE|DA|DO|DOS|DAS|E)\b/g, ' ').split(/\W+/).filter(t => t.length >= 3);
   const nomesIguais = (a, b) => { if (!a || !b) return 0; const A = new Set(tokNome(a)); return [...new Set(tokNome(b))].filter(t => A.has(t)).length; };
 
+  // 2b) Boleto pago sem nome/CNPJ no extrato ("DÉB.TIT.COMPE…"): completa com o DDA lido (beneficiário e CNPJ do boleto
+  //     de mesmo valor que venceu no dia do pagamento ou até 5 dias antes). Só se houver UM boleto assim no DDA.
+  try {
+    const hist = (await env.BLING_KV.get('dda:ib:hist', 'json')) || {};
+    const atual = ((await env.BLING_KV.get('dda:ib', 'json').catch(() => null)) || {}).lista || [];
+    const todos = Object.values(hist).concat(atual.map(b => ({ doc: b.doc, nome: b.nome, valor: b.valor, venc: b.venc, cb: b.cb })));
+    const porCb = {}; todos.forEach(b => { if (b && b.cb) porCb[b.cb] = b; });
+    const dda = Object.values(porCb);
+    for (const x of debitos) {
+      if (x.doc || x.tipo !== 'boleto' || x.ignorado) continue;
+      const ok = dda.filter(b => Math.abs(Number(b.valor) - x.valor) <= 0.01 && b.venc && b.venc <= x.data && (Date.parse(x.data) - Date.parse(b.venc)) / 864e5 <= 5);
+      if (ok.length === 1) { x.doc = dig(ok[0].doc); x.nome = x.nome || ok[0].nome; x.ddaVenc = ok[0].venc; x.compl = (x.compl ? x.compl + ' | ' : '') + 'DDA: ' + ok[0].nome + ' (venc. ' + ok[0].venc.split('-').reverse().join('/') + ')'; }
+    }
+  } catch (e) {}
   // 3) casamento débito → conta (um para um). Crédito (fatura) é tratado em grupo mais abaixo.
   const pontuar = (x, c) => {
     const dv = x.valor - c.valor;
@@ -3797,7 +3811,7 @@ async function pagarConciliar(env, de, ate, mes) {
     if (docOk || lig) p += 40; else if (nomes >= 2) p += 30; else if (nomes === 1) p += 8;
     if (!exato && !docOk && !lig) return null;                        // juros só com mesmo CNPJ/CPF (ou fornecedor já ligado)
     const dias = Math.abs((Date.parse(x.data) - Date.parse(c.venc || x.data)) / 864e5);
-    p += dias <= 1 ? 15 : dias <= 5 ? 8 : dias <= 15 ? 2 : -10;
+    p += dias < 0.5 ? 25 : dias <= 1 ? 15 : dias <= 3 ? 10 : dias <= 5 ? 6 : dias <= 15 ? 2 : -10;   // vence no dia do pagamento = a conta certa
     if (c.tipoForma && c.tipoForma === x.tipo) p += 10;
     if (c.situacao === 2 && c.pagaNoPeriodo) p += 5;
     if (c.situacao === 2 && !c.pagaNoPeriodo) p -= 30;         // paga em outra data: provavelmente outra conta
@@ -4220,6 +4234,12 @@ async function ddaIbSalvar(env, b) {
   }).filter(x => x.cb && x.valor && x.venc);
   const reg = { em: Date.now(), por: String(b.usuario || '').slice(0, 60), de: soData(b.de) || '', ate: soData(b.ate) || '', lista };
   await env.BLING_KV.put('dda:ib', JSON.stringify(reg), { expirationTtl: 15 * 86400 });
+  try {
+    const hist = (await env.BLING_KV.get('dda:ib:hist', 'json')) || {}, lim = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    for (const b of lista) hist[b.cb] = { doc: b.doc, nome: b.nome, valor: b.valor, venc: b.venc, cb: b.cb };
+    for (const k of Object.keys(hist)) if (!hist[k].venc || hist[k].venc < lim) delete hist[k];
+    await env.BLING_KV.put('dda:ib:hist', JSON.stringify(hist), { expirationTtl: 70 * 86400 });
+  } catch (e) {}
   const tot = r2(lista.filter(x => x.sit === 1).reduce((s, x) => s + x.valor, 0));
   return { ok: true, qtd: lista.length, abertos: lista.filter(x => x.sit === 1).length, agendados: lista.filter(x => x.sit === 2).length, totalAberto: tot, de: reg.de, ate: reg.ate, em: reg.em };
 }
