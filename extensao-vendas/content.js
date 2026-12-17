@@ -783,7 +783,7 @@ chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
   if (request.action === 'ping') { sendResponse({ ok: true }); return true; }
   // v2.9.2: o popup decide se o DIFAL é nosso (abre o app) ou do cliente (mostra só um aviso)
   if (request.action === 'difalResp') {
-    difalProposta({ id: request.id, leve: true }).then(sendResponse, function(e) { sendResponse({ ok: false, erro: e.message === 'SESSAO' ? 'Você não está logado no Bling.' : String(e.message || e) }); });
+    difalProposta({ id: request.id, leve: true }).then(sendResponse, function(e) { sendResponse({ ok: false, erro: e.message === 'SESSAO' ? 'Você não está logado no Bling. Abra https://www.bling.com.br numa aba, faça login e tente de novo.' : String(e.message || e) }); });
     return true;
   }
   if (request.action === 'docTitulos') {
