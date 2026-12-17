@@ -1021,7 +1021,7 @@ async function finCriarContato(d) {
   var r = await send(b);
   // se o endereço/CNPJ der problema de validação, tenta só com nome e documento, depois só com nome
   if (!r.ok && r.status === 400) { var b2 = JSON.parse(JSON.stringify(FIN_CONTATO_TPL)); b2.nome = b.nome; b2.tipo = b.tipo; b2.clienteDesde = b.clienteDesde; b2.cnpj = b.cnpj; r = await send(b2);
-    if (!r.ok && r.status === 400) { b2.cnpj = ''; r = await send(b2); } }
+  }  // nunca cadastra sem o CPF/CNPJ (antes tentava "só o nome" e ficava cadastro raso no Bling)
   var id = r.j && r.j.data && (r.j.data.idContato || r.j.data.id);
   if (r.ok && id) return { ok: true, id: id };
   var f = r.j && r.j.error && r.j.error.fields; var msg = f && f.length ? f.map(function(x) { return x.msg; }).join('; ') : ((r.j && r.j.error && (r.j.error.description || r.j.error.message)) || ('Bling respondeu ' + r.status));

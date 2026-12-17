@@ -4975,9 +4975,15 @@ async function finSrvCriarContato(env, d) {
   if (d.cep || d.cidade || d.endereco) completo.endereco = { geral: { endereco: d.endereco || '', numero: d.numero || '', complemento: d.complemento || '', bairro: d.bairro || '', cep: dig(d.cep), municipio: d.cidade || '', uf: String(d.uf || '').toUpperCase().slice(0, 2) } };
   let j;
   try { j = await blingEnviar(env, 'POST', '/contatos', completo); }
-  catch (e) { if (!/ 400:/.test(e.message)) throw e; try { j = await blingEnviar(env, 'POST', '/contatos', base); } catch (e2) { delete base.numeroDocumento; j = await blingEnviar(env, 'POST', '/contatos', base); } }
+  // Se o endereço der problema, tenta só nome + CPF/CNPJ. NUNCA cadastra sem o CPF/CNPJ quando ele foi informado
+  // (antes caía para "só o nome" e ficava cadastro raso/duplicado no Bling — Raul, 17/12/2026).
+  catch (e) { if (!/ 400:/.test(e.message)) throw e; try { j = await blingEnviar(env, 'POST', '/contatos', base); } catch (e2) { return { ok: false, erro: 'O Bling não aceitou o cadastro do fornecedor: ' + String(e2.message || e2).replace(/^Bling \d+:\s*/, '') }; } }
   const id = (j && j.data && j.data.id) || 0;
   if (!id) return { ok: false, erro: 'O Bling não devolveu o id do fornecedor.' };
+  if (base.numeroDocumento) {   // confere se o CPF/CNPJ ficou gravado
+    const g = ((await bling(env, '/contatos/' + id).catch(() => null)) || {}).data;
+    if (g && !dig(g.numeroDocumento)) await logAcao(env, { origem: 'despesa', acao: 'fornecedor_sem_doc', contato: id, doc, nome });
+  }
   if (doc) await env.BLING_KV.put('cache:contatodoc:' + doc, String(id), { expirationTtl: 90 * 86400 });
   await logAcao(env, { origem: 'despesa', acao: 'fornecedor_criado', contato: id, doc, nome });
   return { ok: true, id };
