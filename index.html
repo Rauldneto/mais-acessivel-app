@@ -1,5 +1,5 @@
 <!-- v5.4-1785154153 -->
-<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite | rh-ponto-mod33-renderRH | acl-abas-por-usuario-aclAbasSincronizar | meu-ponto-celular-mod34-renderMeuPonto -->
+<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | baixa-cartao-mod35-renderCartaoCredito | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite | rh-ponto-mod33-renderRH | acl-abas-por-usuario-aclAbasSincronizar | meu-ponto-celular-mod34-renderMeuPonto -->
 <!-- ANTES DE PUBLICAR QUALQUER MUDANCA NESTE ARQUIVO: busque a versao atual em producao via GitHub API,
      confirme que os marcadores acima (nomes de funcao) ainda existem, e aplique a mudanca por cima dela -
      NUNCA sobrescreva com uma copia local antiga. Um commit em 21/08/2026 (f0ebfff) reverteu por engano
@@ -1629,6 +1629,8 @@ function renderExtensao(){
 // ===== Acesso às abas (Configurações › Cadastrar Usuários) =====
 // Mesma organização do menu: aba mãe > abas filhas. Ao criar uma aba nova, inclua aqui
 // para ela aparecer na lista de permissões. fixo = todos veem; admin = só o administrador.
+// exAdmin = antes era só admin (Raul, 17/12/2026): agora pode ser liberada a qualquer usuário, mas só aparece se estiver MARCADA
+// (cadastro sem lista ou antigo não ganha essas abas sozinho).
 var ACESSO_ABAS=[
   {g:'Vendas',e:'🛍️',c:'#ff9500',itens:[
     {id:'mod1',n:'Frete',fixo:true},
@@ -1646,21 +1648,22 @@ var ACESSO_ABAS=[
   {g:'Compras',e:'🛒',c:'#34c759',itens:[
     {id:'mod20',n:'Cotação compra'},
     {id:'mod24',n:'Frete compra'},
-    {id:'mod13',n:'Formação de preço',admin:true}]},
+    {id:'mod13',n:'Formação de preço',exAdmin:true}]},
   {g:'Financeiro',e:'💰',c:'#0a7d6b',itens:[
     {sub:'📥 Contas a receber'},
     {id:'mod17',n:'Baixa Contas a Receber'},
     {id:'mod22',n:'Pagamentos (gerar PIX / link)'},
     {sub:'📤 Contas a pagar'},
-    {id:'mod16',n:'Lançamento de frete',admin:true},
-    {id:'mod19',n:'Relatório de despesas',admin:true},
-    {id:'mod23',n:'Conciliação contas a Pagar',admin:true},
-    {id:'mod27',n:'Baixa Contas a Pagar',admin:true},
-    {id:'mod14',n:'Lançamento de despesas',admin:true},
+    {id:'mod16',n:'Lançamento de frete',exAdmin:true},
+    {id:'mod19',n:'Relatório de despesas',exAdmin:true},
+    {id:'mod23',n:'Conciliação contas a Pagar',exAdmin:true},
+    {id:'mod27',n:'Baixa Contas a Pagar',exAdmin:true},
+    {id:'mod35',n:'Baixa Cartão de crédito',exAdmin:true},
+    {id:'mod14',n:'Lançamento de despesas',exAdmin:true},
     {sub:'🧾 Impostos'},
     {id:'mod31',n:'Impostos Vendas (DIFAL)'}]},
   {g:'RH',e:'👥',c:'#ff2d55',itens:[
-    {id:'mod33',n:'RH — Ponto (interno)',admin:true},
+    {id:'mod33',n:'RH — Ponto (interno)',exAdmin:true},
     {id:'mod34',n:'Meu ponto (registrar ponto no celular)'}]},
   {g:'T.I.',e:'💻',c:'#5856d6',itens:[
     {id:'mod3',n:'Ace IA'},
@@ -1668,17 +1671,17 @@ var ACESSO_ABAS=[
     {id:'mod18',n:'Reportar Problema',fixo:true},
     {id:'mod25',n:'Chat',fixo:true},
     {id:'mod32',n:'Registro de Erros',fixo:true},
-    {id:'mod15',n:'Controle',admin:true},
-    {id:'mod28',n:'Firewall de Domínios',admin:true}]},
+    {id:'mod15',n:'Controle',exAdmin:true},
+    {id:'mod28',n:'Firewall de Domínios',exAdmin:true}]},
   {g:'Particular',e:'🏠',c:'#af52de',itens:[
-    {id:'mod12',n:'Leilão de imóveis',admin:true},
-    {id:'mod11',n:'Energia solar',admin:true}]}
+    {id:'mod12',n:'Leilão de imóveis',exAdmin:true},
+    {id:'mod11',n:'Energia solar',exAdmin:true}]}
 ];
 // Lista de abas que o usuário realmente enxerga (converte cadastros antigos).
 // '_v2' marca cadastro salvo na tela nova: aí Pagamentos (mod22) só vale se estiver marcado.
 function acxNormalizar(abas){
   if(!abas||!abas.length){
-    var todos=[];ACESSO_ABAS.forEach(function(g){g.itens.forEach(function(it){if(it.id&&!it.admin)todos.push(it.id);});});
+    var todos=[];ACESSO_ABAS.forEach(function(g){g.itens.forEach(function(it){if(it.id&&!it.admin&&!it.exAdmin)todos.push(it.id);});});
     return todos;
   }
   var r=abas.map(function(a){return a==='mod21'?'mod17':a;});
@@ -3701,7 +3704,7 @@ function iniEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){re
 function iniAdmin(){return STATE.roleLogado==='admin';}
 // Mesma regra do menu (renderModuloNav): quais abas este usuário enxerga
 function iniModulos(){
-  var todos=['frete','mod10','mod2','mod7','mod8','mod9','mod26','mod29','mod30','mod3','mod4','mod11','mod12','mod13','mod20','mod14','mod16','mod19','mod23','mod27','mod17','mod22','mod31','mod5','mod15','mod28','mod34'];
+  var todos=['frete','mod10','mod2','mod7','mod8','mod9','mod26','mod29','mod30','mod3','mod4','mod11','mod12','mod13','mod20','mod14','mod16','mod19','mod23','mod27','mod35','mod17','mod22','mod31','mod5','mod15','mod28','mod34'];
   if(iniAdmin())return todos;
   var ids=todos;
   if(STATE.abasPermitidas&&STATE.abasPermitidas.length){
@@ -3710,8 +3713,9 @@ function iniModulos(){
     if(p.indexOf('_v2')<0&&p.indexOf('mod17')>=0&&p.indexOf('mod22')<0)p.push('mod22');
     ids=todos.filter(function(id){return p.indexOf(id)>=0;});
   }
-  var soAdmin=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod28'];
-  return ids.filter(function(id){return soAdmin.indexOf(id)<0;});
+  var soAdmin=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28'];
+  var marc=STATE.abasPermitidas||[];
+  return ids.filter(function(id){return soAdmin.indexOf(id)<0||marc.indexOf(id)>=0;});
 }
 function iniPode(id){return iniModulos().indexOf(id)>=0;}
 function iniPodeAprovar(){return iniAdmin()||!!(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf('mod6')>=0);}
@@ -4049,6 +4053,7 @@ function renderModuloNav(){
     {id:'mod19', icon:'📊', label:'Relatório de despesas'},
     {id:'mod23', icon:'🔁', label:'Conciliação contas a Pagar'},
     {id:'mod27', icon:'💳', label:'Baixa Contas a Pagar'},
+    {id:'mod35', icon:'💳', label:'Baixa Cartão de crédito'},
     {id:'mod17', icon:'🏦', label:'Baixa Contas a Receber'},
     {id:'mod22', icon:'💳', label:'Pagamentos'},
     {id:'mod31', icon:'🧾', label:'Impostos Vendas'},
@@ -4062,7 +4067,7 @@ function renderModuloNav(){
     {id:'mod34', icon:'⏰', label:'Meu ponto'}
   ];
   // Mapeamento id antigo -> novo
-  var MAPA_IDS={'mod1':'frete','frete':'frete','mod2':'mod2','mod3':'mod3','mod4':'mod4','mod5':'mod5','mod6':'mod6','mod7':'mod7','mod8':'mod8','mod9':'mod9','mod10':'mod10','mod11':'mod11','mod12':'mod12','mod13':'mod13','mod14':'mod14','mod15':'mod15','mod16':'mod16','mod17':'mod17','mod22':'mod22','mod31':'mod31','mod18':'mod18','mod19':'mod19','mod20':'mod20','mod21':'mod17','mod23':'mod23','mod24':'mod24','mod25':'mod25','mod27':'mod27','mod28':'mod28','mod32':'mod32','mod33':'mod33','mod34':'mod34'};
+  var MAPA_IDS={'mod1':'frete','frete':'frete','mod2':'mod2','mod3':'mod3','mod4':'mod4','mod5':'mod5','mod6':'mod6','mod7':'mod7','mod8':'mod8','mod9':'mod9','mod10':'mod10','mod11':'mod11','mod12':'mod12','mod13':'mod13','mod14':'mod14','mod15':'mod15','mod16':'mod16','mod17':'mod17','mod22':'mod22','mod31':'mod31','mod18':'mod18','mod19':'mod19','mod20':'mod20','mod21':'mod17','mod23':'mod23','mod24':'mod24','mod25':'mod25','mod27':'mod27','mod35':'mod35','mod28':'mod28','mod32':'mod32','mod33':'mod33','mod34':'mod34'};
   // Admin ve tudo; outros so veem abas permitidas
   var MODULOS=TODOS_MODULOS;
   if(STATE.roleLogado!=='admin' && STATE.abasPermitidas && STATE.abasPermitidas.length>0){
@@ -4078,8 +4083,11 @@ function renderModuloNav(){
     }
   }
   // Abas só do administrador: Energia solar e Leilão (pessoais) e Formação de preço (mostra custos)
-  var ABAS_SO_ADMIN=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod28','mod33'];
+  // Desde 17/12/2026 podem ser liberadas a outros usuários, mas só se estiverem marcadas no cadastro (nunca por padrão)
+  var ABAS_SO_ADMIN=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28','mod33'];
   if(STATE.roleLogado!=='admin'){
+    var marcadasExp=(STATE.abasPermitidas||[]);
+    ABAS_SO_ADMIN=ABAS_SO_ADMIN.filter(function(id){return marcadasExp.indexOf(id)<0;});
     MODULOS=MODULOS.filter(function(m){return ABAS_SO_ADMIN.indexOf(m.id)<0;});
     if(ABAS_SO_ADMIN.indexOf(STATE.modulo)>=0&&MODULOS.length)STATE.modulo=MODULOS[0].id;
   }
@@ -4088,13 +4096,13 @@ function renderModuloNav(){
     {n:'Vendas',i:'ti-shopping-bag',c:'#ff9500',ids:['frete','mod10','mod2','mod7','mod8','mod4','mod5']},
     {n:'Lead',i:'ti-target-arrow',c:'#007aff',ids:['mod9','mod26','mod29','mod30']},
     {n:'Compras',i:'ti-shopping-cart',c:'#34c759',ids:['mod13','mod20','mod24']},
-    {n:'Financeiro',i:'ti-cash',c:'#0a7d6b',ids:['mod16','mod19','mod23','mod27','mod14','mod17','mod22','mod31'],
-     sub:[{n:'Contas a pagar',i:'ti-arrow-up-right',e:'📤',ids:['mod27','mod23','mod16','mod19','mod14']},{n:'Contas a receber',i:'ti-arrow-down-left',e:'📥',ids:['mod17','mod22']},{n:'Impostos',i:'ti-receipt-tax',e:'🧾',ids:['mod31']}]},
+    {n:'Financeiro',i:'ti-cash',c:'#0a7d6b',ids:['mod16','mod19','mod23','mod27','mod35','mod14','mod17','mod22','mod31'],
+     sub:[{n:'Contas a pagar',i:'ti-arrow-up-right',e:'📤',ids:['mod27','mod35','mod23','mod16','mod19','mod14']},{n:'Contas a receber',i:'ti-arrow-down-left',e:'📥',ids:['mod17','mod22']},{n:'Impostos',i:'ti-receipt-tax',e:'🧾',ids:['mod31']}]},
     {n:'RH',i:'ti-users',c:'#ff2d55',ids:['mod33','mod34']},
     {n:'T.I.',i:'ti-cpu',c:'#5856d6',ids:['mod3','mod15','mod28','mod18','mod32','mod25']},
     {n:'Particular',i:'ti-home',c:'#af52de',ids:['mod12','mod11']}
   ];
-  var ICONES={mod34:'ti-clock-check',mod33:'ti-clock-hour-8',mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod15:'ti-gauge',mod18:'ti-bug',mod32:'ti-clipboard-list',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
+  var ICONES={mod34:'ti-clock-check',mod33:'ti-clock-hour-8',mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod35:'ti-credit-card-pay',mod15:'ti-gauge',mod18:'ti-bug',mod32:'ti-clipboard-list',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
   if(!document.getElementById('navIosCss')){
     var lk=document.createElement('link');lk.rel='stylesheet';lk.href='https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css';lk.onload=function(){document.documentElement.classList.add('ti-ok');};document.head.appendChild(lk);
     var st=document.createElement('style');st.id='navIosCss';
@@ -5081,7 +5089,7 @@ var RPP_SUPORTE=[['sup_email','📧 E-mail'],['sup_windows','🪟 Windows'],['su
 function rppEhSuporte(id){return /^sup_/.test(String(id||''));}
 function rppNomeTela(id){
   if(rppEhSuporte(id)){var x=RPP_SUPORTE.filter(function(s){return s[0]===id;})[0];return x?x[1].replace(/^\S+\s/,'Suporte › '):'Suporte técnico';}
-  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod32:'Registro de Erros',mod28:'Firewall de Domínios',mod33:'RH — Ponto',mod34:'Meu ponto',ext:'Extensão do Chrome',outro:'Outra / não sei'};
+  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod35:'Baixa Cartão de crédito',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod32:'Registro de Erros',mod28:'Firewall de Domínios',mod33:'RH — Ponto',mod34:'Meu ponto',ext:'Extensão do Chrome',outro:'Outra / não sei'};
   return nomes[id]||id||'?';
 }
 
@@ -5173,7 +5181,7 @@ async function rppAnalisar(c,fotos,anteriores){
 // ---- Envio do chamado ----
 // ---- Correção automática (robô no GitHub: .github/workflows/corrigir-chamado.yml, disparado pelo Worker corrigir-chamado) ----
 // Firebase chamadosConfig = {autoUrl, autoLigado}. Resultado do robô: chamados-auto/<autoId>.json, publicado junto com o app.
-var RPP_AUTO_TELAS_FORA=['mod31','mod2','mod13','mod20','mod14','mod15','mod16','mod17','mod22','mod23','mod27']; // crédito e financeiro: nunca disparam sozinhos
+var RPP_AUTO_TELAS_FORA=['mod31','mod2','mod13','mod20','mod14','mod15','mod16','mod17','mod22','mod23','mod27','mod35']; // crédito e financeiro: nunca disparam sozinhos
 var RPP_AUTO_PARECER='Erro confirmado! A correção automática já está sendo aplicada. Em alguns minutos a resposta aparece aqui em Meus chamados.';
 async function rppCfg(forcar){
   if(RPP.cfg&&!forcar)return RPP.cfg;
@@ -5664,7 +5672,7 @@ function rppHtmlNovo(){
     '<p style="color:#6b7280;margin:0 0 16px">'+(RPP.ok.resolvido?'Se o erro continuar, abra <b>Meus chamados</b> e clique em <b>🔁 Reabrir</b>.':'O T.I. já foi avisado. Você acompanha a situação em <b>Meus chamados</b>.')+'</p>'+
     '<button class="rpp-btn" data-a="outro">Reportar outro problema</button> <button class="rpp-btn sec" data-a="voltar">Voltar ao que eu estava fazendo</button></div>';
   // Só as abas que este colaborador enxerga no menu (mesma regra do menu), mais o Início e a extensão (se liberada)
-  var telas=['inicio','frete','mod10','mod2','mod4','mod8','mod9','mod26','mod29','mod30','mod7','mod3','mod17','mod22','mod31','mod14','mod16','mod23','mod27','mod13','mod20','mod15','mod5','mod11','mod12'];
+  var telas=['inicio','frete','mod10','mod2','mod4','mod8','mod9','mod26','mod29','mod30','mod7','mod3','mod17','mod22','mod31','mod14','mod16','mod23','mod27','mod35','mod13','mod20','mod15','mod5','mod11','mod12'];
   var pode=telas;try{if(typeof iniModulos==='function')pode=iniModulos();}catch(e){}
   telas=telas.filter(function(t){return t==='inicio'||pode.indexOf(t)>=0;});
   if(rppAdmin()||(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf('ext')>=0))telas.push('ext');
@@ -5924,7 +5932,7 @@ var CTL_PRECOS=[
   {p:'claude-sonnet',in:3,out:15},
   {p:'claude-opus-4-5',in:5,out:25},{p:'claude-opus-4-6',in:5,out:25},{p:'claude-opus',in:15,out:75}
 ];
-var CTL_AREAS={mod18:'Reportar Problema',frete:'Frete',mod10:'Cotações (dicas/mensagens)',mod2:'Análise de crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Despesas (comprovantes)',mod16:'Lançamento de frete (CT-e)',mod23:'Conciliação contas a Pagar (extrato Sicoob × Bling)',mod27:'Baixa Contas a Pagar (DDA: pagar e baixar)',mod17:'Baixa Contas a Receber (PIX, boletos e crédito)',mod22:'Pagamentos (gerar PIX / link de crédito)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle'};
+var CTL_AREAS={mod18:'Reportar Problema',frete:'Frete',mod10:'Cotações (dicas/mensagens)',mod2:'Análise de crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Despesas (comprovantes)',mod16:'Lançamento de frete (CT-e)',mod23:'Conciliação contas a Pagar (extrato Sicoob × Bling)',mod27:'Baixa Contas a Pagar (DDA: pagar e baixar)',mod35:'Baixa Cartão de crédito (fatura × Bling)',mod17:'Baixa Contas a Receber (PIX, boletos e crédito)',mod22:'Pagamentos (gerar PIX / link de crédito)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle'};
 var CTL={cfg:null,ia:null,carregando:false,erro:'',dolar:null,root:null};
 
 function ctlPreco(model){model=model||'';for(var k=0;k<CTL_PRECOS.length;k++){if(model.indexOf(CTL_PRECOS[k].p)===0)return CTL_PRECOS[k];}return {in:3,out:15};}
@@ -8676,6 +8684,32 @@ async function frtLancarCore(id,f,passo){
   if(FRT_TRAVA[id])throw new Error('Este frete já está sendo lançado.');
   FRT_TRAVA[id]=1;try{return await frtLancarCore2(id,f,passo);}finally{delete FRT_TRAVA[id];}
 }
+// Mantém o selo da lista de Cotações Salvas igual ao Lançamento de frete (pendente → lançado)
+function cotFinSelo(cotId,status){
+  try{
+    var S=(typeof fcSaved==='function'?fcSaved():SAVED)||[];var alvo=null;
+    S.forEach(function(s){if(s&&String(s.id)===String(cotId))alvo=s;});
+    if(!alvo||!alvo.financeiro||alvo.financeiro.status===status)return false;
+    alvo.financeiro=Object.assign({},alvo.financeiro,{status:status,atualizadoEm:Date.now()});
+    persistSaved(alvo.id);return true;
+  }catch(e){return false;}
+}
+var COTFIN_RODANDO=false;
+async function cotFinConferir(aoMudar){
+  if(COTFIN_RODANDO)return;COTFIN_RODANDO=true;
+  try{
+    var lista=(SAVED||[]).filter(function(c){return c&&!c.compra&&c.financeiro&&c.financeiro.status==='pendente';}).slice(0,60);
+    var mudou=false;
+    for(var i=0;i<lista.length;i++){
+      var c=lista[i],chave=(c.financeiro&&c.financeiro.freteDocId)||('cot_'+String(c.id).replace(/[^a-zA-Z0-9_-]/g,'_'));
+      try{
+        var st=await frtFb('fretes/'+chave+'/status');
+        if(st==='lancado'||st==='pago'){if(cotFinSelo(c.id,st))mudou=true;}
+      }catch(e){}
+    }
+    if(mudou&&aoMudar)aoMudar();
+  }finally{COTFIN_RODANDO=false;}
+}
 async function frtLancarCore2(id,f,passo){
   passo=passo||function(){};
   // nunca lançar a mesma despesa duas vezes: confere no Firebase se já tem ID do Bling
@@ -8704,6 +8738,7 @@ async function frtLancarCore2(id,f,passo){
     vencimento:f.vencimento,competencia:f.competencia,contato:f.contato,lancando:null,autoErro:null};
   await frtFb('fretes/'+id,{method:'PATCH',body:upd});
   FRT.desp[id]=Object.assign({},FRT.desp[id]||{},upd);
+  try{var _cid=f.cotacaoId||(f.origem==='cotacao'&&/^cot_/.test(id)?String(id).slice(4):'');if(_cid)cotFinSelo(_cid,'lancado');}catch(_e){}
   if(f.categoria){var cfc=frtCfg();cfc.catPorForn=cfc.catPorForn||{};var mud=false;frtChavesForn(f).forEach(function(k){if(cfc.catPorForn[k]!==f.categoria){cfc.catPorForn[k]=f.categoria;mud=true;}});if(mud){FRT.cfg=cfc;frtSalvarCfg().catch(function(){});}}
   if(f.formaId&&f.contaId){var cfg=frtCfg();cfg.contaPorForma=cfg.contaPorForma||{};if(cfg.contaPorForma[f.formaId]!==f.contaId){cfg.contaPorForma[f.formaId]=f.contaId;FRT.cfg=cfg;frtSalvarCfg().catch(function(){});}}
   if(f._baixa){
@@ -8883,7 +8918,7 @@ function renderFretes(){
 }
 function frtTabs(){
   var n=frtLista('pend').length,nlp=frtLista('lancado').filter(frtLancadoPend).length;
-  var t=[['captura','📷 Envio'],['conferencia','🧾 Conferência'+(n?' <span class="fin-badge">'+n+'</span>':'')],['lancados','✅ Lançados'+(nlp?' <span class="fin-badge" title="Lançados com pendência">'+nlp+'</span>':'')],['config','⚙️ Configurações']];
+  var t=[['captura','📷 Envio'],['conferencia','🧾 Conferência'+(n?' <span class="fin-badge">'+n+'</span>':'')],['lancados','✅ Lançados'+(nlp?' <span class="fin-badge" title="Lançados com pendência">'+nlp+'</span>':'')],['ranking','📊 Ranking'],['config','⚙️ Configurações']];
   return '<div style="display:flex;justify-content:flex-end;margin:-4px 0 8px"><button type="button" class="fin-btn sm" id="frtVerMob">📱 Ver tela do celular</button></div><div class="fin-tabs" role="tablist">'+t.map(function(x){return '<button type="button" role="tab" data-t="'+x[0]+'" class="'+(FRT.tela===x[0]?'on':'')+'">'+x[1]+'</button>';}).join('')+'</div>';
 }
 function frtMsgHtml(){return FRT.msg?'<div class="fin-msg '+(FRT.msgTipo||'info')+'" role="status">'+frtEsc(FRT.msg)+'</div>':'';}
@@ -8896,12 +8931,13 @@ function frtDraw(){
   else if(FRT.tela==='captura')h+=frtHtmlCaptura();
   else if(FRT.tela==='conferencia')h+=frtHtmlConferencia();
   else if(FRT.tela==='lancados')h+=frtHtmlLancados();
+  else if(FRT.tela==='ranking')h+=frtHtmlRanking();
   else h+=frtHtmlConfig();
   h+='<div id="frtZoom" hidden></div>';
   FRT.root.innerHTML=h;
   var vm=frtEl('frtVerMob');if(vm)vm.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);FRT.forcarMob=true;FRT.modoPc=false;FRT.sel=null;FRT.form=null;FRT.msg='';render();window.scrollTo(0,0);};
   FRT.root.querySelectorAll('.fin-tabs [data-t]').forEach(function(b){b.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);FRT.tela=b.dataset.t;FRT.msg='';FRT.revisao=null;frtDraw();};});
-  if(FRT.carregado){if(FRT.tela==='captura')frtBindCaptura();else if(FRT.tela==='conferencia')frtBindConferencia();else if(FRT.tela==='config')frtBindConfig();else frtBindLancados();}
+  if(FRT.carregado){if(FRT.tela==='captura')frtBindCaptura();else if(FRT.tela==='conferencia')frtBindConferencia();else if(FRT.tela==='config')frtBindConfig();else if(FRT.tela==='ranking')frtBindRanking();else frtBindLancados();}
 }
 function frtDrawLista(){if(FRT.mob)return;var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}var b=FRT.root&&FRT.root.querySelector('.fin-tabs [data-t="conferencia"]');if(b){var n=frtLista('pend').length;b.innerHTML='🧾 Conferência'+(n?' <span class="fin-badge">'+n+'</span>':'');}}
 
@@ -9082,6 +9118,53 @@ function frtBindConferencia(){
   var la=frtEl('fLancar');if(la)la.onclick=frtLancar;
   var at=frtEl('fAtualizar');if(at)at.onclick=frtAtualizarBling;var rs=frtEl('fResolvido');if(rs)rs.onclick=frtResolvido;
   if(!f.contato&&(f.fornecedor.doc||f.fornecedor.nome)&&frtExtOk()&&!f._buscou&&FRT.desp[FRT.sel].status!=='lendo'){f._buscou=true;frtBuscarFornecedor();}
+}
+
+// ---------- Ranking: transportadoras que mudam o preço da cotação ----------
+// Compara o PRIMEIRO valor da cotação (transportadora escolhida) com o valor que foi lançado no Bling.
+function frtNormNome(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9 ]/g,' ').replace(/\b(LTDA|ME|EIRELI|EPP|SA|DE|E|DO|DA)\b/g,' ').replace(/\s+/g,' ').trim();}
+function frtCotadoDe(d){
+  if(d.valorCotado>0)return Number(d.valorCotado);
+  var S=(typeof SAVED!=='undefined'&&SAVED)||[];var c=S.filter(function(x){return String(x.id)===String(d.cotacaoId);})[0];if(!c)return null;
+  try{var dd=c.financeiro&&c.financeiro.dados;var t3=finTop3(c);if(dd&&dd.vencedor!=null&&t3[dd.vencedor]){var v=parseFloat(t3[dd.vencedor].valor);if(v>0)return v;}}catch(e){}
+  var fn=frtNormNome((d.fornecedor&&d.fornecedor.nome)||(d.contato&&d.contato.nome)).split(' ')[0];if(!fn)return null;
+  var t=(c.transportadoras||[]).filter(function(t){return parseFloat(t.valor)>0&&frtNormNome(t.nome).split(' ')[0]===fn;})[0];
+  return t?parseFloat(t.valor):null;
+}
+function frtRankingDados(){
+  var G={},sem=0;
+  frtLista('lancado').forEach(function(d){
+    if(d.origem!=='cotacao'||!d.cotacaoId)return;
+    var cot=frtCotadoDe(d);if(!(cot>0)||!(d.valor>0)){sem++;return;}
+    var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'(sem nome)';
+    var doc=String((d.contato&&d.contato.doc)||(d.fornecedor&&d.fornecedor.doc)||'').replace(/\D/g,'');
+    var k=doc.length>=11?doc:frtNormNome(nome);
+    var g=G[k]||(G[k]={nome:nome,n:0,alt:0,mais:0,menos:0,itens:[]});
+    var dif=Math.round((d.valor-cot)*100)/100;g.n++;
+    if(Math.abs(dif)>=0.005){g.alt++;if(dif>0)g.mais+=dif;else g.menos+=dif;g.itens.push({id:d.id,cot:d.cotacaoId,quando:d.lancadoEm,cotado:cot,lancado:d.valor,dif:dif});}
+  });
+  var L=Object.keys(G).map(function(k){var g=G[k];g.k=k;g.mais=Math.round(g.mais*100)/100;g.menos=Math.round(g.menos*100)/100;g.saldo=Math.round((g.mais+g.menos)*100)/100;g.mov=g.mais-g.menos;g.itens.sort(function(a,b){return (b.quando||0)-(a.quando||0);});return g;});
+  L.sort(function(a,b){return b.mov-a.mov||b.alt-a.alt||b.n-a.n;});
+  return {L:L,sem:sem};
+}
+function frtDifFmt(v){var c=v>0?'#b91c1c':(v<0?'#166534':'#666');return '<b style="color:'+c+'">'+(v>0?'+':(v<0?'−':''))+'R$ '+frtMoney(Math.abs(v))+'</b>';}
+function frtHtmlRanking(){
+  var r=frtRankingDados(),L=r.L;
+  if(!L.length)return '<div class="fin-empty"><b>Ainda não há dados para o ranking</b>Aparecem aqui os fretes lançados no Bling que vieram de uma cotação. A diferença é entre o primeiro valor cotado e o valor lançado.</div>';
+  var h='<div class="fin-msg info" style="margin-bottom:10px">📊 Compara o <b>primeiro valor da cotação</b> (transportadora escolhida) com o <b>valor lançado no Bling</b>. Vermelho = ficou mais caro, verde = ficou mais barato. Clique na transportadora para ver as cotações com valor diferente.'+(r.sem?' <span class="fin-mu">('+r.sem+' lançamento(s) sem valor cotado de referência ficaram de fora.)</span>':'')+'</div>';
+  h+='<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>#</th><th>Transportadora</th><th style="text-align:right">Fretes lançados</th><th style="text-align:right">Com valor alterado</th><th style="text-align:right">% alterados</th><th style="text-align:right">Aumentos</th><th style="text-align:right">Reduções</th><th style="text-align:right">Saldo</th></tr>';
+  L.forEach(function(g,i){
+    var aberto=FRT.rkAberto===g.k;
+    h+='<tr data-rk="'+frtEsc(g.k)+'" style="cursor:'+(g.alt?'pointer':'default')+(aberto?';background:#fff8eb':'')+'" title="'+(g.alt?'Ver as cotações com valor diferente':'Nenhuma alteração')+'"><td>'+(i+1)+'</td><td><b>'+frtEsc(g.nome)+'</b>'+(g.alt?' <span class="fin-mu">'+(aberto?'▲':'▼')+'</span>':'')+'</td><td class="n">'+g.n+'</td><td class="n">'+g.alt+'</td><td class="n">'+Math.round(g.alt/g.n*100)+'%</td><td class="n">'+(g.mais?frtDifFmt(g.mais):'—')+'</td><td class="n">'+(g.menos?frtDifFmt(g.menos):'—')+'</td><td class="n">'+(g.alt?frtDifFmt(g.saldo):'—')+'</td></tr>';
+    if(aberto&&g.itens.length){
+      h+='<tr><td></td><td colspan="7" style="background:#fafaf8"><table class="fin-tbl" style="margin:4px 0"><tr><th>Cotação Nº</th><th>Lançado em</th><th style="text-align:right">1º valor cotado</th><th style="text-align:right">Valor lançado</th><th style="text-align:right">Diferença</th><th style="text-align:right">%</th></tr>'+
+        g.itens.map(function(x){return '<tr><td>'+frtEsc(x.cot)+'</td><td>'+(x.quando?new Date(x.quando).toLocaleDateString('pt-BR'):'')+'</td><td class="n">'+frtMoney(x.cotado)+'</td><td class="n">'+frtMoney(x.lancado)+'</td><td class="n">'+frtDifFmt(x.dif)+'</td><td class="n">'+(x.dif>0?'+':'−')+(Math.abs(x.dif)/x.cotado*100).toFixed(1).replace('.',',')+'%</td></tr>';}).join('')+'</table></td></tr>';
+    }
+  });
+  return h+'</table></div>';
+}
+function frtBindRanking(){
+  FRT.root.querySelectorAll('[data-rk]').forEach(function(tr){tr.onclick=function(){var k=tr.getAttribute('data-rk');FRT.rkAberto=(FRT.rkAberto===k)?null:k;frtDraw();};});
 }
 
 // Lançados
@@ -19984,6 +20067,454 @@ function impBindCfg(w){
       .catch(function(e){sv.disabled=false;m.textContent='Não consegui salvar ('+e.message+').';m.style.color='#b91c1c';});};
 }
 
+// ===================== MÓDULO BAIXA CARTÃO DE CRÉDITO (mod35) =====================
+// Financeiro › Contas a pagar › Baixa Cartão de crédito (Raul, 16/12/2026; só admin). NÃO usa Sicoob nem DDA.
+// 1) Raul sobe o PDF da fatura (qualquer cartão) → a IA lê os lançamentos e o vencimento.
+// 2) O app busca no Bling as contas a pagar daquele cartão (forma de pagamento) com aquele vencimento.
+// 3) Mostra: Bateram · Não bateram (opções lançadas para escolher; escolhida sai das outras) · Só na fatura · Só no Bling.
+// 4) Tudo conciliado → baixa agrupada no Bling (mesma data, conta financeira e histórico em todas).
+// Servidor: Worker "bling" rotas /cartao/*. Conciliação guardada no KV (cartao:conc:<forma>_<venc>) e no navegador.
+var CC={root:null,cfg:null,listas:null,formaId:'',venc:'',fatura:null,contas:[],outras:[],links:{},auto:{},fora:{},naoAuto:{},filtro:'todos',lendo:false,carr:false,completando:false,erro:'',msg:'',msgTipo:'',baixa:null,carregado:false,tSalvar:0,abertos:{}};
+if((location.hash||'')==='#cartao'){STATE.modulo='mod35';}
+var CC_IA='https://soft-limit-b3a1.rauldias.workers.dev';
+var CC_PORTADOR_PADRAO={'3677778':'14888383799','6642716':'14890739452'}; // Inter → Banco Inter · Sicoob → Sicoob
+var CC_STOP={LTDA:1,ME:1,EPP:1,EIRELI:1,SA:1,COMERCIO:1,COM:1,IND:1,INDUSTRIA:1,SERVICOS:1,SERV:1,DE:1,DA:1,DO:1,DOS:1,DAS:1,GOIANIA:1,GOIAS:1,APARECIDA:1,BRASILIA:1,SAO:1,PAULO:1,BRA:1,BR:1,LOJA:1,PAG:1,PAGTO:1,COMPRA:1,PARC:1,PARCELA:1,CARTAO:1,CREDITO:1,DEBITO:1,NACIONAL:1,INTERNACIONAL:1,THE:1,AND:1,PARA:1,COM:1};
+function ccEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function ccR(v){var n=Number(v||0),neg=n<0;return (neg?'− ':'')+'R$ '+Math.abs(n).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+function ccD(iso){if(!iso)return '—';var p=String(iso).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0].slice(2):iso;}
+function ccD2(iso){if(!iso)return '—';var p=String(iso).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]:iso;}
+function ccR2(v){return Math.round(Number(v||0)*100)/100;}
+function ccNorm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();}
+function ccToks(s){return ccNorm(s).replace(/[^A-Z0-9 ]/g,' ').split(/\s+/).filter(function(t){return t.length>=3&&!/^\d+$/.test(t)&&!CC_STOP[t];});}
+function ccSim(f,c){
+  var A=ccToks(f.desc),B=ccToks((c.fornecedor||'')+' '+(c.historico||''));if(!A.length||!B.length)return 0;
+  var n=0,jb=B.join(''),ja=A.join('');
+  A.forEach(function(t){if(B.indexOf(t)>=0)n++;else if(t.length>=5&&jb.indexOf(t)>=0)n++;});
+  if(!n)B.forEach(function(t){if(t.length>=5&&ja.indexOf(t)>=0)n++;});
+  return n;
+}
+function ccDias(a,b){if(!a||!b)return 99;return Math.abs(Math.round((Date.parse(a+'T12:00:00')-Date.parse(b+'T12:00:00'))/864e5));}
+function ccFormaNome(id){var L=(CC.listas&&CC.listas.formas)||[];var f=L.filter(function(x){return String(x.id)===String(id);})[0];return f?f.nome:(id?'Forma '+id:'');}
+function ccChave(){return CC.formaId&&CC.venc?CC.formaId+'_'+CC.venc:'';}
+function ccFb(path){return fetch(FIREBASE_DB+'/financeiro/'+path+'.json').then(function(r){return r.json();}).catch(function(){return null;});}
+function ccCartoes(){var c=(CC.cfg&&CC.cfg.cartoes)||[{formaId:'3677778'},{formaId:'6642716'}];return c.filter(function(x){return x&&x.formaId;});}
+function ccContaPorId(id){id=String(id);var c=CC.contas.filter(function(x){return x.id===id;})[0];return c||CC.outras.filter(function(x){return x.id===id;})[0]||null;}
+function ccItens(){return (CC.fatura&&CC.fatura.itens)||[];}
+
+// ---------- CSS ----------
+function ccCss(){
+  if(document.getElementById('ccCss'))return;
+  var st=document.createElement('style');st.id='ccCss';
+  st.textContent=
+  '.cc{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;color:#0f172a;max-width:1180px;margin:0 auto;padding-bottom:110px}'+
+  '.cc *{box-sizing:border-box}'+
+  '.cc-hero{position:relative;overflow:hidden;border-radius:24px;padding:20px 22px;color:#fff;background:radial-gradient(900px 260px at 105% -30%,rgba(168,85,247,.45),transparent 60%),radial-gradient(600px 260px at -10% 130%,rgba(14,165,233,.40),transparent 60%),linear-gradient(135deg,#0b1220 0%,#1a1440 55%,#0f2a3a 100%);box-shadow:0 18px 40px rgba(11,18,32,.25);margin-bottom:14px}'+
+  '.cc-eye{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c4b5fd;font-weight:700}.cc-hero h2{margin:4px 0 2px;font-size:24px;font-weight:800;letter-spacing:-.02em}.cc-sub{font-size:13px;color:#cbd5e1}'+
+  '.cc-hrow{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}'+
+  '.cc-card{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:16px;box-shadow:0 4px 14px rgba(15,23,42,.05);margin-bottom:12px}'+
+  '.cc-btn{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:12px;padding:9px 14px;font-weight:700;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}.cc-btn:hover{border-color:#7c3aed;color:#6d28d9}'+
+  '.cc-btn.pri{background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;border:0;box-shadow:0 6px 16px rgba(124,58,237,.3)}.cc-btn.pri:hover{color:#fff;filter:brightness(1.08)}'+
+  '.cc-btn.ok{background:#16a34a;color:#fff;border:0}.cc-btn.sm{padding:5px 10px;font-size:12px;border-radius:10px}.cc-btn.ghost{background:transparent;border-color:transparent;color:#64748b}.cc-btn.ghost:hover{color:#dc2626}'+
+  '.cc-btn[disabled]{opacity:.45;cursor:not-allowed;filter:none}'+
+  '.cc-in{border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;font-size:14px;background:#fff;color:#0f172a}'+
+  '.cc-lbl{font-size:12px;font-weight:700;color:#475569;display:block;margin-bottom:4px}'+
+  '.cc-drop{border:2px dashed #a78bfa;border-radius:18px;padding:28px 18px;text-align:center;background:linear-gradient(180deg,#faf5ff,#fff);cursor:pointer;transition:all .2s}.cc-drop:hover,.cc-drop.on{background:#f3e8ff;border-color:#7c3aed}'+
+  '.cc-drop b{font-size:17px}.cc-mu{color:#64748b;font-size:12.5px}'+
+  '.cc-msg{border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13.5px;font-weight:600}.cc-msg.ok{background:#dcfce7;color:#166534}.cc-msg.err{background:#fee2e2;color:#991b1b}.cc-msg.warn{background:#fef3c7;color:#92400e}.cc-msg.info{background:#e0f2fe;color:#075985}'+
+  '.cc-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}.cc-kpi{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:12px 14px}.cc-kpi span{display:block;font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.06em}.cc-kpi b{font-size:19px;display:block;margin-top:3px}.cc-kpi i{font-style:normal;font-size:11.5px;color:#64748b}'+
+  '.cc-kpi.fat{border-top:4px solid #7c3aed}.cc-kpi.bl{border-top:4px solid #0ea5e9}.cc-kpi.lig{border-top:4px solid #16a34a}.cc-kpi.dif{border-top:4px solid #f59e0b}.cc-kpi.dif.zero{border-top-color:#16a34a}'+
+  '.cc-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.cc-chip{border:1px solid #e2e8f0;background:#fff;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;gap:7px;align-items:center}.cc-chip em{font-style:normal;border-radius:999px;padding:1px 8px;font-size:12px;color:#fff}'+
+  '.cc-chip.on{background:#0f172a;color:#fff;border-color:#0f172a}'+
+  '.cc-sec{margin:18px 0 8px;display:flex;align-items:center;gap:10px}.cc-sec h3{margin:0;font-size:16px;font-weight:800}.cc-sec .cc-mu{flex:1}'+
+  '.cc-cols{display:grid;grid-template-columns:1fr 44px 1fr;gap:0;align-items:end;margin:4px 0 6px;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.cc-cols .f{color:#7c3aed}.cc-cols .b{color:#0284c7}'+
+  '.cc-row{display:grid;grid-template-columns:1fr 44px 1fr;align-items:center;margin-bottom:10px}'+
+  '.cc-side{border-radius:16px;padding:12px 14px;background:#fff;border:1px solid #e2e8f0;min-width:0;position:relative}'+
+  '.cc-side.fat{border-left:5px solid #7c3aed;background:linear-gradient(90deg,#faf5ff,#fff 40%)}.cc-side.bl{border-left:5px solid #0ea5e9;background:linear-gradient(90deg,#f0f9ff,#fff 40%)}'+
+  '.cc-side.vazio{border:2px dashed #cbd5e1;background:#f8fafc;color:#64748b;display:flex;flex-direction:column;justify-content:center;gap:8px}'+
+  '.cc-l1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.cc-l1 b{font-size:14.5px;word-break:break-word}.cc-val{font-weight:800;font-size:15.5px;white-space:nowrap;font-variant-numeric:tabular-nums}'+
+  '.cc-l2{font-size:12px;color:#64748b;margin-top:3px;display:flex;gap:10px;flex-wrap:wrap}'+
+  '.cc-tag{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800}'+
+  '.cc-mid{display:flex;align-items:center;justify-content:center;position:relative}.cc-mid:before{content:"";position:absolute;left:0;right:0;top:50%;height:2px;background:#cbd5e1}'+
+  '.cc-dot{position:relative;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;background:#fff;border:2px solid #cbd5e1;z-index:1}'+
+  '.cc-row.ok .cc-mid:before{background:#16a34a}.cc-row.ok .cc-dot{border-color:#16a34a;background:#dcfce7}'+
+  '.cc-row.nao .cc-mid:before{background:repeating-linear-gradient(90deg,#f59e0b 0 6px,transparent 6px 10px)}.cc-row.nao .cc-dot{border-color:#f59e0b;background:#fef3c7}'+
+  '.cc-row.sf .cc-dot{border-color:#dc2626;background:#fee2e2}.cc-row.sb .cc-dot{border-color:#0ea5e9;background:#e0f2fe}.cc-row.fora{opacity:.6}.cc-row.fora .cc-dot{background:#f1f5f9}'+
+  '.cc-ops{display:flex;flex-direction:column;gap:6px}'+
+  '.cc-op{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #bae6fd;background:#f0f9ff;border-radius:12px;padding:8px 10px;cursor:pointer;transition:all .15s;text-align:left;width:100%;font:inherit;color:inherit}.cc-op:hover{border-color:#0284c7;background:#e0f2fe;transform:translateX(2px)}'+
+  '.cc-op .t{min-width:0}.cc-op .t b{font-size:13.5px;display:block;word-break:break-word}.cc-op .t small{font-size:11.5px;color:#64748b}.cc-op .v{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}'+
+  '.cc-why{font-size:10.5px;font-weight:800;border-radius:999px;padding:1px 7px;margin-left:4px}.cc-why.vi{background:#dcfce7;color:#166534}.cc-why.vd{background:#fef3c7;color:#92400e}.cc-why.nm{background:#ede9fe;color:#5b21b6}.cc-why.dt{background:#e0f2fe;color:#075985}'+
+  '.cc-act{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}'+
+  '.cc-sel{width:100%;font-size:13px}'+
+  '.cc-bar{position:fixed;left:0;right:0;bottom:0;z-index:50;background:rgba(255,255,255,.92);backdrop-filter:blur(10px);border-top:1px solid #e2e8f0;box-shadow:0 -8px 24px rgba(15,23,42,.08)}'+
+  '.cc-bari{max-width:1180px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}.cc-prog{flex:1;min-width:200px}.cc-prog .tr{height:9px;border-radius:9px;background:#e2e8f0;overflow:hidden;margin-top:5px}.cc-prog .tr div{height:100%;background:linear-gradient(90deg,#7c3aed,#16a34a);border-radius:9px;transition:width .4s}'+
+  '.cc-modal,.cc-modal *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}.cc-modal{color:#0f172a;position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:14px}.cc-mbox{background:#fff;border-radius:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 30px 60px rgba(0,0,0,.3)}.cc-mbox h3{margin:0 0 10px;font-size:18px}'+
+  '.cc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cc-mlist{max-height:200px;overflow:auto;border:1px solid #e2e8f0;border-radius:12px;margin:10px 0;font-size:12.5px}.cc-mlist div{display:flex;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid #f1f5f9}'+
+  '.cc-spin{display:inline-block;width:15px;height:15px;border:2.5px solid rgba(124,58,237,.25);border-top-color:#7c3aed;border-radius:50%;animation:ccr .8s linear infinite;vertical-align:-2px}@keyframes ccr{to{transform:rotate(360deg)}}'+
+  '.cc-rec{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;margin-top:8px;cursor:pointer}.cc-rec:hover{border-color:#7c3aed;background:#faf5ff}'+
+  '@media(max-width:760px){.cc-kpis{grid-template-columns:1fr 1fr}.cc-row,.cc-cols{grid-template-columns:1fr}.cc-mid{height:26px}.cc-mid:before{left:50%;right:auto;top:0;bottom:0;width:2px;height:auto}.cc-cols .m,.cc-cols .b{display:none}.cc-grid2{grid-template-columns:1fr}.cc-row.sb>.cc-side.vazio{order:3}.cc-row.sb>.cc-mid{order:2}}';
+  document.head.appendChild(st);
+}
+
+// ---------- montagem ----------
+function renderCartaoCredito(){
+  ccCss();
+  var w=document.createElement('div');w.className='cc';CC.root=w;
+  setTimeout(function(){
+    var go=function(){ccDraw();if(!CC.carregado){Promise.all([ccFb('config'),ccFb('listas')]).then(function(r){CC.cfg=r[0]||null;CC.listas=r[1]||null;CC.carregado=true;ccDraw();});}};
+    if(BLG.cfgCarregada)go();else blgCarregarCfg().then(go);
+  },0);
+  return w;
+}
+function ccModal(html){var m=document.createElement('div');m.className='cc-modal';m.innerHTML='<div class="cc-mbox">'+html+'</div>';document.body.appendChild(m);m.addEventListener('click',function(e){if(e.target===m)m.remove();});return m;}
+
+// ---------- estado (salvo no Worker e no navegador) ----------
+function ccEstado(){return {fatura:CC.fatura,formaId:CC.formaId,venc:CC.venc,links:CC.links,auto:CC.auto,fora:CC.fora,naoAuto:CC.naoAuto,baixa:CC.baixa};}
+function ccSalvar(){
+  var ch=ccChave();if(!ch||!CC.fatura)return;
+  var e=ccEstado();try{localStorage.setItem('cc_est_'+ch,JSON.stringify(e));}catch(x){}
+  ccRecentesAdd(ch);
+  clearTimeout(CC.tSalvar);CC.tSalvar=setTimeout(function(){blgApi('/cartao/estado',{method:'POST',body:{chave:ch,estado:e}}).catch(function(){});},900);
+}
+function ccRecentes(){try{return JSON.parse(localStorage.getItem('cc_recentes')||'[]');}catch(e){return [];}}
+function ccRecentesAdd(ch){var L=ccRecentes().filter(function(x){return x.chave!==ch;});L.unshift({chave:ch,forma:CC.formaId,venc:CC.venc,emissor:(CC.fatura&&CC.fatura.emissor)||'',total:(CC.fatura&&CC.fatura.total)||0,em:Date.now()});try{localStorage.setItem('cc_recentes',JSON.stringify(L.slice(0,12)));}catch(e){}}
+function ccAplicarEstado(e){CC.fatura=e.fatura||null;CC.formaId=e.formaId||CC.formaId;CC.venc=e.venc||CC.venc;CC.links=e.links||{};CC.auto=e.auto||{};CC.fora=e.fora||{};CC.naoAuto=e.naoAuto||{};CC.baixa=e.baixa||null;}
+function ccAbrirSalva(ch){
+  var p=ch.split('_');CC.formaId=p[0];CC.venc=p[1];CC.msg='';CC.erro='';CC.carr=true;ccDraw();
+  blgApi('/cartao/estado?chave='+encodeURIComponent(ch)).then(function(r){
+    var e=r&&r.ok&&r.estado;if(!e){try{e=JSON.parse(localStorage.getItem('cc_est_'+ch)||'null');}catch(x){}}
+    if(!e||!e.fatura){CC.carr=false;CC.erro='Não achei essa conciliação salva. Suba o PDF da fatura de novo.';ccDraw();return;}
+    ccAplicarEstado(e);CC.carr=false;ccCarregarBling();
+  }).catch(function(){CC.carr=false;CC.erro='Sem conexão com o servidor.';ccDraw();});
+}
+function ccNova(){CC.fatura=null;CC.contas=[];CC.outras=[];CC.links={};CC.auto={};CC.fora={};CC.naoAuto={};CC.baixa=null;CC.msg='';CC.erro='';CC.filtro='todos';ccDraw();}
+
+// ---------- leitura do PDF da fatura (IA) ----------
+function ccPromptFatura(){
+  return 'Você recebe a FATURA DE CARTÃO DE CRÉDITO de uma empresa (pode ser de qualquer banco: Inter, Sicoob, Itaú, Nubank, etc.), em PDF.\n'+
+  'Extraia TODOS os lançamentos da fatura ATUAL (os que compõem o valor a pagar desta fatura), de todos os cartões da fatura (titular e adicionais).\n'+
+  'NÃO inclua: lançamentos de faturas futuras ("próximas faturas", "parcelas a vencer", "compras parceladas futuras"), limites, resumos, totais, simulações de parcelamento, anúncios.\n'+
+  'Para cada lançamento: data da compra (AAAA-MM-DD; o ano vem do vencimento: compra de dezembro numa fatura que vence em janeiro é do ano anterior), descrição exatamente como está (estabelecimento), valor em reais,\n'+
+  'parcela (ex.: "03/10", ou "" se não for parcelado) e tipo: "compra", "parcela" (compra parcelada), "estorno" (crédito/devolução), "pagamento" (pagamento da fatura anterior recebido), "encargo" (IOF, juros, multa, anuidade, tarifa, seguro).\n'+
+  'Valores de crédito (estorno, pagamento recebido, desconto) vão NEGATIVOS. Compras e encargos POSITIVOS.\n'+
+  'Responda SOMENTE com JSON válido, sem texto antes ou depois, no formato compacto:\n'+
+  '{"emissor":"nome do banco/cartão","final":"últimos 4 dígitos do cartão titular ou \\"\\"","vencimento":"AAAA-MM-DD","total":valor total a pagar desta fatura,"itens":[["AAAA-MM-DD","descrição",123.45,"03/10","parcela"],...]}';
+}
+function ccLerArquivo(f){
+  return new Promise(function(res,rej){var fr=new FileReader();fr.onload=function(){res(String(fr.result).split(',')[1]);};fr.onerror=function(){rej(new Error('Não consegui ler o arquivo.'));};fr.readAsDataURL(f);});
+}
+async function ccLerPdf(f){
+  if(!(f.type==='application/pdf'||/\.pdf$/i.test(f.name))){CC.erro='Envie o PDF da fatura.';ccDraw();return;}
+  if(f.size>25*1024*1024){CC.erro='PDF grande demais (máx. 25 MB).';ccDraw();return;}
+  CC.lendo=true;CC.erro='';CC.msg='';ccDraw();
+  try{
+    var b64=await ccLerArquivo(f);
+    var r=await fetch(CC_IA,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:8000,messages:[{role:'user',content:[{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}},{type:'text',text:ccPromptFatura()}]}]})}).then(function(r){return r.json();});
+    if(r&&r.error)throw new Error((r.error.message||r.error)+'');
+    var txt=((r&&r.content)||[]).map(function(c){return c.text||'';}).join('');
+    var m=txt.match(/\{[\s\S]*\}/);if(!m)throw new Error('A leitura não devolveu os lançamentos.');
+    var j=JSON.parse(m[0]);
+    var itens=(j.itens||[]).map(function(a){
+      if(!Array.isArray(a))a=[a.data,a.descricao||a.desc,a.valor,a.parcela,a.tipo];
+      var v=ccR2(String(a[2]).replace(',','.'));var t=String(a[4]||'compra').toLowerCase();
+      if(!/^(compra|parcela|estorno|pagamento|encargo)$/.test(t))t='compra';
+      return {data:/^\d{4}-\d{2}-\d{2}$/.test(a[0]||'')?a[0]:'',desc:String(a[1]||'').slice(0,120),valor:v,parcela:String(a[3]||'').slice(0,10),tipo:t};
+    }).filter(function(x){return x.desc&&x.valor;});
+    if(!itens.length)throw new Error('Não encontrei lançamentos nesse PDF. É a fatura do cartão?');
+    CC.fatura={emissor:String(j.emissor||'').slice(0,60),final:String(j.final||'').slice(0,8),venc:/^\d{4}-\d{2}-\d{2}$/.test(j.vencimento||'')?j.vencimento:'',total:ccR2(j.total),itens:itens,arquivo:f.name,lidoEm:Date.now()};
+    // cartão: pelo nome do banco da fatura
+    var em=ccNorm(CC.fatura.emissor),achou='';
+    ccCartoes().forEach(function(c){var n=ccNorm(ccFormaNome(c.formaId));if((/INTER/.test(em)&&/INTER/.test(n))||(/SICOOB|BANCOOB|SICCOB/.test(em)&&/SICOOB|SICCOB/.test(n)))achou=c.formaId;});
+    if(achou)CC.formaId=achou;else if(ccCartoes().length===1)CC.formaId=ccCartoes()[0].formaId;
+    if(CC.fatura.venc)CC.venc=CC.fatura.venc;
+    CC.links={};CC.auto={};CC.fora={};CC.naoAuto={};CC.baixa=null;
+    ccItens().forEach(function(x,i){if(x.tipo==='pagamento')CC.fora[i]='Pagamento da fatura anterior (não entra na baixa)';});
+    CC.lendo=false;
+    var soma=ccR2(ccItens().filter(function(x){return x.tipo!=='pagamento';}).reduce(function(t,x){return t+x.valor;},0));
+    if(CC.fatura.total&&Math.abs(soma-CC.fatura.total)>0.05){CC.msg='Atenção: a soma dos lançamentos lidos ('+ccR(soma)+') não fecha com o total da fatura ('+ccR(CC.fatura.total)+'). Diferença '+ccR(soma-CC.fatura.total)+'. Confira se faltou algum lançamento (dá para adicionar ou corrigir na lista).';CC.msgTipo='warn';}
+    else{CC.msg='Fatura lida: '+itens.length+' lançamentos, total '+ccR(CC.fatura.total||soma)+'.';CC.msgTipo='ok';}
+    if(!CC.formaId||!CC.venc){ccDraw();return;}
+    // já existe conciliação salva desta fatura? reaproveita as ligações se o total for o mesmo
+    var ant=await blgApi('/cartao/estado?chave='+encodeURIComponent(ccChave())).catch(function(){return null;});
+    var e=ant&&ant.ok&&ant.estado;
+    if(e&&e.fatura&&Math.abs((e.fatura.total||0)-(CC.fatura.total||0))<0.01&&(e.fatura.itens||[]).length===itens.length){CC.links=e.links||{};CC.auto=e.auto||{};CC.fora=Object.assign({},CC.fora,e.fora||{});CC.naoAuto=e.naoAuto||{};CC.baixa=e.baixa||null;CC.msg+=' Retomei a conciliação que já estava salva desta fatura.';}
+    ccSalvar();ccCarregarBling();
+  }catch(e){CC.lendo=false;CC.erro='Não consegui ler a fatura: '+e.message;ccDraw();}
+}
+
+// ---------- Bling ----------
+function ccCarregarBling(){
+  if(!CC.formaId||!CC.venc){ccDraw();return;}
+  CC.carr=true;CC.erro='';ccDraw();
+  blgApi('/cartao/contas?venc='+CC.venc+'&forma='+encodeURIComponent(CC.formaId)+'&dias=7').then(function(r){
+    CC.carr=false;
+    if(!r||!r.ok){CC.erro=(r&&r.erro)==='Rota inexistente'?'O servidor do Bling ainda não tem a Baixa Cartão de crédito. Publique o worker-bling.js novo no Cloudflare.':((r&&r.erro)||'Falhou ao buscar o Bling.');ccDraw();return;}
+    CC.contas=r.contas||[];CC.outras=r.outras||[];
+    // ligações para contas que sumiram do Bling (excluídas) caem
+    Object.keys(CC.links).forEach(function(i){if(!ccContaPorId(CC.links[i])){delete CC.links[i];delete CC.auto[i];}});
+    ccConciliar();ccSalvar();ccDraw();
+    if((r.faltamDetalhes||[]).length||r.faltamNomes)ccCompletar(r.faltamDetalhes||[]);
+  }).catch(function(e){CC.carr=false;CC.erro='Sem conexão com o servidor: '+e.message;ccDraw();});
+}
+// nomes de fornecedores e históricos vêm em lotes (limite de chamadas do servidor)
+function ccCompletar(falta){
+  var semNome=CC.contas.concat(CC.outras).filter(function(c){return /^Fornecedor #/.test(c.fornecedor||'');}).map(function(c){return c.id;});
+  var ids=falta.concat(semNome.filter(function(id){return falta.indexOf(id)<0;}));
+  if(!ids.length){CC.completando=false;ccDraw();return;}
+  CC.completando=true;ccDraw();
+  var lote=ids.slice(0,14),resto=ids.slice(14),voltas=0;
+  var passo=function(){
+    blgApi('/cartao/detalhes?ids='+lote.join(',')).then(function(r){
+      if(r&&r.ok){
+        CC.contas.concat(CC.outras).forEach(function(c){var d=r.det&&r.det[c.id];if(d){c.historico=d.h;c.documento=d.n;c.emissao=d.e||c.emissao;c.saldo=d.s;c.temDet=true;}var n=r.nomes&&r.nomes[c.contatoId];if(n&&n.n){c.fornecedor=n.n;c.doc=n.d;}});
+        ccConciliar();ccSalvar();ccDraw();
+      }
+      voltas++;
+      if(resto.length&&voltas<12&&r&&r.ok){lote=resto.slice(0,14);resto=resto.slice(14);setTimeout(passo,300);}else{CC.completando=false;ccDraw();}
+    }).catch(function(){CC.completando=false;ccDraw();});
+  };
+  passo();
+}
+
+// ---------- conciliação ----------
+function ccUsadas(){var u={};Object.keys(CC.links).forEach(function(i){u[CC.links[i]]=i;});return u;}
+function ccLivres(){var u=ccUsadas();return CC.contas.filter(function(c){return u[c.id]==null;});}
+// liga sozinho só o que é forte: mesmo valor E (nome parecido, ou data da compra = emissão ±2 dias, ou valor único dos dois lados)
+function ccConciliar(){
+  var itens=ccItens();
+  for(var volta=0;volta<2;volta++){
+    var livres=ccLivres(),pend=[];
+    itens.forEach(function(f,i){if(CC.links[i]==null&&CC.fora[i]==null&&f.tipo!=='pagamento')pend.push(i);});
+    var pares=[];
+    pend.forEach(function(i){var f=itens[i];livres.forEach(function(c){
+      if(Math.abs(ccR2(c.valor)-f.valor)>0.01||CC.naoAuto[i+'|'+c.id])return;
+      var nm=ccSim(f,c),dd=ccDias(f.data,c.emissao);
+      var mesmoValorF=pend.filter(function(j){return Math.abs(itens[j].valor-f.valor)<=0.01;}).length,mesmoValorC=livres.filter(function(x){return Math.abs(ccR2(x.valor)-f.valor)<=0.01;}).length;
+      var unico=mesmoValorF===1&&mesmoValorC===1;
+      if(nm>=1||dd<=2||unico)pares.push({i:i,c:c.id,s:100+nm*25-Math.min(dd,30)+(unico?10:0)});
+    });});
+    pares.sort(function(a,b){return b.s-a.s;});
+    var usadaI={},usadaC={};
+    pares.forEach(function(p){if(usadaI[p.i]||usadaC[p.c])return;usadaI[p.i]=1;usadaC[p.c]=1;CC.links[p.i]=p.c;CC.auto[p.i]=true;});
+  }
+}
+function ccCandidatas(i){
+  var f=ccItens()[i],livres=ccLivres();
+  return livres.map(function(c){
+    var dif=ccR2(c.valor-f.valor),nm=ccSim(f,c),dd=ccDias(f.data,c.emissao),abs=Math.abs(dif);
+    var ok=abs<=0.01||(nm>=1&&abs<=Math.max(Math.abs(f.valor)*0.25,5))||abs<=Math.max(1,Math.abs(f.valor)*0.03);
+    return ok?{c:c,dif:dif,nm:nm,dd:dd,s:(abs<=0.01?200:0)+nm*40-Math.min(dd,30)-Math.min(abs,100)}:null;
+  }).filter(Boolean).sort(function(a,b){return b.s-a.s;});
+}
+function ccStatus(i){
+  if(CC.links[i]!=null)return 'ok';
+  if(CC.fora[i]!=null)return 'fora';
+  return ccCandidatas(i).length?'nao':'sf';
+}
+function ccLigar(i,cid){CC.links[i]=String(cid);delete CC.auto[i];delete CC.fora[i];ccSalvar();ccDraw();}
+function ccDesligar(i){var c=CC.links[i];if(c!=null&&CC.auto[i])CC.naoAuto[i+'|'+c]=1;delete CC.links[i];delete CC.auto[i];ccSalvar();ccDraw();}
+function ccResumo(){
+  var itens=ccItens(),st={ok:[],nao:[],sf:[],fora:[]};
+  itens.forEach(function(f,i){st[ccStatus(i)].push(i);});
+  var u=ccUsadas(),sb=CC.contas.filter(function(c){return u[c.id]==null;});
+  var tf=ccR2(itens.filter(function(x,i){return CC.fora[i]==null;}).reduce(function(t,x){return t+x.valor;},0));
+  var tb=ccR2(CC.contas.reduce(function(t,c){return t+c.valor;},0));
+  var ligadas=st.ok.map(function(i){return ccContaPorId(CC.links[i]);}).filter(Boolean);
+  var tl=ccR2(ligadas.reduce(function(t,c){return t+c.valor;},0));
+  var abertas=ligadas.filter(function(c){return c.situacao!==2;});
+  var resolvidos=st.ok.length+st.fora.length;
+  return {st:st,sb:sb,tf:tf,tb:tb,tl:tl,ligadas:ligadas,abertas:abertas,resolvidos:resolvidos,total:itens.length,pronto:itens.length>0&&resolvidos===itens.length&&abertas.length>0};
+}
+
+// ---------- desenho ----------
+function ccTipoTag(f){
+  var m={compra:['Compra','#ede9fe','#5b21b6'],parcela:['Parcela '+(f.parcela||''),'#e0e7ff','#3730a3'],estorno:['Estorno','#dcfce7','#166534'],pagamento:['Pagamento anterior','#f1f5f9','#475569'],encargo:['Encargo','#fee2e2','#991b1b']}[f.tipo]||['Compra','#ede9fe','#5b21b6'];
+  return '<span class="cc-tag" style="background:'+m[1]+';color:'+m[2]+'">'+ccEsc(m[0])+'</span>';
+}
+function ccSitTag(c){
+  var m={1:['Em aberto','#fef3c7','#92400e'],2:['Já paga','#dcfce7','#166534'],3:['Parcial','#e0f2fe','#075985']}[c.situacao]||['?','#f1f5f9','#475569'];
+  return '<span class="cc-tag" style="background:'+m[1]+';color:'+m[2]+'">'+m[0]+'</span>';
+}
+function ccLadoFatura(f,i){
+  return '<div class="cc-side fat"><div class="cc-l1"><b>'+ccEsc(f.desc)+'</b><span class="cc-val" style="color:'+(f.valor<0?'#16a34a':'#0f172a')+'">'+ccR(f.valor)+'</span></div>'+
+    '<div class="cc-l2"><span>🛒 '+ccD(f.data)+'</span>'+ccTipoTag(f)+'<button type="button" class="cc-btn ghost sm" data-ed="'+i+'" title="Corrigir este lançamento" style="padding:0 4px;margin-left:auto">✏️</button></div></div>';
+}
+function ccLadoBling(c,extra){
+  return '<div class="cc-side bl"><div class="cc-l1"><b>'+ccEsc(c.fornecedor||'')+'</b><span class="cc-val">'+ccR(c.valor)+'</span></div>'+
+    '<div class="cc-l2"><span>📅 venc. '+ccD(c.venc)+'</span>'+(c.emissao?'<span>emissão '+ccD(c.emissao)+'</span>':'')+(c.documento?'<span>doc '+ccEsc(c.documento)+'</span>':'')+ccSitTag(c)+'</div>'+
+    (c.historico?'<div class="cc-l2" style="font-style:italic">'+ccEsc(c.historico)+'</div>':'')+(extra||'')+'</div>';
+}
+function ccOptsLivres(f,ignorarIds){
+  var L=ccLivres().slice().sort(function(a,b){return Math.abs(a.valor-f.valor)-Math.abs(b.valor-f.valor);});
+  return '<option value="">🔎 Procurar outra conta lançada ('+L.length+')…</option>'+L.map(function(c){return '<option value="'+ccEsc(c.id)+'">'+ccEsc(ccR(c.valor)+' · '+(c.fornecedor||'')+' · venc. '+ccD2(c.venc)+(c.emissao?' · emissão '+ccD2(c.emissao):''))+'</option>';}).join('');
+}
+function ccRowHtml(i,st){
+  var f=ccItens()[i],h='';
+  if(st==='ok'){
+    var c=ccContaPorId(CC.links[i]);
+    var dif=c?ccR2(c.valor-f.valor):0;
+    h='<div class="cc-row ok">'+ccLadoFatura(f,i)+'<div class="cc-mid"><div class="cc-dot">'+(Math.abs(dif)>0.01?'≈':'✓')+'</div></div>'+
+      (c?ccLadoBling(c,'<div class="cc-act">'+(CC.auto[i]?'<span class="cc-why vi">ligada sozinha</span>':'<span class="cc-why nm">ligada por você</span>')+(Math.abs(dif)>0.01?'<span class="cc-why vd">diferença '+ccR(dif)+'</span>':'')+'<button type="button" class="cc-btn ghost sm" data-des="'+i+'">✕ desfazer</button></div>'):'<div class="cc-side vazio">Conta não encontrada</div>')+'</div>';
+  }else if(st==='nao'){
+    var cs=ccCandidatas(i),aberto=CC.abertos[i],mostra=aberto?cs:cs.slice(0,4);
+    h='<div class="cc-row nao">'+ccLadoFatura(f,i)+'<div class="cc-mid"><div class="cc-dot">?</div></div><div class="cc-side vazio" style="justify-content:flex-start;border-color:#fcd34d;background:#fffbeb;color:#92400e">'+
+      '<div style="font-size:12px;font-weight:800">Qual destas contas do Bling é este lançamento? Toque para ligar:</div><div class="cc-ops">'+
+      mostra.map(function(o){var c=o.c;return '<button type="button" class="cc-op" data-lig="'+i+'" data-c="'+ccEsc(c.id)+'"><span class="t"><b>'+ccEsc(c.fornecedor||'')+'</b><small>venc. '+ccD2(c.venc)+(c.emissao?' · emissão '+ccD2(c.emissao):'')+(c.historico?' · '+ccEsc(c.historico.slice(0,50)):'')+'</small><span>'+
+        (Math.abs(o.dif)<=0.01?'<span class="cc-why vi">valor igual</span>':'<span class="cc-why vd">'+(o.dif>0?'+':'')+ccR(o.dif)+'</span>')+(o.nm?'<span class="cc-why nm">nome parecido</span>':'')+(o.dd<=3?'<span class="cc-why dt">data da compra</span>':'')+'</span></span><span class="v">'+ccR(c.valor)+'</span></button>';}).join('')+
+      '</div>'+(cs.length>4?'<button type="button" class="cc-btn ghost sm" data-mais="'+i+'">'+(aberto?'mostrar menos':'ver mais '+(cs.length-4)+' opções')+'</button>':'')+
+      '<select class="cc-in cc-sel" data-pro="'+i+'">'+ccOptsLivres(f)+'</select><div class="cc-act"><button type="button" class="cc-btn sm" data-fora="'+i+'">Deixar de fora</button></div></div></div>';
+  }else if(st==='sf'){
+    h='<div class="cc-row sf">'+ccLadoFatura(f,i)+'<div class="cc-mid"><div class="cc-dot">✕</div></div><div class="cc-side vazio" style="border-color:#fca5a5;background:#fef2f2;color:#991b1b">'+
+      '<div style="font-weight:800">❌ Não está lançado no Bling</div><div style="font-size:12px;color:#7f1d1d">Lance em Lançamento de despesas (cartão '+ccEsc(ccFormaNome(CC.formaId))+', venc. '+ccD(CC.venc)+') e toque em "Recarregar Bling", ou ligue a uma conta que está com outro valor:</div>'+
+      '<select class="cc-in cc-sel" data-pro="'+i+'">'+ccOptsLivres(f)+'</select><div class="cc-act"><button type="button" class="cc-btn sm" data-fora="'+i+'">Deixar de fora</button></div></div></div>';
+  }else if(st==='fora'){
+    h='<div class="cc-row fora">'+ccLadoFatura(f,i)+'<div class="cc-mid"><div class="cc-dot">–</div></div><div class="cc-side vazio"><div style="font-size:12.5px"><b>Fora da baixa:</b> '+ccEsc(CC.fora[i])+'</div><div class="cc-act"><button type="button" class="cc-btn sm" data-volta="'+i+'">↩ trazer de volta</button></div></div></div>';
+  }
+  return h;
+}
+function ccRowSoBling(c){
+  var livresF=ccItens().map(function(f,i){return {f:f,i:i};}).filter(function(x){var s=ccStatus(x.i);return s==='nao'||s==='sf';});
+  livresF.sort(function(a,b){return Math.abs(a.f.valor-c.valor)-Math.abs(b.f.valor-c.valor);});
+  var outraForma=CC.outras.indexOf(c)>=0;
+  return '<div class="cc-row sb"><div class="cc-side vazio" style="border-color:#7dd3fc;background:#f0f9ff;color:#075985"><div style="font-weight:800">📋 Não está nesta fatura</div><div style="font-size:12px">'+(outraForma?'Lançada com outra forma ('+ccEsc(c.forma)+').':'Pode ser de outra fatura (vencimento errado), compra cancelada ou lançada em duplicidade. Não entra na baixa.')+'</div>'+
+    (livresF.length?'<select class="cc-in cc-sel" data-prob="'+ccEsc(c.id)+'"><option value="">Ligar a um lançamento da fatura…</option>'+livresF.map(function(x){return '<option value="'+x.i+'">'+ccEsc(ccR(x.f.valor)+' · '+x.f.desc+' · '+ccD2(x.f.data))+'</option>';}).join('')+'</select>':'')+
+    '</div><div class="cc-mid"><div class="cc-dot">!</div></div>'+ccLadoBling(c)+'</div>';
+}
+function ccDraw(){
+  var w=CC.root;if(!w)return;
+  var h='<div class="cc-hero"><div class="cc-hrow"><div><div class="cc-eye">Financeiro · Contas a pagar</div><h2>💳 Baixa Cartão de crédito</h2><div class="cc-sub">Fatura do cartão × contas lançadas no Bling</div></div>'+
+    (CC.fatura?'<div style="text-align:right"><div class="cc-eye" style="color:#7dd3fc">'+ccEsc(CC.fatura.emissor||'Fatura')+(CC.fatura.final?' · final '+ccEsc(CC.fatura.final):'')+'</div><div style="font-size:22px;font-weight:800">'+ccR(CC.fatura.total)+'</div><div class="cc-sub">vence '+ccD(CC.venc)+'</div></div>':'')+'</div></div>';
+  if(CC.erro)h+='<div class="cc-msg err">'+ccEsc(CC.erro)+'</div>';
+  if(CC.msg)h+='<div class="cc-msg '+(CC.msgTipo||'info')+'">'+ccEsc(CC.msg)+'</div>';
+  if(!blgUrl()&&BLG.cfgCarregada)h+='<div class="cc-msg err">O servidor do Bling não está configurado.</div>';
+  if(!CC.fatura){
+    h+='<div class="cc-card">'+(CC.lendo?'<div class="cc-drop on"><span class="cc-spin"></span> <b>Lendo a fatura…</b><div class="cc-mu" style="margin-top:6px">Pegando cada lançamento, valor e vencimento. Leva uns 20–60 segundos.</div></div>':
+      '<label class="cc-drop" id="ccDrop" for="ccArq"><div style="font-size:38px">📄</div><b>Suba o PDF da fatura do cartão</b><div class="cc-mu" style="margin-top:4px">Qualquer cartão (Inter, Sicoob…). Toque para escolher ou arraste o arquivo aqui.</div></label><input id="ccArq" type="file" accept="application/pdf" hidden>')+'</div>';
+    if(CC.carr)h+='<div class="cc-card"><span class="cc-spin"></span> Abrindo…</div>';
+    var rec=ccRecentes();
+    if(rec.length&&!CC.lendo)h+='<div class="cc-card"><b>Faturas já conciliadas / em andamento</b>'+rec.map(function(x){return '<div class="cc-rec" data-rec="'+ccEsc(x.chave)+'"><span><b>'+ccEsc(x.emissor||ccFormaNome(x.forma))+'</b> <span class="cc-mu">· vence '+ccD(x.venc)+'</span></span><b>'+ccR(x.total)+'</b></div>';}).join('')+'</div>';
+    w.innerHTML=h;ccLigarEventos();return;
+  }
+  // barra do cartão / vencimento
+  h+='<div class="cc-card" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">'+
+    '<div><label class="cc-lbl" for="ccForma">Cartão (forma de pagamento no Bling)</label><select class="cc-in" id="ccForma"><option value="">Selecione…</option>'+ccCartoes().map(function(c){return '<option value="'+ccEsc(c.formaId)+'"'+(String(c.formaId)===String(CC.formaId)?' selected':'')+'>'+ccEsc(ccFormaNome(c.formaId))+'</option>';}).join('')+'</select></div>'+
+    '<div><label class="cc-lbl" for="ccVenc">Vencimento da fatura</label><input class="cc-in" type="date" id="ccVenc" value="'+ccEsc(CC.venc)+'"></div>'+
+    '<div style="flex:1"></div>'+(CC.completando?'<span class="cc-mu"><span class="cc-spin"></span> completando nomes do Bling…</span>':'')+
+    '<button type="button" class="cc-btn" id="ccRec"'+(CC.carr?' disabled':'')+'>'+(CC.carr?'<span class="cc-spin"></span> Buscando…':'↻ Recarregar Bling')+'</button>'+
+    '<button type="button" class="cc-btn" id="ccAdd">＋ Lançamento</button><button type="button" class="cc-btn ghost" id="ccNova">Outra fatura</button></div>';
+  if(!CC.formaId||!CC.venc){h+='<div class="cc-msg warn">Escolha o cartão e confira o vencimento para buscar as contas no Bling.</div>';w.innerHTML=h;ccLigarEventos();return;}
+  var R=ccResumo(),dif=ccR2(R.tf-R.tl);
+  h+='<div class="cc-kpis"><div class="cc-kpi fat"><span>📄 Fatura (a conciliar)</span><b>'+ccR(R.tf)+'</b><i>'+R.total+' lançamentos'+(R.st.fora.length?' · '+R.st.fora.length+' fora · total da fatura '+ccR(CC.fatura.total):'')+'</i></div>'+
+    '<div class="cc-kpi bl"><span>🗂️ Bling (cartão + venc.)</span><b>'+ccR(R.tb)+'</b><i>'+CC.contas.length+' contas</i></div>'+
+    '<div class="cc-kpi lig"><span>🔗 Conciliado</span><b>'+ccR(R.tl)+'</b><i>'+R.st.ok.length+' ligados</i></div>'+
+    '<div class="cc-kpi dif'+(Math.abs(dif)<=0.01?' zero':'')+'"><span>⚖️ Falta conciliar</span><b>'+ccR(dif)+'</b><i>fatura − conciliado</i></div></div>';
+  if(CC.baixa&&CC.baixa.ok&&CC.baixa.ok.length)h+='<div class="cc-msg ok">✅ Baixa feita em '+new Date(CC.baixa.em).toLocaleString('pt-BR')+': '+CC.baixa.ok.length+' contas ('+ccR(CC.baixa.total)+'), pagamento em '+ccD(CC.baixa.data)+'.'+(CC.baixa.erros&&CC.baixa.erros.length?' '+CC.baixa.erros.length+' com erro (veja abaixo).':'')+'</div>';
+  var grupos=[['todos','Tudo','#0f172a',R.total+R.sb.length],['nao','Não bateram','#f59e0b',R.st.nao.length],['sf','Só na fatura','#dc2626',R.st.sf.length],['sb','Só no Bling','#0ea5e9',R.sb.length],['ok','Bateram','#16a34a',R.st.ok.length],['fora','Fora da baixa','#64748b',R.st.fora.length]];
+  h+='<div class="cc-chips">'+grupos.map(function(g){return '<button type="button" class="cc-chip'+(CC.filtro===g[0]?' on':'')+'" data-fil="'+g[0]+'">'+g[1]+' <em style="background:'+g[2]+'">'+g[3]+'</em></button>';}).join('')+'</div>';
+  var vis=function(k){return CC.filtro==='todos'||CC.filtro===k;};
+  var cab='<div class="cc-cols"><div class="f">📄 Na fatura</div><div class="m"></div><div class="b">🗂️ No Bling</div></div>';
+  if(CC.carr&&!CC.contas.length)h+='<div class="cc-card"><span class="cc-spin"></span> Buscando as contas do cartão no Bling…</div>';
+  var sec=function(k,tit,sub,cor,lista,fn){if(!vis(k)||!lista.length)return '';return '<div class="cc-sec"><h3 style="color:'+cor+'">'+tit+' ('+lista.length+')</h3><span class="cc-mu">'+sub+'</span></div>'+cab+lista.map(fn).join('');};
+  h+=sec('nao','⚠️ Não bateram','escolha qual conta lançada é cada um; a escolhida sai das outras opções','#b45309',R.st.nao,function(i){return ccRowHtml(i,'nao');});
+  h+=sec('sf','❌ Só na fatura','está no cartão e não tem conta no Bling','#b91c1c',R.st.sf,function(i){return ccRowHtml(i,'sf');});
+  h+=sec('sb','📋 Só no Bling','conta do cartão neste vencimento que não está na fatura — não será baixada','#0369a1',R.sb,ccRowSoBling);
+  h+=sec('ok','✅ Bateram','fatura e Bling ligados','#15803d',R.st.ok,function(i){return ccRowHtml(i,'ok');});
+  h+=sec('fora','➖ Fora da baixa','ficam fora da baixa agrupada','#475569',R.st.fora,function(i){return ccRowHtml(i,'fora');});
+  if(CC.outras.length&&vis('sb'))h+='<div class="cc-card" style="margin-top:10px"><b>Contas de cartão com outra forma de pagamento neste vencimento</b><div class="cc-mu">Se alguma for desta fatura, corrija a forma de pagamento no Bling e recarregue.</div>'+CC.outras.map(function(c){return '<div class="cc-l2" style="justify-content:space-between;border-top:1px solid #f1f5f9;padding:6px 0"><span>'+ccEsc(c.fornecedor)+' · '+ccEsc(c.forma)+' · venc. '+ccD2(c.venc)+'</span><b>'+ccR(c.valor)+'</b></div>';}).join('')+'</div>';
+  // barra fixa de progresso e baixa
+  var pct=R.total?Math.round(R.resolvidos*100/R.total):0;
+  h+='<div class="cc-bar"><div class="cc-bari"><div class="cc-prog"><b>'+R.resolvidos+' de '+R.total+'</b> lançamentos da fatura conciliados'+(R.pronto?' — pronto para baixar':R.st.nao.length+R.st.sf.length?' · faltam '+(R.st.nao.length+R.st.sf.length):'')+'<div class="tr"><div style="width:'+pct+'%"></div></div></div>'+
+    '<button type="button" class="cc-btn pri" id="ccBaixar"'+(R.pronto?'':' disabled title="Concilie (ou deixe de fora) todos os lançamentos da fatura primeiro"')+'>🔗 Agrupar e dar baixa no Bling ('+R.abertas.length+')</button></div></div>';
+  w.innerHTML=h;ccLigarEventos();
+}
+function ccLigarEventos(){
+  var w=CC.root;
+  var inp=w.querySelector('#ccArq');if(inp)inp.onchange=function(){if(inp.files&&inp.files[0])ccLerPdf(inp.files[0]);};
+  var dr=w.querySelector('#ccDrop');if(dr){dr.ondragover=function(e){e.preventDefault();dr.classList.add('on');};dr.ondragleave=function(){dr.classList.remove('on');};dr.ondrop=function(e){e.preventDefault();dr.classList.remove('on');var f=e.dataTransfer.files&&e.dataTransfer.files[0];if(f)ccLerPdf(f);};}
+  w.querySelectorAll('[data-rec]').forEach(function(b){b.onclick=function(){ccAbrirSalva(b.dataset.rec);};});
+  var fo=w.querySelector('#ccForma');if(fo)fo.onchange=function(){CC.formaId=fo.value;CC.links={};CC.auto={};CC.naoAuto={};CC.contas=[];CC.outras=[];ccCarregarBling();};
+  var ve=w.querySelector('#ccVenc');if(ve)ve.onchange=function(){if(ve.value){CC.venc=ve.value;CC.links={};CC.auto={};CC.naoAuto={};CC.contas=[];CC.outras=[];ccCarregarBling();}};
+  var rc=w.querySelector('#ccRec');if(rc)rc.onclick=function(){CC.msg='';ccCarregarBling();};
+  var nv=w.querySelector('#ccNova');if(nv)nv.onclick=ccNova;
+  var ad=w.querySelector('#ccAdd');if(ad)ad.onclick=function(){ccEditar(-1);};
+  w.querySelectorAll('[data-fil]').forEach(function(b){b.onclick=function(){CC.filtro=b.dataset.fil;ccDraw();};});
+  w.querySelectorAll('[data-lig]').forEach(function(b){b.onclick=function(){ccLigar(+b.dataset.lig,b.dataset.c);};});
+  w.querySelectorAll('[data-pro]').forEach(function(s){s.onchange=function(){if(s.value)ccLigar(+s.dataset.pro,s.value);};});
+  w.querySelectorAll('[data-prob]').forEach(function(s){s.onchange=function(){if(s.value!=='')ccLigar(+s.value,s.dataset.prob);};});
+  w.querySelectorAll('[data-des]').forEach(function(b){b.onclick=function(){ccDesligar(+b.dataset.des);};});
+  w.querySelectorAll('[data-mais]').forEach(function(b){b.onclick=function(){CC.abertos[b.dataset.mais]=!CC.abertos[b.dataset.mais];ccDraw();};});
+  w.querySelectorAll('[data-volta]').forEach(function(b){b.onclick=function(){delete CC.fora[+b.dataset.volta];ccSalvar();ccDraw();};});
+  w.querySelectorAll('[data-fora]').forEach(function(b){b.onclick=function(){ccForaPerguntar(+b.dataset.fora);};});
+  w.querySelectorAll('[data-ed]').forEach(function(b){b.onclick=function(){ccEditar(+b.dataset.ed);};});
+  var bx=w.querySelector('#ccBaixar');if(bx)bx.onclick=ccBaixarPerguntar;
+}
+function ccForaPerguntar(i){
+  var f=ccItens()[i];
+  var m=ccModal('<h3>Deixar fora da baixa</h3><p class="cc-mu">'+ccEsc(f.desc)+' · '+ccR(f.valor)+'</p><label class="cc-lbl" for="ccMot">Por quê?</label><select class="cc-in" id="ccMot" style="width:100%"><option>Encargo do cartão (IOF, juros, anuidade) — vou lançar à parte</option><option>Estorno / crédito na fatura</option><option>Compra pessoal (não é da empresa)</option><option>Vou lançar no Bling depois</option><option>Outro</option></select>'+
+    '<input class="cc-in" id="ccMotT" placeholder="Observação (opcional)" style="width:100%;margin-top:8px"><div class="cc-act" style="justify-content:flex-end;margin-top:14px"><button type="button" class="cc-btn" id="ccC">Cancelar</button><button type="button" class="cc-btn pri" id="ccO">Deixar de fora</button></div>');
+  if(f.tipo==='encargo')m.querySelector('#ccMot').selectedIndex=0;else if(f.valor<0)m.querySelector('#ccMot').selectedIndex=1;
+  m.querySelector('#ccC').onclick=function(){m.remove();};
+  m.querySelector('#ccO').onclick=function(){var t=m.querySelector('#ccMot').value+(m.querySelector('#ccMotT').value?' — '+m.querySelector('#ccMotT').value:'');CC.fora[i]=t.slice(0,160);delete CC.links[i];m.remove();ccSalvar();ccDraw();};
+}
+function ccEditar(i){
+  var novo=i<0,f=novo?{data:'',desc:'',valor:0,parcela:'',tipo:'compra'}:ccItens()[i];
+  var m=ccModal('<h3>'+(novo?'Adicionar lançamento da fatura':'Corrigir lançamento da fatura')+'</h3><div class="cc-grid2"><div><label class="cc-lbl" for="ceD">Data da compra</label><input class="cc-in" type="date" id="ceD" value="'+ccEsc(f.data)+'" style="width:100%"></div><div><label class="cc-lbl" for="ceV">Valor (negativo = crédito)</label><input class="cc-in" id="ceV" inputmode="decimal" value="'+ccEsc(novo?'':String(f.valor).replace('.',','))+'" style="width:100%"></div></div>'+
+    '<label class="cc-lbl" for="ceT" style="margin-top:8px">Descrição</label><input class="cc-in" id="ceT" value="'+ccEsc(f.desc)+'" style="width:100%"><div class="cc-grid2" style="margin-top:8px"><div><label class="cc-lbl" for="ceP">Parcela</label><input class="cc-in" id="ceP" value="'+ccEsc(f.parcela)+'" placeholder="ex.: 02/05" style="width:100%"></div><div><label class="cc-lbl" for="ceK">Tipo</label><select class="cc-in" id="ceK" style="width:100%">'+['compra','parcela','estorno','pagamento','encargo'].map(function(t){return '<option'+(t===f.tipo?' selected':'')+'>'+t+'</option>';}).join('')+'</select></div></div>'+
+    '<div class="cc-act" style="justify-content:space-between;margin-top:14px">'+(novo?'<span></span>':'<button type="button" class="cc-btn ghost" id="ceX">🗑 Remover da fatura</button>')+'<span><button type="button" class="cc-btn" id="ceC">Cancelar</button> <button type="button" class="cc-btn pri" id="ceO">Salvar</button></span></div>');
+  m.querySelector('#ceC').onclick=function(){m.remove();};
+  var x=m.querySelector('#ceX');if(x)x.onclick=function(){ccRemoverItem(i);m.remove();};
+  m.querySelector('#ceO').onclick=function(){
+    var v=ccR2(String(m.querySelector('#ceV').value).replace(/\./g,'').replace(',','.')),d=m.querySelector('#ceT').value.trim();
+    if(!d||!v){alert('Informe a descrição e o valor.');return;}
+    var n={data:m.querySelector('#ceD').value,desc:d.slice(0,120),valor:v,parcela:m.querySelector('#ceP').value.slice(0,10),tipo:m.querySelector('#ceK').value};
+    if(novo)CC.fatura.itens.push(n);else{CC.fatura.itens[i]=n;if(CC.auto[i]){delete CC.links[i];delete CC.auto[i];}}
+    m.remove();ccConciliar();ccSalvar();ccDraw();
+  };
+}
+function ccRemoverItem(i){
+  var re=function(o){var n={};Object.keys(o).forEach(function(k){var j=+k;if(j<i)n[j]=o[k];else if(j>i)n[j-1]=o[k];});return n;};
+  CC.fatura.itens.splice(i,1);CC.links=re(CC.links);CC.auto=re(CC.auto);CC.fora=re(CC.fora);
+  var na={};Object.keys(CC.naoAuto).forEach(function(k){var p=k.split('|'),j=+p[0];if(j<i)na[k]=1;else if(j>i)na[(j-1)+'|'+p[1]]=1;});CC.naoAuto=na;
+  ccSalvar();ccDraw();
+}
+
+// ---------- baixa agrupada ----------
+function ccBaixarPerguntar(){
+  var R=ccResumo();if(!R.pronto)return;
+  var L=(CC.listas&&CC.listas.contas)||[{id:'14890739452',nome:'Sicoob'},{id:'14888383799',nome:'Banco Inter'}];
+  var lemb='';try{lemb=localStorage.getItem('cc_port_'+CC.formaId)||'';}catch(e){}
+  var port=lemb||CC_PORTADOR_PADRAO[CC.formaId]||'14890739452';
+  var tot=ccR2(R.abertas.reduce(function(t,c){return t+c.valor;},0)),jaPagas=R.ligadas.length-R.abertas.length,dif=ccR2(R.tf-R.tl);
+  var hist='Fatura '+ccFormaNome(CC.formaId)+' venc. '+ccD(CC.venc).replace(/\/(\d\d)$/,'/20$1')+' - pagamento agrupado ('+R.abertas.length+' contas, '+ccR(tot)+')';
+  var m=ccModal('<h3>🔗 Agrupar e dar baixa no Bling</h3>'+
+    '<div class="cc-msg info" style="margin-bottom:10px">'+R.abertas.length+' contas em aberto do cartão <b>'+ccEsc(ccFormaNome(CC.formaId))+'</b> · total <b>'+ccR(tot)+'</b>'+(jaPagas?' · '+jaPagas+' já estavam pagas':'')+'</div>'+
+    (Math.abs(dif)>0.01?'<div class="cc-msg warn" style="margin-bottom:10px">A fatura soma '+ccR(R.tf)+' e as contas ligadas somam '+ccR(R.tl)+' (diferença '+ccR(dif)+').</div>':'')+
+    (R.sb.length?'<div class="cc-msg warn" style="margin-bottom:10px">'+R.sb.length+' conta(s) do Bling neste vencimento não estão na fatura e <b>não</b> serão baixadas.</div>':'')+
+    '<div class="cc-grid2"><div><label class="cc-lbl" for="cbD">Data do pagamento da fatura</label><input class="cc-in" type="date" id="cbD" value="'+ccEsc(CC.venc)+'" style="width:100%"></div>'+
+    '<div><label class="cc-lbl" for="cbP">Conta que pagou (portador)</label><select class="cc-in" id="cbP" style="width:100%">'+L.map(function(c){return '<option value="'+ccEsc(c.id)+'"'+(String(c.id)===String(port)?' selected':'')+'>'+ccEsc(c.nome)+'</option>';}).join('')+'</select></div></div>'+
+    '<label class="cc-lbl" for="cbH" style="margin-top:8px">Histórico (vai igual em todas)</label><input class="cc-in" id="cbH" value="'+ccEsc(hist)+'" style="width:100%" maxlength="200">'+
+    '<div class="cc-mlist">'+R.abertas.map(function(c){return '<div><span>'+ccEsc(c.fornecedor)+'</span><b>'+ccR(c.valor)+'</b></div>';}).join('')+'</div>'+
+    '<div id="cbSt" class="cc-mu"></div><div class="cc-act" style="justify-content:flex-end;margin-top:12px"><button type="button" class="cc-btn" id="cbC">Cancelar</button><button type="button" class="cc-btn pri" id="cbO">Confirmar baixa de '+R.abertas.length+' contas</button></div>');
+  m.querySelector('#cbC').onclick=function(){m.remove();};
+  m.querySelector('#cbO').onclick=async function(){
+    var data=m.querySelector('#cbD').value,p=m.querySelector('#cbP').value,hs=m.querySelector('#cbH').value.trim();
+    if(!data||!p){alert('Informe a data e a conta.');return;}
+    try{localStorage.setItem('cc_port_'+CC.formaId,p);}catch(e){}
+    var b=m.querySelector('#cbO'),st=m.querySelector('#cbSt');b.disabled=true;m.querySelector('#cbC').disabled=true;
+    var ids=R.abertas.map(function(c){return c.id;}),ok=[],erros=[],totOk=0;
+    for(var k=0;k<ids.length;k+=8){
+      st.innerHTML='<span class="cc-spin"></span> Dando baixa… '+Math.min(k+8,ids.length)+' de '+ids.length;
+      var r=await blgApi('/cartao/baixar',{method:'POST',body:{ids:ids.slice(k,k+8),data:data,portador:p,historico:hs,chave:ccChave()}}).catch(function(e){return {ok:false,erro:e.message};});
+      if(!r||!r.ok){ids.slice(k,k+8).forEach(function(id){erros.push({id:id,erro:(r&&r.erro)||'Falhou'});});if(r&&/Rota inexistente/.test(r.erro||''))break;continue;}
+      (r.itens||[]).forEach(function(it){if(it.ok){ok.push(it.id);totOk+=it.valor||0;}else erros.push(it);});
+    }
+    CC.baixa={em:Date.now(),data:data,portador:p,ok:ok,total:ccR2(totOk),erros:erros};
+    m.remove();
+    if(erros.length){CC.msg='Baixa: '+ok.length+' ok, '+erros.length+' com erro: '+erros.slice(0,3).map(function(e){var c=ccContaPorId(e.id);return (c?c.fornecedor:e.id)+' ('+e.erro+')';}).join('; ');CC.msgTipo='err';}
+    else{CC.msg='Pronto! '+ok.length+' contas baixadas no Bling ('+ccR(totOk)+').';CC.msgTipo='ok';}
+    ccSalvar();ccCarregarBling();
+  };
+}
+
 // ===================== MÓDULO CONCILIAÇÃO DDA (mod27) =====================
 // Financeiro › Contas a pagar › Baixa Contas a Pagar (antiga Conciliação DDA; só admin; feita para celular e tablet; abre direto em #dda).
 // DDA do dia (Sicoob) à esquerda × contas a pagar em aberto do Bling à direita. Fornecedor (CNPJ) e valor batem → verde:
@@ -25120,6 +25651,8 @@ function renderApp(){
     main.appendChild(renderRelDespesas());
   } else if(STATE.modulo==='mod27'&&STATE.roleLogado==='admin'){
     main.appendChild(renderConcDda());
+  } else if(STATE.modulo==='mod35'&&STATE.roleLogado==='admin'){
+    main.appendChild(renderCartaoCredito());
   } else if(STATE.modulo==='mod23'&&STATE.roleLogado==='admin'){
     main.appendChild(renderConcPagar());
   } else if(STATE.modulo==='mod21'){
@@ -27118,9 +27651,13 @@ function abrirLancarFinanceiro(c,onSaved){
     var tipoFrete=((catId==='14700094019')?'Frete de Venda':'Frete de Compra')+(d.aVista?' · PAGAMENTO À VISTA':'');
     function montaObs(nomeCli){return ['Cotação Nº '+c.id+(c.compra?(' · Fornecedor: '+(c.fornNome||c.cnpjRem||'não informado')+' · Pedido de compra '+(c.pedidoCompra||'')):(' · Cliente: '+(nomeCli||c.cnpjDest||'não informado')))+' · '+tipoFrete+(c.solicitante?' · solicitante '+c.solicitante:''),d.obs].filter(Boolean).join(' | ');}
     var obsDoc=montaObs('');
+    // primeiro valor da cotação (da transportadora escolhida), guardado uma vez só: serve de base para o ranking de diferenças
+    var cotadoPrimeiro=null;
+    try{var _tw=top3[d.vencedor]; var _v=parseFloat(_tw&&_tw.valor); if(_v>0)cotadoPrimeiro=_v; if(prev.valorCotado>0)cotadoPrimeiro=Number(prev.valorCotado);}catch(_e){}
+    if(cotadoPrimeiro==null)cotadoPrimeiro=0;
     var dados={status:'pendente',origem:'cotacao',cotacaoId:String(c.id),atualizadoEm:agora,
       fornecedor:{nome:existeBling?existeBling[0]:d.fornecedor,doc:[11,14].indexOf(docCnpj.length)>=0?docCnpj:'',docParcial:''},
-      valor:valorNum,emissao:d.emissao,competencia:d.emissao,vencimento:d.vencimento||'',numeroDocumento:d.nf,historico:d.historico,
+      valor:valorNum,valorCotado:cotadoPrimeiro,emissao:d.emissao,competencia:d.emissao,vencimento:d.vencimento||'',numeroDocumento:d.nf,historico:d.historico,
       aVista:!!d.aVista,categoria:catId,parcelas:1,coletaProgramada:d.despacho||'',obs:obsDoc,
       freteTipo:d.frete,cotacaoDestino:(c.destCity||'')+'/'+(c.destUF||''),tipoDoc:'',itens:[],incertos:[],leituraErro:null};
     if(d.forma){dados.formaId=d.forma;dados.contaId=contaId;} // sem forma informada: não mexe no que o financeiro já tenha escolhido
@@ -27242,13 +27779,70 @@ async function cotSitConferir(redesenhar,forcar,agendada){
     if(mudou&&redesenhar)redesenhar();
   }finally{COTSIT_RODANDO=false;}
 }
+// ---------- Busca nas Cotações Salvas: Nº, transportadora, cliente (razão social/CNPJ) e valor ----------
+var COT_CLI_LS='ma_cli_razao';
+function cotCliCache(){try{return JSON.parse(localStorage.getItem(COT_CLI_LS)||'{}')||{};}catch(e){return {};}}
+function cotCliGravar(o){try{localStorage.setItem(COT_CLI_LS,JSON.stringify(o));}catch(e){}}
+function cotNorm(t){return String(t==null?'':t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function cotCliNome(c){
+  var dg=String(c.cnpjDest||'').replace(/\D/g,'');var ca=cotCliCache();if(dg&&ca[dg])return ca[dg];
+  try{var h=(c.financeiro&&c.financeiro.dados&&c.financeiro.dados.historico)||'';var m=String(h).match(/Cliente:\s*([^|]+)/i);if(m&&m[1].trim())return m[1].trim();}catch(e){}
+  return '';
+}
+function cotNumeros(c){
+  var n=[];var add=function(v){v=parseFloat(v);if(v>0)n.push(v);};
+  (c.transportadoras||[]).forEach(function(t){add(t.valor);});add(c.valorNF);
+  return n;
+}
+function cotBate(c,q){
+  var toks=cotNorm(q).split(/\s+/).filter(Boolean);if(!toks.length)return true;
+  var nomes=(c.transportadoras||[]).map(function(t){return t.nome;}).join(' ');
+  var cli=cotCliNome(c);
+  var txt=cotNorm([c.id,c.destCity,c.destUF,c.cnpjDest,String(c.cnpjDest||'').replace(/\D/g,''),cli,c.solicitante,nomes,c.fornNome,c.cnpjRem].join(' '));
+  var nums=null;
+  return toks.every(function(t){
+    if(txt.indexOf(t)>=0)return true;
+    var tn=t.replace(/^r\$/,'');
+    if(/^[\d.,]+$/.test(tn)&&/\d/.test(tn)){
+      var v=tn.indexOf(',')>=0?parseFloat(tn.replace(/\./g,'').replace(',','.')):parseFloat(tn);
+      if(!isNaN(v)){nums=nums||cotNumeros(c);return nums.some(function(x){return Math.abs(x-v)<0.005;});}
+    }
+    return false;
+  });
+}
+var COT_CLI_FILA={rodando:false,feito:0,total:0};
+function cotCliBuscarFila(lista,aoProgredir){
+  if(COT_CLI_FILA.rodando)return;
+  var ca=cotCliCache(),vistos={},fila=[];
+  lista.forEach(function(c){var dg=String(c.cnpjDest||'').replace(/\D/g,'');if(dg.length===14&&!ca[dg]&&!ca['x'+dg]&&!vistos[dg]){vistos[dg]=1;fila.push(dg);}});
+  if(!fila.length)return;
+  COT_CLI_FILA={rodando:true,feito:0,total:fila.length};
+  var falhas=0;
+  (async function(){
+    for(var i=0;i<fila.length;i++){
+      var dg=fila[i],nome='';
+      try{
+        var r=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+dg,{cache:'no-store'});
+        if(r.ok){var j=await r.json();nome=String(j.razao_social||j.nome_fantasia||'').trim();falhas=0;}
+        else if(r.status===404){ca=cotCliCache();ca['x'+dg]=1;cotCliGravar(ca);}
+        else{falhas++;}
+      }catch(e){falhas++;}
+      if(!nome&&falhas===0){/*404: não tenta de novo*/}
+      if(nome){ca=cotCliCache();ca[dg]=nome;cotCliGravar(ca);}
+      COT_CLI_FILA.feito=i+1;try{aoProgredir&&aoProgredir();}catch(e){}
+      if(falhas>=3)break; // limite da API: para e tenta de novo na próxima abertura
+      await new Promise(function(res){setTimeout(res,1100);});
+    }
+    COT_CLI_FILA.rodando=false;try{aoProgredir&&aoProgredir(true);}catch(e){}
+  })();
+}
 function renderSalvas(){
   var SAVED=fcSaved(), _fc=fcAtivo(); // Frete compra: lista própria (fretesCompra)
   var wrap=document.createElement('div');
   // Barra de busca
   var searchBar=document.createElement('div'); searchBar.style.cssText='display:flex;gap:10px;margin-bottom:14px;align-items:center';
   var srch=document.createElement('input'); srch.className='inp'; srch.style.cssText='max-width:260px;font-size:13px';
-  srch.placeholder=_fc?'🔍 Buscar pelo Nº (PC + pedido) ou fornecedor...':'🔍 Buscar pelo Nº da Cotação...';
+  srch.placeholder=_fc?'🔍 Buscar pelo Nº (PC + pedido) ou fornecedor...':'🔍 Buscar por Nº, transportadora, cliente ou valor...';if(!_fc)srch.style.maxWidth='430px';srch.style.width='100%';
   var srchBtn=document.createElement('button'); srchBtn.className='btn-main'; srchBtn.textContent='Buscar';
   var cnt=document.createElement('span'); cnt.style.cssText='color:#888;font-size:12px';
   cnt.textContent=SAVED.length+' cotação(ões) salva(s)';
@@ -27260,7 +27854,7 @@ function renderSalvas(){
 
   function buildList(filter){
     listEl.innerHTML='';
-    var dados0=filter ? SAVED.filter(function(s){return s.id.toString().includes(filter)||(_fc&&String(s.fornNome||'').toUpperCase().indexOf(String(filter).toUpperCase())>=0);}) : SAVED;
+    var dados0=filter ? SAVED.filter(function(s){return _fc?(s.id.toString().includes(filter)||String(s.fornNome||'').toUpperCase().indexOf(String(filter).toUpperCase())>=0):(s.id.toString().includes(filter)||cotBate(s,filter));}) : SAVED;
     // Mais nova primeiro: as salvas mais recentemente (_savedAt) no topo; as antigas, por nº da cotação decrescente.
     var dados=dados0.slice().sort(function(x,y){
       var tx=Number(x&&x._savedAt)||0, ty=Number(y&&y._savedAt)||0;
@@ -27290,6 +27884,7 @@ function renderSalvas(){
       badge.textContent='Nº '+c.id;
       var title=document.createElement('span'); title.style.cssText='font-weight:700;font-size:13px;flex:1';
       title.textContent=c.compra?((c.fornNome||'Fornecedor')+' · '+(c.origCity||'—')+'/'+(c.origUF||'—')+' → '+(c.destCity||'—')+'/'+(c.destUF||'—')):((c.destCity||'—')+' — '+(c.destUF||'—'));
+      if(!c.compra){var _cn=cotCliNome(c);if(_cn){var _sp=document.createElement('span');_sp.style.cssText='font-weight:500;font-size:12px;color:#666;margin-left:8px';_sp.textContent='· '+_cn;title.appendChild(_sp);}}
       var sub=document.createElement('span'); sub.style.cssText='font-size:11px;color:#888;white-space:nowrap';
       // só o frete da transportadora vencedora (o mesmo valor que se lança no Financeiro), sem outras despesas, crédito ou lucro
       var vFrete=best?(parseFloat(best.valor)||0):0,nTransp=best?String(best.nome||best.transportadora||'').trim():'';
@@ -27436,6 +28031,16 @@ function renderSalvas(){
     var _redes0=_redes;_redes=function(){_atuNA();_redes0();};
     (COTSIT?Promise.resolve():cotSitCarregar(_redes)).then(function(){cotSitConferir(_redes,false);});
   }
+  if(!_fc){
+    var _cntBase=cnt.textContent;
+    var _prog=function(fim){
+      if(!cnt.isConnected&&!fim)return;
+      cnt.textContent=_cntBase+(COT_CLI_FILA.rodando?' · buscando razão social dos clientes ('+COT_CLI_FILA.feito+'/'+COT_CLI_FILA.total+')…':'');
+      if(fim&&srch.isConnected)buildList(srch.value.trim());
+    };
+    cotCliBuscarFila(SAVED,_prog);
+  }
+  if(!_fc)cotFinConferir(function(){if(srch.isConnected)buildList(srch.value.trim());});
   srchBtn.onclick=function(){buildList(srch.value.trim());};
   srch.onkeydown=function(e){if(e.key==='Enter')buildList(srch.value.trim());};
   srch.oninput=function(){if(!this.value)buildList('');};
