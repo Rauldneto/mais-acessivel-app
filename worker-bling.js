@@ -3789,14 +3789,30 @@ async function pagarConciliar(env, de, ate, mes) {
   // 2) contas a pagar do Bling: por vencimento (janela larga) + pagas dentro do período
   const porVenc = await pagarListar(env, 'dataVencimento', somaDias(de, -40), somaDias(ate, 20), 8);
   const porPag = await pagarListar(env, 'dataPagamento', somaDias(de, -3), somaDias(ate, 3), 3).catch(() => []);
+  // Contas lançadas SEM vencimento (o app grava vencimento = emissão): o pagamento vale de 0 a 20 dias depois da emissão,
+  // com mesmo valor e mesmo fornecedor (Raul, 17/12/2026). A lista do Bling não traz a emissão; buscamos por data de emissão.
+  const porEm = await pagarListar(env, 'dataEmissao', somaDias(de, -20), ate, 4).catch(() => []);
+  const emissaoDe = {}; porEm.forEach(c => { emissaoDe[c.id] = 1; });
   const fp = await formas(env);
   const contas = {}, pagasNoPeriodo = new Set(porPag.map(c => String(c.id)));
-  porVenc.concat(porPag).forEach(c => {
+  porVenc.concat(porPag, porEm).forEach(c => {
     const f = fp[c.formaPagamento && c.formaPagamento.id] || null;
     contas[c.id] = { id: c.id, valor: r2(c.valor), venc: soData(c.vencimento), situacao: Number(c.situacao), contatoId: String((c.contato && c.contato.id) || ''),
       forma: f ? f.nome : '', formaId: (c.formaPagamento && c.formaPagamento.id) || 0, tipoForma: tipoForma(f) || (/sicoob.*d[eé]bito|debito/i.test(f && f.nome || '') ? 'outro' : ''),
       pagaNoPeriodo: pagasNoPeriodo.has(String(c.id)) };
   });
+  // emissão exata só das contas com valor igual a algum débito (poucas chamadas; guardada no KV)
+  {
+    const valores = new Set(debitos.map(x => r2(x.valor).toFixed(2)));
+    const emCache = (await env.BLING_KV.get('cache:pagar:emissao', 'json')) || {};
+    let busc = 0;
+    for (const id of Object.keys(emissaoDe)) {
+      const c = contas[id]; if (!c || !valores.has(c.valor.toFixed(2))) continue;
+      if (!emCache[id] && busc < 12) { const o = ((await bling(env, '/contas/pagar/' + id).catch(() => null)) || {}).data; busc++; if (o && o.dataEmissao) emCache[id] = soData(o.dataEmissao); }
+      if (emCache[id]) { c.emissao = emCache[id]; c.semVenc = !!(c.venc && c.venc <= c.emissao); }
+    }
+    if (busc) await env.BLING_KV.put('cache:pagar:emissao', JSON.stringify(emCache), { expirationTtl: 120 * 86400 }).catch(() => {});
+  }
   const lc = Object.values(contas).filter(c => c.situacao !== 5 && c.situacao !== 4);
   const info = await contatosInfo(env, (mesIni ? lc.filter(c => [1, 3].includes(c.situacao) && c.venc >= mesIni && c.venc <= mesFim) : lc).map(c => c.contatoId).concat(lc.map(c => c.contatoId)), 18);
   lc.forEach(c => { const k = info.cache[c.contatoId] || {}; c.fornecedor = k.n || (c.contatoId ? 'Fornecedor #' + c.contatoId : '(sem fornecedor)'); c.doc = k.d || ''; });
@@ -3832,7 +3848,12 @@ async function pagarConciliar(env, de, ate, mes) {
     const nomes = nomesIguais(x.nome, c.fornecedor);
     if (docOk || lig) p += 40; else if (nomes >= 2) p += 30; else if (nomes === 1) p += 8;
     if (!exato && !docOk && !lig) return null;                        // juros só com mesmo CNPJ/CPF (ou fornecedor já ligado)
-    const dias = Math.abs((Date.parse(x.data) - Date.parse(c.venc || x.data)) / 864e5);
+    let dias = Math.abs((Date.parse(x.data) - Date.parse(c.venc || x.data)) / 864e5);
+    if (c.semVenc) {   // sem vencimento lançado: pago de 0 a 20 dias após a emissão, mesmo valor e mesmo fornecedor
+      const dE = (Date.parse(x.data) - Date.parse(c.emissao)) / 864e5;
+      if (dE < 0 || dE > 20 || !exato || !(docOk || lig || nomes >= 2)) return null;
+      dias = 0;
+    }
     p += dias < 0.5 ? 25 : dias <= 1 ? 15 : dias <= 3 ? 10 : dias <= 5 ? 6 : dias <= 15 ? 2 : -10;   // vence no dia do pagamento = a conta certa
     if (c.tipoForma && c.tipoForma === x.tipo) p += 10;
     if (c.situacao === 2 && c.pagaNoPeriodo) p += 5;
