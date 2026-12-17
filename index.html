@@ -27184,7 +27184,7 @@ function cotSitIdadeDias(c){var t=Number(c&&c._savedAt)||0;if(!t){var m=String(c
 function cotSitCarregar(redesenhar){
   return fetch(FIREBASE_DB+'/cotSitBling.json').then(function(r){return r.ok?r.json():null;}).then(function(j){COTSIT=j||{};if(redesenhar)redesenhar();}).catch(function(){COTSIT=COTSIT||{};});
 }
-async function cotSitConferir(redesenhar,forcar){
+async function cotSitConferir(redesenhar,forcar,agendada){
   if(COTSIT_RODANDO)return;COTSIT_RODANDO=true;
   try{
     if(typeof BLG==='undefined'||typeof blgUrl!=='function')return;
@@ -27198,7 +27198,7 @@ async function cotSitConferir(redesenhar,forcar){
       if(x&&x.visto&&agora-x.visto<lim)return false;
       if(x&&(x.situacao==='Aprovado'||x.situacao==='Concluído')&&agora-x.visto<7*864e5&&!forcar)return false;
       return true;
-    }).slice(0,30);
+    }).filter(function(c){if(!agendada)return true;var x=COTSIT&&COTSIT[cotSitChave(c.id)];return !(x&&(x.situacao==='Concluído'||x.situacao==='Aprovado'));}).slice(0,agendada?150:30);
     var mudou=false;
     for(var i=0;i<cand.length;i++){
       var c=cand[i],k=cotSitChave(c.id),r=null;
@@ -27216,6 +27216,23 @@ async function cotSitConferir(redesenhar,forcar){
     if(mudou&&redesenhar)redesenhar();
   }finally{COTSIT_RODANDO=false;}
 }
+// Leitura automática da situação das cotações no Bling todo dia às 10h e às 16h (Raul, 17/12/2026).
+// Roda no primeiro app aberto depois do horário; a marca fica no Firebase (cotSitBling/_ultima) para não repetir.
+var COTSIT_HORAS=[10,16];
+async function cotSitAgenda(){
+  try{
+    if(typeof STATE==='undefined'||!STATE.usuarioLogado||COTSIT_RODANDO)return;
+    var n=new Date(),marca=null;
+    COTSIT_HORAS.forEach(function(h){var t=new Date(n.getFullYear(),n.getMonth(),n.getDate(),h,0,0,0).getTime();if(t<=n.getTime())marca=t;});
+    if(!marca)marca=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1,COTSIT_HORAS[COTSIT_HORAS.length-1],0,0,0).getTime();
+    var r=await fetch(FIREBASE_DB+'/cotSitBling/_ultima.json');if(!r.ok)return;
+    var ult=Number(await r.json())||0;if(ult>=marca)return;
+    var w=await fetch(FIREBASE_DB+'/cotSitBling/_ultima.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:String(Date.now())});if(!w.ok)return;
+    if(!COTSIT)await cotSitCarregar();
+    await cotSitConferir(null,true,true);
+  }catch(e){}
+}
+setTimeout(cotSitAgenda,25000);setInterval(cotSitAgenda,300000);
 function renderSalvas(){
   var SAVED=fcSaved(), _fc=fcAtivo(); // Frete compra: lista própria (fretesCompra)
   var wrap=document.createElement('div');
