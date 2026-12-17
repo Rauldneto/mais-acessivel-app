@@ -27859,8 +27859,9 @@ function renderSalvas(){
       listEl.innerHTML='<div style="padding:20px;text-align:center;color:#888;font-size:13px">Nenhuma cotação encontrada.</div>';
       return;
     }
-    var _na=dados.filter(cotSitNA);
-    var _ativos=_na.length?dados.filter(function(c){return _na.indexOf(c)<0;}):dados;
+    var _na=[];
+    var _ativos=dados;
+    if(!_fc&&window.__cotSoNA){_ativos=dados.filter(cotSitNA);if(!_ativos.length){listEl.innerHTML='<div style="padding:20px;text-align:center;color:#888;font-size:13px">Nenhuma cotação não aprovada.</div>';return;}}
     var _desenha=function(c,ci){
       var best=c.transportadoras&&c.transportadoras.filter(function(t){return t.valor>0;}).sort(function(a,b){return a.valor-b.valor;})[0];
       var item=document.createElement('div');
@@ -27937,10 +27938,11 @@ function renderSalvas(){
       var _sx=cotSitDe(c);
       if(_sx&&_sx.situacao==='Não aprovado'){
         var pillNA=document.createElement('span');
-        pillNA.textContent='🚫 Não aprovada · '+(_sx.aprox?'detectada em ':'mudou em ')+cotSitData(_sx.desde||_sx.visto);
+        pillNA.textContent='🚫 NÃO APROVADO NO BLING · '+(_sx.aprox?'detectada em ':'mudou em ')+cotSitData(_sx.desde||_sx.visto);
         pillNA.title=_sx.aprox?'Já estava Não aprovada quando o app conferiu pela primeira vez':'Data em que o app percebeu a mudança no Bling';
         pillNA.style.cssText='background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap';
         hdr.insertBefore(pillNA,btnCarregar);
+        item.style.borderLeft='5px solid #dc2626';item.style.background='#fff7f7';
       }
       var stFin=finStatusLabel(c);
       if(stFin){
@@ -28014,6 +28016,11 @@ function renderSalvas(){
     var bConf=document.createElement('button');bConf.className='btn-main';bConf.style.cssText='background:#fff;color:#92400e;border:1px solid #fde68a';bConf.textContent='🔄 Conferir situação no Bling';
     bConf.onclick=function(){bConf.disabled=true;bConf.textContent='⏳ Conferindo...';cotSitConferir(_redes,true).then(function(){bConf.disabled=false;bConf.textContent='🔄 Conferir situação no Bling';_redes();});};
     searchBar.appendChild(bConf);
+    var bNA=document.createElement('button');bNA.className='btn-main';bNA.style.cssText='background:#fee2e2;color:#991b1b;border:1px solid #fca5a5';
+    var _atuNA=function(){var n=SAVED.filter(cotSitNA).length;bNA.textContent=(window.__cotSoNA?'✖ Mostrar todas':'🚫 Só não aprovadas ('+n+')');};
+    bNA.onclick=function(){window.__cotSoNA=!window.__cotSoNA;_atuNA();_redes();};
+    _atuNA();searchBar.appendChild(bNA);
+    var _redes0=_redes;_redes=function(){_atuNA();_redes0();};
     (COTSIT?Promise.resolve():cotSitCarregar(_redes)).then(function(){cotSitConferir(_redes,false);});
   }
   if(!_fc){
