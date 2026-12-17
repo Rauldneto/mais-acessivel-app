@@ -49,6 +49,16 @@ async function fbPapel(uid, token) {
   FB_ACL.set(uid, { papel, ate: Date.now() + 300000 });
   return papel;
 }
+// A pessoa tem a aba liberada no cadastro? (aclAbas/{uid}/{aba} = true; o próprio usuário pode ler o seu). Guardado 5 min.
+const FB_ABA = new Map();
+async function fbTemAba(uid, token, aba) {
+  const k = uid + '|' + aba, x = FB_ABA.get(k);
+  if (x && Date.now() < x.ate) return x.ok;
+  const r = await fetch(FB_DB + '/aclAbas/' + encodeURIComponent(uid) + '/' + encodeURIComponent(aba) + '.json?auth=' + encodeURIComponent(token));
+  const ok = r.ok && (await r.json().catch(() => null)) === true;
+  FB_ABA.set(k, { ok, ate: Date.now() + 300000 });
+  return ok;
+}
 // Devolve null se pode seguir; senão a Response de recusa (só no modo 'obrigatorio')
 async function exigirLogin(req, env, resp, soAdmin) {
   const modo = env.MODO_AUTH === 'obrigatorio' ? 'obrigatorio' : 'aviso';
@@ -58,7 +68,9 @@ async function exigirLogin(req, env, resp, soAdmin) {
     try {
       quem = await fbConferirToken(m[1]);
       if (!quem) motivo = 'token inválido ou vencido';
-      else { papel = await fbPapel(quem.uid, m[1]); motivo = !papel ? 'usuário fora da lista do app' : (soAdmin && papel !== 'admin' ? 'só administrador' : ''); }
+      else { papel = await fbPapel(quem.uid, m[1]); motivo = !papel ? 'usuário fora da lista do app' : (soAdmin && papel !== 'admin' ? 'só administrador' : '');
+        // soAdmin = 'modX': também vale para quem tem a aba liberada no cadastro
+        if (motivo === 'só administrador' && typeof soAdmin === 'string' && await fbTemAba(quem.uid, m[1], soAdmin)) motivo = ''; }
     } catch (e) { motivo = 'erro ao conferir: ' + (e.message || e); }
   }
   if (!motivo) return null;
@@ -79,7 +91,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (origem && !ORIGENS.includes(origem)) return new Response('{"ok":false,"erro":"origem"}', { status: 403, headers: cors });
     if (!env.ADMIN_KEY) return new Response('{"ok":false,"erro":"ADMIN_KEY não configurada no Worker"}', { status: 500, headers: cors });
-    { const negado = await exigirLogin(req, env, (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: cors }), true); if (negado) return negado; }
+    { const negado = await exigirLogin(req, env, (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: cors }), 'mod15'); if (negado) return negado; }
 
     const url = new URL(req.url);
     const de = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('de') || '') ? url.searchParams.get('de') : new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);

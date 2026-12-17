@@ -31,6 +31,7 @@
 - `acl/{uid}` = `'admin'` ou `'user'` (pode entrar). `aclAbas/{uid}` = `{mod2:true, ...}` (abas liberadas).
   O app grava `aclAbas` ao salvar um usuário em Configurações e refaz a lista toda sempre que o admin abre o app.
 - Nó sem regra própria (`$no`): qualquer usuário logado (Frete, Cotações, Chat, Chamados, extensão...).
+- Desde 17/12/2026, os nós abaixo também abrem para quem tem a aba marcada (aclAbas): `financeiro` (mod14/16/19/23/27/35), `rh` (mod33), `formacaoPreco` (mod13), `controle` (mod15), `energiaSolar*` (mod11), `leilao_sites` (mod12), gravar em `firewall` (mod28).
 - Só admin: `rh`, `financeiro` (exceto gravar `fretes/{id}`, ler só `status` e `pendencias` de cada frete — o pop-up "Lançar financeiro" confere se já foi lançado — e `emailLidos`), `formacaoPreco`, `controle` (exceto o registro de uso da IA),
   `energiaSolar*`, `leilao_sites`, `bling_token`, `tabela_precos`, `acessos` (leitura).
 - Por aba: crédito (mod2), normas (mod7), cotação avulsa (mod4), cotação compra (mod20), frete compra (mod24),

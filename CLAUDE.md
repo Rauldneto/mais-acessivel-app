@@ -26,6 +26,21 @@ Antes de mudar o app (`index.html`) ou a extensão (`extensao-vendas/`), pergunt
   Workers (`worker-*.js`), `ponte-sicoob/`, `ponto/`, `pagar/` e `site/` não têm versão "só do Raul".
 - Rotinas automáticas (Google Ads, orgânico, chamados) não perguntam: seguem como estão.
 
+## Liberou a aba = a pessoa vê e USA o conteúdo (Raul, 17/12/2026)
+
+Quando o Raul marca uma aba para alguém (Configurações › Cadastrar Usuários › Acesso às abas), a pessoa tem que ver
+o conteúdo e conseguir usar. Uma aba passa por **4 camadas** — todas seguem a marcação, nunca "só admin":
+1. **Menu**: `ACESSO_ABAS` + `renderModuloNav` (abas `exAdmin` só aparecem se estiverem marcadas).
+2. **Tela**: no roteador (`main.appendChild(render...)`) e dentro da aba use `podeAba('modX')`, nunca `roleLogado==='admin'`
+   para travar o conteúdo (admin só para botões de configuração/exclusão, se fizer sentido).
+3. **Banco**: o nó da aba em `firebase-regras.json` libera `aclAbas/{uid}/modX` (ex.: `financeiro` = mod14/16/19/23/27/35).
+   Mudou as regras? **Publicar no console do Firebase** (Realtime Database › Regras) — não vale só com push.
+4. **Servidor**: rota de admin que a aba usa vai em `ROTA_ABA` (worker-bling) / `exigirLogin(..., 'modX')` (outros Workers),
+   e o Worker precisa ser **publicado no painel da Cloudflare**.
+Aba nova: inclua nas 4 camadas e no teste `testes/smoke.mjs` (bloco "Abas que antes eram só do admin").
+Prefixos de nomes globais são únicos por aba (ex.: `CC` = Cotação compra, `CRT` = Baixa Cartão, `CCO` = Concorrente):
+nome repetido no mesmo script apaga o outro e a aba abre vazia.
+
 ## Integração Sicoob — LEIA ANTES DE MEXER (mudou em 13/12/2026)
 
 Todo o tráfego com o Sicoob (PIX, cobrança/retorno de boletos, extrato, pagamentos/DDA) sai por um

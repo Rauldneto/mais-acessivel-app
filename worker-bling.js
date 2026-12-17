@@ -59,6 +59,8 @@ const FB_PROJETO = 'maisacessivel-1d0ad';
 const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 // Rotas que só o administrador pode chamar
+// Rota de admin que também vale para quem tem a aba liberada no cadastro (Raul, 17/12/2026: liberou a aba = pode usar).
+const ROTA_ABA = { '/cartao/baixar': 'mod35' };
 const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
@@ -98,6 +100,16 @@ async function fbPapel(uid, token) {
   const papel = v === 'admin' ? 'admin' : (v === 'user' ? 'user' : null);
   FB_ACL.set(uid, { papel, ate: Date.now() + 300000 });
   return papel;
+}
+// A pessoa tem a aba liberada no cadastro? (aclAbas/{uid}/{aba} = true; o próprio usuário pode ler o seu). Guardado 5 min.
+const FB_ABA = new Map();
+async function fbTemAba(uid, token, aba) {
+  const k = uid + '|' + aba, x = FB_ABA.get(k);
+  if (x && Date.now() < x.ate) return x.ok;
+  const r = await fetch(FB_DB + '/aclAbas/' + encodeURIComponent(uid) + '/' + encodeURIComponent(aba) + '.json?auth=' + encodeURIComponent(token));
+  const ok = r.ok && (await r.json().catch(() => null)) === true;
+  FB_ABA.set(k, { ok, ate: Date.now() + 300000 });
+  return ok;
 }
 // Confere o pedido. Devolve { quem, papel } ou { motivo }
 async function conferirLogin(req) {
@@ -256,7 +268,11 @@ export default {
       // /push/ultimos é chamado pelo service worker (sem login): confere a chave do navegador na própria rota
       const L = (caminho === '/push/ultimos' || caminho === '/push/visto') ? { papel: 'push' } : await conferirLogin(req);
       const ehAdmin = ROTAS_ADMIN.includes(caminho);
-      const falta = !L.papel ? L.motivo : (ehAdmin && L.papel !== 'admin' ? 'rota só de administrador' : '');
+      let falta = !L.papel ? L.motivo : (ehAdmin && L.papel !== 'admin' ? 'rota só de administrador' : '');
+      if (falta === 'rota só de administrador' && ROTA_ABA[caminho] && L.quem) {
+        const tk = (/^Bearer\s+(\S+)$/i.exec(req.headers.get('Authorization') || '') || [])[1];
+        try { if (tk && await fbTemAba(L.quem.uid, tk, ROTA_ABA[caminho])) falta = ''; } catch (e) {}
+      }
       quemLogin = (L.quem && (L.quem.email || L.quem.uid)) || '';
       if (falta) {
         const item = { em: new Date().toISOString(), rota: req.method + ' ' + caminho, motivo: falta, modo: modoAuth,

@@ -238,6 +238,27 @@ try {
   }
   if (await col.page.evaluate(() => { irParaModulo('mod32'); return !!document.querySelector('[data-aba=nova]'); })) falhas.push('[colaborador] está vendo "Nova ocorrência" (só gestor/admin)');
 
+  // Abas que antes eram só do admin (Raul, 17/12/2026): liberou no cadastro = a pessoa vê e usa o conteúdo (tela + banco).
+  {
+    const EXADM = ['mod11', 'mod12', 'mod13', 'mod14', 'mod15', 'mod16', 'mod19', 'mod23', 'mod27', 'mod28', 'mod33', 'mod35'];
+    const banco = novoBanco();
+    banco.usuarios.u3 = { usuario: 'gerente', uid: 'gerente', ativo: true, role: 'user', abas: ['_v2', 'frete', 'mod10'].concat(EXADM) };
+    EXADM.forEach(m => { banco.aclAbas.gerente[m] = true; });
+    const lib = await sessao(browser, 'gerente', 'user', ['_v2', 'frete', 'mod10'].concat(EXADM), banco);
+    await conferirAbas('liberado', lib, ['mod11', 'mod12', 'mod13', 'mod14', 'mod15', 'mod16', 'mod19', 'mod23', 'mod27', 'mod28', 'mod33', 'mod35']);
+    const vazias = await lib.page.evaluate(async ids => {
+      const r = [];
+      for (const id of ids) { irParaModulo(id); await new Promise(x => setTimeout(x, 1500)); const m = document.querySelector('#app main'); if (STATE.modulo !== id || !m || m.innerText.trim().length < 20) r.push(id); }
+      return r;
+    }, EXADM);
+    if (vazias.length) falhas.push('[liberado] aba liberada abriu vazia: ' + vazias.join(', '));
+    const neg = [...new Set(lib.negados)].filter(x => /\/(rh|financeiro|formacaoPreco|controle|leilao_sites|energiaSolar\w*|firewall)(\/|\.json|$)/.test(x));
+    if (neg.length) falhas.push('[liberado] o banco recusou dados de aba liberada: ' + neg.join(', '));
+    const sem = await sessao(browser, 'outro', 'user', ['_v2', 'frete', 'mod10'], banco);
+    const ve = await sem.page.evaluate(async ids => { const r = []; for (const id of ids) { irParaModulo(id); await new Promise(x => setTimeout(x, 400)); const m = document.querySelector('#app main'); if (STATE.modulo === id && m && m.innerText.trim().length > 0) r.push(id); } return r; }, EXADM);
+    if (ve.length) falhas.push('[sem liberação] abriu aba que não foi marcada: ' + ve.join(', '));
+  }
+
   // Ponto no celular (mod34): admin liga o funcionário ao login → colaborador registra (câmera aparece, nada de foto é gravado)
   {
     const banco = novoBanco();
