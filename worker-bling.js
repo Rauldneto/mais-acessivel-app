@@ -59,7 +59,7 @@ const FB_PROJETO = 'maisacessivel-1d0ad';
 const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 // Rotas que só o administrador pode chamar
-const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls'];
+const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
 function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
@@ -477,6 +477,12 @@ export default {
       if (url.pathname === '/pagar/auto') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('pagar:auto', 'json')) || {}));
       if (url.pathname === '/pagar/marcar' && req.method === 'POST') return resp(await pagarMarcar(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/pagar/conta') return resp(await pagarContaPorId(env, url.searchParams.get('id')));
+      // Baixa Cartão de crédito (Raul, 16/12/2026): fatura do cartão (PDF lido no app) × contas do cartão no Bling naquele vencimento
+      if (url.pathname === '/cartao/contas') return resp(await cartaoContas(env, url.searchParams.get('venc'), url.searchParams.get('forma'), url.searchParams.get('dias')).catch(e => ({ ok: false, erro: String(e.message || e) })));
+      if (url.pathname === '/cartao/detalhes') return resp(await cartaoDetalhes(env, String(url.searchParams.get('ids') || '').split(',')).catch(e => ({ ok: false, erro: String(e.message || e) })));
+      if (url.pathname === '/cartao/estado' && req.method === 'POST') return resp(await cartaoEstadoSalvar(env, (await req.json().catch(() => ({}))) || {}, quemLogin));
+      if (url.pathname === '/cartao/estado') return resp(await cartaoEstadoLer(env, url.searchParams.get('chave')));
+      if (url.pathname === '/cartao/baixar' && req.method === 'POST') return resp(await cartaoBaixar(env, (await req.json().catch(() => ({}))) || {}, quemLogin).catch(e => ({ ok: false, erro: String(e.message || e) })));
       if (url.pathname === '/uso') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('uso:estado', 'json')) || { semToken: !env.CF_API_TOKEN }));
       if (url.pathname === '/uso/verificar' && req.method === 'POST') return resp(Object.assign({ ok: true }, await verificarUso(env, true)));
       if (url.pathname === '/push/visto' && req.method === 'POST') {   // botão "Já vi" da notificação (service worker, sem login): vale a chave do navegador
@@ -5282,4 +5288,90 @@ async function cartaoVincular(env, b) {
   if (!b.tipo || !b.id) return { ok: false, erro: 'Escolha o pedido/nota.' };
   await cartaoRegistrar(env, v, { tipo: b.tipo, id: b.id, numero: String(b.numero || ''), cliente: String(b.cliente || ''), totalDoc: Number(b.total || 0), data: String(b.data || '') }, 'manual' + (b.usuario ? ' — ' + String(b.usuario).slice(0, 60) : ''));
   return { ok: true };
+}
+
+
+// ===================== BAIXA CARTÃO DE CRÉDITO (Raul, 16/12/2026) =====================
+// App: Financeiro › Contas a pagar › Baixa Cartão de crédito. O Raul sobe o PDF da fatura (qualquer cartão); o app lê os
+// lançamentos e compara com as contas a pagar do Bling daquele cartão (forma de pagamento) e daquele vencimento.
+// Nada aqui usa Sicoob/DDA. Só Bling. Baixa: só depois de tudo conciliado, todas com a mesma data, conta financeira e histórico.
+// Limite de chamadas do Worker: detalhes e nomes vão em lotes (o app chama /cartao/detalhes até completar); baixa em lotes de 8.
+async function cartaoContas(env, venc, forma, dias) {
+  venc = soData(venc); if (!venc) return { ok: false, erro: 'Informe o vencimento da fatura.' };
+  const d = Math.min(Math.max(Number(dias || 7), 0), 20);
+  const formasSel = String(forma || '').split(',').map(dig).filter(Boolean);
+  const L = await pagarListar(env, 'dataVencimento', somaDias(venc, -d), somaDias(venc, d), 6);
+  const fp = await formas(env);
+  const det = (await env.BLING_KV.get('cache:cpdet', 'json')) || {};
+  const contas = L.filter(c => [1, 2, 3].includes(Number(c.situacao))).map(c => {
+    const fid = String((c.formaPagamento && c.formaPagamento.id) || '');
+    const x = det[c.id] || {};
+    return { id: String(c.id), valor: r2(c.valor), venc: soData(c.vencimento), situacao: Number(c.situacao), contatoId: String((c.contato && c.contato.id) || ''),
+      formaId: fid, forma: (fp[fid] && fp[fid].nome) || '', emissao: x.e || soData(c.dataEmissao) || '', historico: x.h || '', documento: x.n || '', saldo: x.s != null ? x.s : null, temDet: !!det[c.id] };
+  });
+  const doCartao = formasSel.length ? contas.filter(c => formasSel.includes(c.formaId)) : contas;
+  // outras contas com crédito no nome da forma (lançadas com o cartão errado) — só para mostrar como "outra forma"
+  const outras = formasSel.length ? contas.filter(c => !formasSel.includes(c.formaId) && /cr[eé]dito|cart[aã]o/i.test(c.forma)) : [];
+  const info = await contatosInfo(env, doCartao.concat(outras).map(c => c.contatoId), 15);
+  doCartao.concat(outras).forEach(c => { const k = info.cache[c.contatoId] || {}; c.fornecedor = k.n || (c.contatoId ? 'Fornecedor #' + c.contatoId : '(sem fornecedor)'); c.doc = k.d || ''; });
+  return { ok: true, venc, dias: d, contas: doCartao, outras, faltamNomes: info.faltam, faltamDetalhes: doCartao.filter(c => !c.temDet).map(c => c.id) };
+}
+async function cartaoDetalhes(env, ids) {
+  ids = [...new Set((ids || []).map(dig).filter(Boolean))].slice(0, 14);
+  const det = (await env.BLING_KV.get('cache:cpdet', 'json')) || {};
+  const out = {}; let novos = 0; const contatos = [];
+  for (const id of ids) {
+    const c = ((await bling(env, '/contas/pagar/' + id).catch(() => null)) || {}).data;
+    if (!c) continue;
+    det[id] = { h: String(c.historico || '').slice(0, 160), n: String(c.numeroDocumento || '').slice(0, 40), e: soData(c.dataEmissao) || '', s: r2(Number(c.saldo != null ? c.saldo : c.valor)) };
+    out[id] = det[id]; novos++;
+    if (c.contato && c.contato.id) contatos.push(String(c.contato.id));
+  }
+  if (novos) {
+    const chaves = Object.keys(det); if (chaves.length > 3000) chaves.slice(0, chaves.length - 3000).forEach(k => delete det[k]);
+    await env.BLING_KV.put('cache:cpdet', JSON.stringify(det));
+  }
+  const info = await contatosInfo(env, contatos, 16);
+  const nomes = {}; contatos.forEach(cid => { const k = info.cache[cid]; if (k) nomes[cid] = { n: k.n, d: k.d }; });
+  return { ok: true, det: out, nomes };
+}
+function cartaoChave(ch) { const m = String(ch || '').match(/^[0-9,]{1,40}_\d{4}-\d{2}-\d{2}$/); return m ? 'cartao:conc:' + m[0] : ''; }
+async function cartaoEstadoLer(env, chave) {
+  const k = cartaoChave(chave); if (!k) return { ok: false, erro: 'Chave inválida.' };
+  return { ok: true, estado: (await env.BLING_KV.get(k, 'json')) || null };
+}
+async function cartaoEstadoSalvar(env, b, quem) {
+  const k = cartaoChave(b.chave); if (!k) return { ok: false, erro: 'Chave inválida.' };
+  const e = b.estado || {}; const txt = JSON.stringify(Object.assign({}, e, { salvoEm: Date.now(), salvoPor: String(quem || b.usuario || '').slice(0, 60) }));
+  if (txt.length > 400000) return { ok: false, erro: 'Fatura grande demais para guardar.' };
+  await env.BLING_KV.put(k, txt, { expirationTtl: 400 * 86400 });
+  return { ok: true };
+}
+// Baixa das contas ligadas à fatura: mesma data, mesma conta financeira (portador) e o mesmo histórico em todas.
+// A API pública do Bling só baixa uma conta por vez (um borderô por conta); por isso todas levam o mesmo histórico
+// "Fatura <cartão> venc. dd/mm/aaaa — pagamento agrupado", para aparecerem juntas no Caixas e Bancos.
+async function cartaoBaixar(env, b, quem) {
+  const ids = [...new Set((b.ids || []).map(dig).filter(Boolean))];
+  if (!ids.length) return { ok: false, erro: 'Nenhuma conta para baixar.' };
+  if (ids.length > 8) return { ok: false, erro: 'Mande no máximo 8 contas por vez.' };
+  const data = soData(b.data); if (!data) return { ok: false, erro: 'Informe a data do pagamento da fatura.' };
+  const portador = Number(dig(b.portador)); if (!portador) return { ok: false, erro: 'Escolha a conta financeira que pagou a fatura.' };
+  const historico = String(b.historico || '').slice(0, 200);
+  const itens = [];
+  for (const id of ids) {
+    try {
+      const c = ((await bling(env, '/contas/pagar/' + id).catch(() => null)) || {}).data;
+      if (!c) { itens.push({ id, ok: false, erro: 'Não achei a conta no Bling.' }); continue; }
+      if (Number(c.situacao) === 2) { itens.push({ id, ok: true, jaPaga: true }); continue; }
+      if (![1, 3].includes(Number(c.situacao))) { itens.push({ id, ok: false, erro: 'Conta não está em aberto (situação ' + c.situacao + ').' }); continue; }
+      const valor = r2(Number(c.saldo != null && Number(c.saldo) > 0 ? c.saldo : c.valor));
+      const corpo = { data, usarDataVencimento: false, portador: { id: portador }, historico: historico || String(c.historico || '').slice(0, 200), taxa: 0, juro: 0, desconto: 0, acrescimo: 0, valorPago: valor };
+      if (c.categoria && c.categoria.id) corpo.categoria = { id: Number(c.categoria.id) };
+      await blingEnviar(env, 'POST', '/contas/pagar/' + id + '/baixar', corpo);
+      itens.push({ id, ok: true, valor });
+    } catch (e) { itens.push({ id, ok: false, erro: String(e.message || e).slice(0, 200) }); }
+  }
+  const okIds = itens.filter(i => i.ok && !i.jaPaga).map(i => i.id);
+  if (okIds.length) await logAcao(env, { origem: 'cartao', acao: 'baixa_fatura_cartao', contaId: okIds.join(','), valor: r2(itens.reduce((t, i) => t + (i.valor || 0), 0)), por: String(quem || b.usuario || '').slice(0, 60), chave: String(b.chave || '').slice(0, 60) });
+  return { ok: true, itens };
 }
