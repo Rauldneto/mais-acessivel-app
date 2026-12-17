@@ -1630,6 +1630,8 @@ function renderExtensao(){
 // ===== Acesso às abas (Configurações › Cadastrar Usuários) =====
 // Mesma organização do menu: aba mãe > abas filhas. Ao criar uma aba nova, inclua aqui
 // para ela aparecer na lista de permissões. fixo = todos veem; admin = só o administrador.
+// exAdmin = antes era só admin (Raul, 17/12/2026): agora pode ser liberada a qualquer usuário, mas só aparece se estiver MARCADA
+// (cadastro sem lista ou antigo não ganha essas abas sozinho).
 var ACESSO_ABAS=[
   {g:'Vendas',e:'🛍️',c:'#ff9500',itens:[
     {id:'mod1',n:'Frete',fixo:true},
@@ -1647,22 +1649,22 @@ var ACESSO_ABAS=[
   {g:'Compras',e:'🛒',c:'#34c759',itens:[
     {id:'mod20',n:'Cotação compra'},
     {id:'mod24',n:'Frete compra'},
-    {id:'mod13',n:'Formação de preço',admin:true}]},
+    {id:'mod13',n:'Formação de preço',exAdmin:true}]},
   {g:'Financeiro',e:'💰',c:'#0a7d6b',itens:[
     {sub:'📥 Contas a receber'},
     {id:'mod17',n:'Baixa Contas a Receber'},
     {id:'mod22',n:'Pagamentos (gerar PIX / link)'},
     {sub:'📤 Contas a pagar'},
-    {id:'mod16',n:'Lançamento de frete',admin:true},
-    {id:'mod19',n:'Relatório de despesas',admin:true},
-    {id:'mod23',n:'Conciliação contas a Pagar',admin:true},
-    {id:'mod27',n:'Baixa Contas a Pagar',admin:true},
-    {id:'mod35',n:'Baixa Cartão de crédito',admin:true},
-    {id:'mod14',n:'Lançamento de despesas',admin:true},
+    {id:'mod16',n:'Lançamento de frete',exAdmin:true},
+    {id:'mod19',n:'Relatório de despesas',exAdmin:true},
+    {id:'mod23',n:'Conciliação contas a Pagar',exAdmin:true},
+    {id:'mod27',n:'Baixa Contas a Pagar',exAdmin:true},
+    {id:'mod35',n:'Baixa Cartão de crédito',exAdmin:true},
+    {id:'mod14',n:'Lançamento de despesas',exAdmin:true},
     {sub:'🧾 Impostos'},
     {id:'mod31',n:'Impostos Vendas (DIFAL)'}]},
   {g:'RH',e:'👥',c:'#ff2d55',itens:[
-    {id:'mod33',n:'RH — Ponto (interno)',admin:true},
+    {id:'mod33',n:'RH — Ponto (interno)',exAdmin:true},
     {id:'mod34',n:'Meu ponto (registrar ponto no celular)'}]},
   {g:'T.I.',e:'💻',c:'#5856d6',itens:[
     {id:'mod3',n:'Ace IA'},
@@ -1670,17 +1672,17 @@ var ACESSO_ABAS=[
     {id:'mod18',n:'Reportar Problema',fixo:true},
     {id:'mod25',n:'Chat',fixo:true},
     {id:'mod32',n:'Registro de Erros',fixo:true},
-    {id:'mod15',n:'Controle',admin:true},
-    {id:'mod28',n:'Firewall de Domínios',admin:true}]},
+    {id:'mod15',n:'Controle',exAdmin:true},
+    {id:'mod28',n:'Firewall de Domínios',exAdmin:true}]},
   {g:'Particular',e:'🏠',c:'#af52de',itens:[
-    {id:'mod12',n:'Leilão de imóveis',admin:true},
-    {id:'mod11',n:'Energia solar',admin:true}]}
+    {id:'mod12',n:'Leilão de imóveis',exAdmin:true},
+    {id:'mod11',n:'Energia solar',exAdmin:true}]}
 ];
 // Lista de abas que o usuário realmente enxerga (converte cadastros antigos).
 // '_v2' marca cadastro salvo na tela nova: aí Pagamentos (mod22) só vale se estiver marcado.
 function acxNormalizar(abas){
   if(!abas||!abas.length){
-    var todos=[];ACESSO_ABAS.forEach(function(g){g.itens.forEach(function(it){if(it.id&&!it.admin)todos.push(it.id);});});
+    var todos=[];ACESSO_ABAS.forEach(function(g){g.itens.forEach(function(it){if(it.id&&!it.admin&&!it.exAdmin)todos.push(it.id);});});
     return todos;
   }
   var r=abas.map(function(a){return a==='mod21'?'mod17':a;});
@@ -3713,7 +3715,8 @@ function iniModulos(){
     ids=todos.filter(function(id){return p.indexOf(id)>=0;});
   }
   var soAdmin=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28'];
-  return ids.filter(function(id){return soAdmin.indexOf(id)<0;});
+  var marc=STATE.abasPermitidas||[];
+  return ids.filter(function(id){return soAdmin.indexOf(id)<0||marc.indexOf(id)>=0;});
 }
 function iniPode(id){return iniModulos().indexOf(id)>=0;}
 function iniPodeAprovar(){return iniAdmin()||!!(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf('mod6')>=0);}
@@ -4081,8 +4084,11 @@ function renderModuloNav(){
     }
   }
   // Abas só do administrador: Energia solar e Leilão (pessoais) e Formação de preço (mostra custos)
+  // Desde 17/12/2026 podem ser liberadas a outros usuários, mas só se estiverem marcadas no cadastro (nunca por padrão)
   var ABAS_SO_ADMIN=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28','mod33'];
   if(STATE.roleLogado!=='admin'){
+    var marcadasExp=(STATE.abasPermitidas||[]);
+    ABAS_SO_ADMIN=ABAS_SO_ADMIN.filter(function(id){return marcadasExp.indexOf(id)<0;});
     MODULOS=MODULOS.filter(function(m){return ABAS_SO_ADMIN.indexOf(m.id)<0;});
     if(ABAS_SO_ADMIN.indexOf(STATE.modulo)>=0&&MODULOS.length)STATE.modulo=MODULOS[0].id;
   }
