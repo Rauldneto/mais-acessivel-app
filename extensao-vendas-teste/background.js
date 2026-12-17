@@ -95,10 +95,8 @@ async function obterAbaBling() {
   var abas = await chrome.tabs.query({ url: 'https://www.bling.com.br/*' });
   var aba = abas.find(function(t) { return !/login/i.test(t.url || ''); });
   var criada = false;
-  if (!aba) {
-    aba = await chrome.tabs.create({ url: BLING_URL, active: false });
-    criada = true;
-  }
+  // Não abre aba do Bling sozinha: se não houver uma aba logada, pede para a pessoa abrir e fazer login.
+  if (!aba) throw new Error('SESSAO');
   aba = await aguardarCarregar(aba.id);
   if (/login/i.test(aba.url || '')) throw new Error('SESSAO');
   if (!(await pronta(aba.id))) throw new Error('Não consegui conectar à aba do Bling. Recarregue o Bling (F5) e tente de novo.');
@@ -123,7 +121,7 @@ chrome.runtime.onConnect.addListener(function(port) {
         post({ type: 'fim', resumo: r });
       } catch (e) {
         var m2 = String(e.message || e);
-        post({ type: 'erro', msg: m2 === 'SESSAO' ? 'Você não está logado no Bling. Abra o Bling, faça login e tente de novo.' : m2 });
+        post({ type: 'erro', msg: m2 === 'SESSAO' ? 'Você não está logado no Bling. Abra https://www.bling.com.br numa aba, faça login e tente de novo.' : m2 });
       } finally { if (ab && ab.criada) { try { chrome.tabs.remove(ab.id); } catch (e) {} } }
       return;
     }
@@ -135,7 +133,7 @@ chrome.runtime.onConnect.addListener(function(port) {
         var rr = await enviar(ab2.id, { action: 'mudarSituacao', id: msg.filtro.id, situacao: msg.filtro.situacao });
         if (!rr || rr.erro) throw new Error((rr && rr.erro) || 'Sem resposta do Bling');
         post({ type: 'fim', ok: true });
-      } catch (e) { var m3 = String(e.message || e); post({ type: 'erro', msg: m3 === 'SESSAO' ? 'Você não está logado no Bling neste navegador.' : m3 }); }
+      } catch (e) { var m3 = String(e.message || e); post({ type: 'erro', msg: m3 === 'SESSAO' ? 'Você não está logado no Bling. Abra https://www.bling.com.br numa aba, faça login e tente de novo.' : m3 }); }
       finally { if (ab2 && ab2.criada) { try { chrome.tabs.remove(ab2.id); } catch (e) {} } }
       return;
     }
@@ -148,7 +146,7 @@ chrome.runtime.onConnect.addListener(function(port) {
         var r3 = await enviar(ab3.id, { action: 'reativacaoBling', meses: (msg.filtro || {}).meses || 24 });
         if (!r3 || r3.erro) throw new Error((r3 && r3.erro) || 'Falha ao ler o Bling');
         post({ type: 'fim', dados: r3 });
-      } catch (e) { var m4 = String(e.message || e); post({ type: 'erro', msg: m4 === 'SESSAO' ? 'Você não está logado no Bling. Abra o Bling, faça login e tente de novo.' : m4 }); }
+      } catch (e) { var m4 = String(e.message || e); post({ type: 'erro', msg: m4 === 'SESSAO' ? 'Você não está logado no Bling. Abra https://www.bling.com.br numa aba, faça login e tente de novo.' : m4 }); }
       finally { if (ab3 && ab3.criada) { try { chrome.tabs.remove(ab3.id); } catch (e) {} } }
       return;
     }
@@ -194,7 +192,7 @@ chrome.runtime.onConnect.addListener(function(port) {
       post({ type: 'fim' });
     } catch (e) {
       var m = String(e.message || e);
-      post({ type: 'erro', msg: m === 'SESSAO' ? 'Você não está logado no Bling. Abra o Bling, faça login e tente de novo.' : m });
+      post({ type: 'erro', msg: m === 'SESSAO' ? 'Você não está logado no Bling. Abra https://www.bling.com.br numa aba, faça login e tente de novo.' : m });
     } finally {
       if (aba && aba.criada) { try { chrome.tabs.remove(aba.id); } catch (e) {} }
     }
@@ -930,7 +928,7 @@ async function levantarPerdas(filtro, post, vivo) {
     post({ type: 'fim', pedidos: vendas.itens.length, semFoto: semFoto });
   } catch (e) {
     var m = String(e.message || e);
-    post({ type: 'erro', msg: m === 'SESSAO' ? 'Você não está logado no Bling. Abra o Bling, faça login e tente de novo.' : m });
+    post({ type: 'erro', msg: m === 'SESSAO' ? 'Você não está logado no Bling. Abra https://www.bling.com.br numa aba, faça login e tente de novo.' : m });
   } finally { if (ab && ab.criada) { try { chrome.tabs.remove(ab.id); } catch (e) {} } }
 }
 chrome.runtime.onMessage.addListener(function(msg, sender, sendResponse) {
