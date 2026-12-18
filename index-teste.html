@@ -6402,6 +6402,15 @@ function finAvisoBotao(btnId,txt,faltas,tipo){
     d.scrollIntoView({behavior:'smooth',block:'center'});},30);
 }
 // Outro lançamento do app com o mesmo documento (mesmo fornecedor e mesmo nº) ou mesmo fornecedor+valor+data: não deixa lançar repetido
+// Contabilidade: diz se o lançamento (do app) já foi enviado por e-mail à contabilidade
+function finContabInfo(d,lidos,pre){
+  if(!d)return {ok:null,txt:'lançada fora do app (direto no Bling): não sei se foi enviada à contabilidade'};
+  if(d.emailEm){var l=lidos&&lidos[pre+d.id];return {ok:true,txt:'✉️ já enviada à contabilidade em '+new Date(d.emailEm).toLocaleDateString('pt-BR')+(l?' (📬 eles abriram)':'')};}
+  if(d.semContab)return {ok:true,txt:'não vai para a contabilidade (envio desmarcado)'};
+  return {ok:false,txt:'⚠️ ainda NÃO foi enviada à contabilidade'};
+}
+function finAppPorBlingId(lista,bid){bid=String(bid||'');var k=Object.keys(lista||{}).filter(function(k){var x=lista[k];return x&&(String(x.blingId||'')===bid||(x.blingIds||[]).map(String).indexOf(bid)>=0||(x.blingIdsParc||[]).map(String).indexOf(bid)>=0);})[0];return k?Object.assign({id:k},lista[k]):null;}
+function finContabSpan(i){return '<div style="margin-top:2px;font-weight:700;color:'+(i.ok===false?'#b45309':i.ok?'#047857':'#6b7280')+'">'+i.txt+'</div>';}
 function finRepetidoNoApp(lista,id,f,dig,sim){
   var nm=(f.contato&&f.contato.nome)||(f.fornecedor&&f.fornecedor.nome)||'',doc=dig((f.contato&&f.contato.doc)||(f.fornecedor&&f.fornecedor.doc)),num=dig(f.numeroDocumento);
   var out=null;Object.keys(lista).some(function(k){var d=lista[k];if(k===id||!d||['pendente','lancado'].indexOf(d.status)<0)return false;
@@ -6472,9 +6481,9 @@ async function dspChecarDupBling(id,f){
 }
 function dspDupHtml(id,curto){
   var L=dspDuplicados(id);if(!L.length)return '';
-  if(curto)return '<span class="fin-chip err">⚠️ já existe conta igual no Bling</span>';
+  if(curto){var ci=finContabInfo(finAppPorBlingId(DSP.desp,L[0].blingId),DSP.lidos,'d');return '<span class="fin-chip err">⚠️ já existe conta igual no Bling'+(ci.ok===true?' · ✉️ já foi à contabilidade':ci.ok===false?' · não foi à contabilidade':'')+'</span>';}
   return '<div class="fin-msg err" style="display:block"><b>⚠️ Possível duplicidade no Bling</b>'+L.map(function(x){
-    return '<div style="margin-top:4px">Conta '+(x.situacao==2?'<b>já paga</b>':x.situacao==3?'parcialmente paga':'em aberto')+' no Bling com o mesmo valor e data próxima: R$ '+dspMoney(x.valor)+' · vence '+dspBr(x.vencimento)+(x.historico?' · “'+dspEsc(x.historico.slice(0,80))+'”':'')+(x.contato?' · '+dspEsc(x.contato):'')+' (ID '+dspEsc(x.blingId)+')</div>';}).join('')+
+    return '<div style="margin-top:4px">Conta '+(x.situacao==2?'<b>já paga</b>':x.situacao==3?'parcialmente paga':'em aberto')+' no Bling com o mesmo valor e data próxima: R$ '+dspMoney(x.valor)+' · vence '+dspBr(x.vencimento)+(x.historico?' · “'+dspEsc(x.historico.slice(0,80))+'”':'')+(x.contato?' · '+dspEsc(x.contato):'')+' (ID '+dspEsc(x.blingId)+')'+finContabSpan(finContabInfo(finAppPorBlingId(DSP.desp,x.blingId),DSP.lidos,'d'))+'</div>';}).join('')+
     '<div style="margin-top:6px;font-weight:400">Se for a mesma despesa, exclua esta. Se for outra compra, confirme abaixo para liberar o lançamento.</div>'+
     '<button type="button" class="fin-btn sm" style="margin-top:6px" data-naodup="'+dspEsc(id)+'">Não é duplicado — é outra compra</button></div>';
 }
@@ -6878,7 +6887,7 @@ async function dspRevisar(){try{return await dspRevisar2();}catch(e){var b=dspEl
 async function dspRevisar2(){
   var f=dspLerCampos();var falta=dspFaltas(f);if(falta.length){DSP.msg='';dspDraw();finAvisoBotao('fRevisar','falta preencher '+falta.join(', ')+'. Preencha o que está em vermelho e clique de novo.',falta);return;}
   var rep=finRepetidoNoApp(DSP.desp,DSP.sel,f,dspDig,dspSimNome);
-  if(rep){var rd=rep.d;finAvisoBotao('fRevisar','já existe outro despesa com '+rep.motivo+': '+((rd.contato&&rd.contato.nome)||(rd.fornecedor&&rd.fornecedor.nome)||'')+' · R$ '+dspMoney(rd.valor)+' · '+(rd.status==='lancado'?'<b>já lançado no Bling</b>':'na conferência')+(rd.criadoPor?' (enviado por '+dspEsc(rd.criadoPor)+')':'')+'. Exclua este repetido. Se for mesmo outro despesa, <a href="#" id="finNaoRep" style="color:#b91c1c;font-weight:800">clique aqui para liberar</a>.');
+  if(rep){var rd=rep.d;finAvisoBotao('fRevisar','já existe outro despesa com '+rep.motivo+': '+((rd.contato&&rd.contato.nome)||(rd.fornecedor&&rd.fornecedor.nome)||'')+' · R$ '+dspMoney(rd.valor)+' · '+(rd.status==='lancado'?'<b>já lançado no Bling</b>':'na conferência')+(rd.criadoPor?' (enviado por '+dspEsc(rd.criadoPor)+')':'')+' · '+finContabInfo(Object.assign({id:rep.k},rd),DSP.lidos,'d').txt+'. Exclua este repetido. Se for mesmo outro despesa, <a href="#" id="finNaoRep" style="color:#b91c1c;font-weight:800">clique aqui para liberar</a>.');
     setTimeout(function(){var a=document.getElementById('finNaoRep');if(a)a.onclick=async function(ev){ev.preventDefault();var me=DSP.desp[DSP.sel];var l=(me.naoRepetido||[]).concat([rep.k]);me.naoRepetido=l;try{await dspFb('despesas/'+DSP.sel,{method:'PATCH',body:{naoRepetido:l}});}catch(e){}var x=document.getElementById('finAvisoBtn');if(x)x.remove();dspRevisar();};},80);
     return;}
   var b=dspEl('fRevisar');if(b){b.disabled=true;b.textContent='Conferindo no Bling…';}
@@ -7757,7 +7766,7 @@ async function dspMobDireto(b){
   var id=DSP.sel,f=dspLerCampos();
   var falta=dspFaltas(f);if(falta.length){DSP.msg='Falta preencher: '+falta.join(', ')+'.';DSP.msgTipo='warn';dspDraw();window.scrollTo(0,0);return;}
   var rep=finRepetidoNoApp(DSP.desp,id,f,dspDig,dspSimNome);
-  if(rep){DSP.msg='Já existe outra despesa com '+rep.motivo+' ('+dspEsc((rep.d.contato&&rep.d.contato.nome)||(rep.d.fornecedor&&rep.d.fornecedor.nome)||'')+' · R$ '+dspMoney(rep.d.valor)+'). Confira antes de lançar.';DSP.msgTipo='err';dspDraw();window.scrollTo(0,0);return;}
+  if(rep){DSP.msg='Já existe outra despesa com '+rep.motivo+' ('+dspEsc((rep.d.contato&&rep.d.contato.nome)||(rep.d.fornecedor&&rep.d.fornecedor.nome)||'')+' · R$ '+dspMoney(rep.d.valor)+' · '+(rep.d.status==='lancado'?'já lançada no Bling':'na conferência')+' · '+finContabInfo(Object.assign({id:rep.k},rep.d),DSP.lidos,'d').txt+'). Confira antes de lançar.';DSP.msgTipo='err';dspDraw();window.scrollTo(0,0);return;}
   var forn=(f.contato&&f.contato.nome)||(f.fornecedor&&f.fornecedor.nome)||'(sem fornecedor)';
   var venc=f.vencimento||f.emissao||dspHoje();
   var resumo=forn+'\nR$ '+dspMoney(f.valor)+(f.parcelas>1?' em '+f.parcelas+' parcelas':'')+' · venc. '+dspBr(venc)+(f.numeroDocumento?'\nNF '+f.numeroDocumento:'')+(f.formaId?'\n'+dspFormaNome(f.formaId):'')+(f.categoria?'\nCategoria: '+dspCatNome(f.categoria):'\n⚠️ Sem categoria');
@@ -7954,9 +7963,9 @@ async function frtChecarDupBling(id,f){
 }
 function frtDupHtml(id,curto){
   var L=frtDuplicados(id);if(!L.length)return '';
-  if(curto)return '<span class="fin-chip err">⚠️ já existe conta igual no Bling</span>';
+  if(curto){var ci=finContabInfo(finAppPorBlingId(FRT.desp,L[0].blingId),FRT.lidos,'f');return '<span class="fin-chip err">⚠️ já existe conta igual no Bling'+(ci.ok===true?' · ✉️ já foi à contabilidade':ci.ok===false?' · não foi à contabilidade':'')+'</span>';}
   return '<div class="fin-msg err" style="display:block"><b>⚠️ Possível duplicidade no Bling</b>'+L.map(function(x){
-    return '<div style="margin-top:4px">Conta '+(x.situacao==2?'<b>já paga</b>':x.situacao==3?'parcialmente paga':'em aberto')+' no Bling com o mesmo valor e data próxima: R$ '+frtMoney(x.valor)+' · vence '+frtBr(x.vencimento)+(x.historico?' · “'+frtEsc(x.historico.slice(0,80))+'”':'')+(x.contato?' · '+frtEsc(x.contato):'')+' (ID '+frtEsc(x.blingId)+')</div>';}).join('')+
+    return '<div style="margin-top:4px">Conta '+(x.situacao==2?'<b>já paga</b>':x.situacao==3?'parcialmente paga':'em aberto')+' no Bling com o mesmo valor e data próxima: R$ '+frtMoney(x.valor)+' · vence '+frtBr(x.vencimento)+(x.historico?' · “'+frtEsc(x.historico.slice(0,80))+'”':'')+(x.contato?' · '+frtEsc(x.contato):'')+' (ID '+frtEsc(x.blingId)+')'+finContabSpan(finContabInfo(finAppPorBlingId(FRT.desp,x.blingId),FRT.lidos,'f'))+'</div>';}).join('')+
     '<div style="margin-top:6px;font-weight:400">Se for o mesmo frete, exclua este. Se for outro frete, confirme abaixo para liberar o lançamento.</div>'+
     '<button type="button" class="fin-btn sm" style="margin-top:6px" data-naodup="'+frtEsc(id)+'">Não é duplicado — é outro frete</button></div>';
 }
@@ -8712,7 +8721,7 @@ async function frtRevisar2(){
     var ex=falta.map(function(k){return k==='Vencimento'?'Vencimento (o CT-e/fatura não traz; se já foi pago, coloque a data do pagamento)':/^Imagem do documento/.test(k)?'Imagem do documento (ela vai para a contabilidade) — ou marque a caixinha "Este lançamento não tem documento"':k;});
     finAvisoBotao('fRevisar','falta preencher '+ex.join(', ')+'. Preencha o que está em vermelho e clique de novo.',falta);return;}
   var rep=finRepetidoNoApp(FRT.desp,FRT.sel,f,frtDig,frtSimNome);
-  if(rep){var rd=rep.d;finAvisoBotao('fRevisar','já existe outro frete com '+rep.motivo+': '+((rd.contato&&rd.contato.nome)||(rd.fornecedor&&rd.fornecedor.nome)||'')+' · R$ '+frtMoney(rd.valor)+' · '+(rd.status==='lancado'?'<b>já lançado no Bling</b>':'na conferência')+(rd.criadoPor?' (enviado por '+frtEsc(rd.criadoPor)+')':'')+'. Exclua este repetido. Se for mesmo outro frete, <a href="#" id="finNaoRep" style="color:#b91c1c;font-weight:800">clique aqui para liberar</a>.');
+  if(rep){var rd=rep.d;finAvisoBotao('fRevisar','já existe outro frete com '+rep.motivo+': '+((rd.contato&&rd.contato.nome)||(rd.fornecedor&&rd.fornecedor.nome)||'')+' · R$ '+frtMoney(rd.valor)+' · '+(rd.status==='lancado'?'<b>já lançado no Bling</b>':'na conferência')+(rd.criadoPor?' (enviado por '+frtEsc(rd.criadoPor)+')':'')+' · '+finContabInfo(Object.assign({id:rep.k},rd),FRT.lidos,'f').txt+'. Exclua este repetido. Se for mesmo outro frete, <a href="#" id="finNaoRep" style="color:#b91c1c;font-weight:800">clique aqui para liberar</a>.');
     setTimeout(function(){var a=document.getElementById('finNaoRep');if(a)a.onclick=async function(ev){ev.preventDefault();var me=FRT.desp[FRT.sel];var l=(me.naoRepetido||[]).concat([rep.k]);me.naoRepetido=l;try{await frtFb('fretes/'+FRT.sel,{method:'PATCH',body:{naoRepetido:l}});}catch(e){}var x=document.getElementById('finAvisoBtn');if(x)x.remove();frtRevisar();};},80);
     return;}
   var b=frtEl('fRevisar');if(b){b.disabled=true;b.textContent='Conferindo no Bling…';}
