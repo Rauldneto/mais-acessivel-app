@@ -6385,7 +6385,7 @@ function dspMobile(){return (window.matchMedia&&window.matchMedia('(max-width: 7
 function dspFb(path,opt){opt=opt||{};if(opt.method&&opt.method!=='GET'&&/^fotos/.test(path)&&typeof DSP_FOTOS!=='undefined')DSP_FOTOS={};return fetch(FIREBASE_DB+'/financeiro/'+path+'.json',{method:opt.method||'GET',headers:opt.body?{'Content-Type':'application/json'}:undefined,body:opt.body?JSON.stringify(opt.body):undefined})
   .then(function(r){if(!r.ok)throw new Error('Firebase '+r.status);return r.json();});}
 // Aviso de por que não deu para seguir: aparece logo acima do botão, a tela rola até ele e os campos que faltam ficam em vermelho
-var FIN_CAMPO={'Valor':'fValor','Vencimento':'fVenc','Forma de pagamento':'fForma','Conta financeira':'fConta','Imagem do documento':null,'Valor e data de cada pagamento':'pgV0'};
+var FIN_CAMPO={'Valor':'fValor','Vencimento':'fVenc','Forma de pagamento':'fForma','Conta financeira':'fConta','Imagem do documento (ou marque "não tem documento")':'fSemDoc','Imagem do documento':null,'Valor e data de cada pagamento':'pgV0'};
 function finAvisoBotao(btnId,txt,faltas,tipo){
   setTimeout(function(){var b=document.getElementById(btnId);if(!b)return;var box=b.closest('.fin-act')||b.parentNode;
     var old=document.getElementById('finAvisoBtn');if(old)old.remove();
@@ -7923,7 +7923,7 @@ function frtDataVal(id){var el=frtEl(id);if(!el)return '';var m=String(el.value|
 document.addEventListener('input',function(ev){var t=ev.target;if(!t||!t.dataset||!t.dataset.data)return;var d=t.value.replace(/\D/g,'').slice(0,8);
   t.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;
   t.style.borderColor=(d.length===8&&!frtDataVal(t.id))?'#c0392b':'';});
-function frtFaltas(d){var f=[];if(!(d&&d.valor>0))f.push('Valor');if(!(d&&d.vencimento))f.push('Vencimento');if(!(d&&(d.nFotos>0||d.status==='lancado'||d.emailEm)))f.push('Imagem do documento');return f;}
+function frtFaltas(d){var f=[];if(!(d&&d.valor>0))f.push('Valor');if(!(d&&d.vencimento))f.push('Vencimento');if(!(d&&(d.nFotos>0||d.status==='lancado'||d.emailEm||d.semDoc)))f.push('Imagem do documento (ou marque "não tem documento")');return f;}
 var FRT_SEM_FORN='TRANSPORTADORA A IDENTIFICAR';
 function frtPendencias(d){var p=[];if(!d)return p;var fn=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'';
   if(d.fornCand&&d.fornCand.length&&!d.contato)p.push('Escolher fornecedor no Bling');
@@ -8622,7 +8622,7 @@ function frtRevFornHtml(f){
 async function frtRevisar(){try{return await frtRevisar2();}catch(e){var b=frtEl('fRevisar');if(b){b.disabled=false;b.textContent='Revisar e lançar';}finAvisoBotao('fRevisar','erro inesperado: '+(e.message||e)+'. Tente de novo; se continuar, me mande um print desta mensagem.');}}
 async function frtRevisar2(){
   var f=frtLerCampos();var falta=frtFaltas(f);if(falta.length){FRT.msg='';frtDraw();
-    var ex=falta.map(function(k){return k==='Vencimento'?'Vencimento (o CT-e/fatura não traz; se já foi pago, coloque a data do pagamento)':k==='Imagem do documento'?'Imagem do documento (ela vai para a contabilidade)':k;});
+    var ex=falta.map(function(k){return k==='Vencimento'?'Vencimento (o CT-e/fatura não traz; se já foi pago, coloque a data do pagamento)':/^Imagem do documento/.test(k)?'Imagem do documento (ela vai para a contabilidade) — ou marque a caixinha "Este lançamento não tem documento"':k;});
     finAvisoBotao('fRevisar','falta preencher '+ex.join(', ')+'. Preencha o que está em vermelho e clique de novo.',falta);return;}
   var rep=finRepetidoNoApp(FRT.desp,FRT.sel,f,frtDig,frtSimNome);
   if(rep){var rd=rep.d;finAvisoBotao('fRevisar','já existe outro frete com '+rep.motivo+': '+((rd.contato&&rd.contato.nome)||(rd.fornecedor&&rd.fornecedor.nome)||'')+' · R$ '+frtMoney(rd.valor)+' · '+(rd.status==='lancado'?'<b>já lançado no Bling</b>':'na conferência')+(rd.criadoPor?' (enviado por '+frtEsc(rd.criadoPor)+')':'')+'. Exclua este repetido. Se for mesmo outro frete, <a href="#" id="finNaoRep" style="color:#b91c1c;font-weight:800">clique aqui para liberar</a>.');
@@ -8732,7 +8732,8 @@ async function frtLancarCore2(id,f,passo){
   if(novos.length)throw new Error('Já existe conta no Bling (em aberto ou paga) com o mesmo valor e data próxima (ID '+novos.map(function(x){return x.blingId;}).join(', ')+'). Se for outra compra, clique em "Não é duplicado" e lance de novo.');
   passo('Conferindo a imagem do documento…');
   var fts=await frtFb('fretesFotos/'+id);var jaContab=!!(FRT.desp[id]&&FRT.desp[id].emailEm); // desfeito e relançado: o documento já está com a contabilidade
-  if((!fts||!fts.length)&&!jaContab)throw new Error('Sem a imagem do documento não dá para lançar: ela vai para a contabilidade. Anexe o CT-e/fatura de novo.');
+  var semDocOk=!!(f.semDoc||(FRT.desp[id]&&FRT.desp[id].semDoc));
+  if((!fts||!fts.length)&&!jaContab&&!semDocOk)throw new Error('Sem a imagem do documento não dá para lançar: ela vai para a contabilidade. Anexe o CT-e/fatura ou marque "Este lançamento não tem documento".');
   var cz=frtCruzados(id);if(cz.length)throw new Error('Este documento cobre CT-e que já está em outro lançamento ('+cz.map(function(x){return x.desc;}).join('; ')+'). Confira para não pagar duas vezes. Se estiver certo, clique em "Não é o mesmo".');
   var semVenc=!f.vencimento;
   if(!f.vencimento)f.vencimento=f.emissao||frtHoje();
@@ -9004,6 +9005,7 @@ function frtDocChips(d){
   if(v.indexOf('arquivo')>=0)h+='<span class="fin-chip ok" title="A imagem do documento foi escolhida da galeria/arquivos">🖼️ Imagem carregada (arquivo)</span>';
   if(v.indexOf('pdf')>=0||(!v.length&&d.nPdf>0))h+='<span class="fin-chip ok" title="O PDF original do documento foi carregado">📄 PDF original carregado</span>';
   if(!h&&d.nFotos>0)h='<span class="fin-chip ok" title="Lançado antes do app registrar se foi foto ou arquivo">📎 Documento anexado</span>';
+  if(!h&&d.semDoc)h='<span class="fin-chip warn" title="Lançado sem documento: foi confirmado na hora de lançar que não há imagem/PDF">✔ Sem documento (confirmado)</span>';
   if(!h)h='<span class="fin-chip warn" title="Lançado pela cotação, sem foto nem arquivo do documento">⚠ Sem documento (só cotação)</span>';
   return h;
 }
@@ -9082,7 +9084,7 @@ function frtHtmlFormCard(f,mob,ext){
    (lendo?'<div class="fin-msg info">⏳ A IA está lendo este documento. Os campos se preenchem sozinhos em alguns segundos.</div>':'')+
    (f.leituraErro?'<div class="fin-msg warn">'+frtEsc(f.leituraErro)+'</div>':'')+
    (f.obs?'<div class="fin-msg info">Observação de quem enviou: '+frtEsc(f.obs)+'</div>':'')+frtHtmlUniao(f)+
-   '<div class="fin-sec"><p class="fin-st">Documento do frete <span class="fin-mu">'+(f.nFotos?f.nFotos+' imagem(ns) · toque para ampliar':'')+'</span>'+(!f.nFotos&&!lendo&&!lan?(mob?'<span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><label class="fin-btn pri" for="fAnexoCam">📷 Tirar foto do CT-e</label><input id="fAnexoCam" type="file" accept="image/*" capture="environment" hidden><label class="fin-btn" for="fAnexo">🖼️ Galeria / PDF</label><input id="fAnexo" type="file" accept="image/*,application/pdf" multiple hidden></span>':'<label class="fin-btn pri sm" for="fAnexo">📎 Carregar imagem / PDF do CT-e</label><input id="fAnexo" type="file" accept="image/*,application/pdf" multiple hidden>'):'')+(f.nFotos&&!lendo?'<button type="button" class="fin-btn sm" id="fGirar">↻ Girar imagem e ler de novo</button>':'')+'</p><div class="fin-fotos" id="frtFotos"></div></div>'+
+   '<div class="fin-sec"><p class="fin-st">Documento do frete <span class="fin-mu">'+(f.nFotos?f.nFotos+' imagem(ns) · toque para ampliar':'')+'</span>'+(!f.nFotos&&!lendo&&!lan?(mob?'<span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><label class="fin-btn pri" for="fAnexoCam">📷 Tirar foto do CT-e</label><input id="fAnexoCam" type="file" accept="image/*" capture="environment" hidden><label class="fin-btn" for="fAnexo">🖼️ Galeria / PDF</label><input id="fAnexo" type="file" accept="image/*,application/pdf" multiple hidden></span>':'<label class="fin-btn pri sm" for="fAnexo">📎 Carregar imagem / PDF do CT-e</label><input id="fAnexo" type="file" accept="image/*,application/pdf" multiple hidden>'):'')+(f.nFotos&&!lendo?'<button type="button" class="fin-btn sm" id="fGirar">↻ Girar imagem e ler de novo</button>':'')+'</p><div class="fin-fotos" id="frtFotos"></div>'+((!f.nFotos&&!lendo&&!lan)?'<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="fSemDoc"'+(f.semDoc?' checked':'')+'> Este lançamento <b>não tem documento</b> (confirmo: não há imagem/PDF para a contabilidade)</label>':'')+'</div>'+
    '<div class="fin-sec"><p class="fin-st">Transportadora '+(f.contato?'<span class="fin-chip ok">No Bling: '+frtEsc(f.contato.nome)+'</span>':'<span class="fin-chip">Se não existir no Bling, é cadastrado ao lançar</span>')+'</p>'+
     (FRT.revisao?'':frtHtmlCandidatos(FRT.sel))+'<div class="fin-g"><div class="fin-f fin-c4"><label for="fNome">Nome / razão social '+tag('fornecedor_nome')+'</label><input class="fin-in'+rd()+'" id="fNome" value="'+frtEsc(f.fornecedor.nome)+'"></div>'+
     '<div class="fin-f fin-c2"><label for="fDoc">CPF/CNPJ '+tag('fornecedor_documento')+(f.fornecedor.doc&&!frtDocValido(f.fornecedor.doc)?' <span class="fin-tag unc" title="Os dígitos verificadores não batem: provável erro de leitura">inválido</span>':'')+'</label><input class="fin-in'+rd()+'" id="fDoc" inputmode="numeric" value="'+frtEsc(frtDoc(f.fornecedor.doc))+'"></div></div>'+
@@ -9153,6 +9155,7 @@ function frtBindConferencia(){
   var vt=frtEl('fVoltar');if(vt)vt.onclick=function(){FRT.revisao=null;frtDraw();};
   var un=frtEl('fUnir');if(un)un.onclick=frtUnirFatura;var du=frtEl('fDesUniao');if(du)du.onclick=frtDesfazerUniao;
   FRT.root.querySelectorAll('#frtUniao select,#frtUniao input').forEach(function(el){el.addEventListener('input',frtUniaoPrev);el.addEventListener('change',frtUniaoPrev);});frtUniaoPrev();
+  var sd=frtEl('fSemDoc');if(sd)sd.onchange=function(){if(FRT.form)FRT.form.semDoc=sd.checked;var dd=FRT.desp[FRT.sel];if(dd)dd.semDoc=sd.checked;frtFb('fretes/'+FRT.sel,{method:'PATCH',body:{semDoc:sd.checked?true:null,atualizadoEm:Date.now()}}).catch(function(){});};
   var la=frtEl('fLancar');if(la)la.onclick=frtLancar;
   var at=frtEl('fAtualizar');if(at)at.onclick=frtAtualizarBling;var rs=frtEl('fResolvido');if(rs)rs.onclick=frtResolvido;
   if(!f.contato&&(f.fornecedor.doc||f.fornecedor.nome)&&frtExtOk()&&!f._buscou&&FRT.desp[FRT.sel].status!=='lendo'){f._buscou=true;frtBuscarFornecedor();}
