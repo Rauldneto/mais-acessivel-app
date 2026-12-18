@@ -3889,6 +3889,33 @@ async function pagarConciliar(env, de, ate, mes) {
     } else if (cands.length) { x.status = 'escolher'; x.motivo = cands.length + ' contas possíveis'; }
     else { x.status = x.tipo === 'taxa' ? 'lancar' : 'sem_conta'; x.motivo = x.tipo === 'taxa' ? 'tarifa/taxa sem lançamento no Bling' : 'nenhuma conta a pagar com esse valor'; x.catSug = x.tipo === 'taxa' ? categoriaTaxa(x.desc + ' ' + x.compl) : 0; }
   }
+  // 3b) Baixa com data que não bate com o banco (Raul, 18/12/2026): débito do extrato sem conta, e UMA única conta de
+  //     mesmo valor já paga no Bling em outra data, sem nenhum débito desse valor no extrato naquela data → a baixa foi
+  //     feita com data errada (ex.: "Dar baixa" no Lançamento de frete com a data do vencimento). O cruzamento automático corrige.
+  {
+    const valorDia = new Set(debitos.filter(d => !d.ignorado).map(d => d.data + '|' + r2(d.valor).toFixed(2)));
+    const pagCache = (await env.BLING_KV.get('cache:pagar:pagto', 'json')) || {};
+    let busc = 0, mudou = false;
+    for (const x of debitos) {
+      if (x.ignorado || !['escolher', 'sem_conta'].includes(x.status) || x.tipo === 'credito' || x.tipo === 'transf') continue;
+      const pagas = (x.cands || []).filter(c => Number(c.situacao) === 2 && Math.abs(c.valor - x.valor) <= 0.01 && !usadas.has(String(c.id)));
+      if (pagas.length !== 1 || (x.cands || []).length !== 1) continue;
+      const c = pagas[0];
+      let pg = pagCache[c.id];
+      if (!pg && busc < 4) {
+        busc++;
+        const o = ((await bling(env, '/contas/pagar/' + c.id).catch(() => null)) || {}).data || {};
+        const bs = (o.borderos || []).map(b => (b && b.id) || b).filter(Boolean);
+        if (bs.length === 1) { const bd = ((await bling(env, '/borderos/' + bs[0]).catch(() => null)) || {}).data; if (bd && bd.data) { pg = { data: soData(bd.data), bordero: bs[0] }; pagCache[c.id] = pg; mudou = true; } }
+      }
+      if (!pg || !pg.data) continue;
+      const dif = Math.abs((Date.parse(pg.data) - Date.parse(x.data)) / 864e5);
+      if (dif <= 1 || valorDia.has(pg.data + '|' + r2(x.valor).toFixed(2))) continue;
+      x.status = 'escolher'; x.dataErrada = { contaId: c.id, bordero: pg.bordero, dataBling: pg.data };
+      x.motivo = 'Baixa no Bling com data errada: ' + (c.fornecedor || 'conta ' + c.id) + ' está paga em ' + brData(pg.data) + ', mas o banco pagou em ' + brData(x.data) + ' (corrigido no próximo cruzamento automático)';
+    }
+    if (mudou) await env.BLING_KV.put('cache:pagar:pagto', JSON.stringify(pagCache), { expirationTtl: 30 * 86400 }).catch(() => {});
+  }
   // 4) Crédito: cada débito de fatura × contas do cartão com vencimento perto da data da fatura
   const faturas = debitos.filter(x => !x.ignorado && x.tipo === 'credito');
   for (const x of faturas) {
@@ -3985,7 +4012,8 @@ async function pagarAutoCruzar(env, opt) {
   opt = opt || {};
   const hoje = hojeLocal(), slot = hoje + '-' + horaLocalAgora();
   const st = (await env.BLING_KV.get('pagar:cruz', 'json')) || {};
-  let fila, leu = false, fortesN = st.fortes || 0;
+  let fila, leu = false, fortesN = st.fortes || 0, rConc = null;
+  const errosData = [];
   if (!opt.forcar && st.slot === slot) {
     fila = st.fila || [];
     if (!fila.length) return { ok: true, pulado: 'já feito neste horário' };
@@ -3996,7 +4024,7 @@ async function pagarAutoCruzar(env, opt) {
       await env.BLING_KV.put('pagar:cruz', JSON.stringify(Object.assign({}, st, { slot, ts: Date.now(), dia: hoje, fila: [], feitas: 0, restantes: 0, erros: [String(e.message || e).slice(0, 200)] })));
       throw e;
     }
-    leu = true;
+    leu = true; rConc = r;
     const tipoTxt = { pix: 'PIX', boleto: 'Boleto', taxa: 'Tarifa', outro: 'Débito' };
     const fortes = (r.debitos || []).filter(x => x.forte && x.status === 'baixar' && x.conta && x.conta.id);
     fortesN = fortes.length;
@@ -4004,8 +4032,28 @@ async function pagarAutoCruzar(env, opt) {
       historico: ('Pago no Sicoob em ' + brData(x.data) + ' (' + (tipoTxt[x.tipo] || 'Débito') + (x.nome ? ' para ' + x.nome : '') + ') - baixa automática pelo cruzamento Sicoob x Bling (app Mais Acessível): ' + x.motivo) }));
   }
   const lote = fila.slice(0, leu ? PAG_CRUZ_1A : PAG_CRUZ_LOTE), resto = fila.slice(lote.length);
+  // corrige baixas com data errada (exclui o pagamento do Bling e baixa de novo com a data do extrato); erro → avisa
+  if (rConc && rConc.debitos) {
+    const r = rConc;
+    for (const x of r.debitos.filter(d => d.dataErrada).slice(0, 3)) {
+      const de = x.dataErrada;
+      try {
+        await blingEnviar(env, 'DELETE', '/borderos/' + de.bordero);
+        const res2 = await baixarContaPagar(env, de.contaId, x.valor, x.data, ('Pago no Sicoob em ' + brData(x.data) + ' - data corrigida pelo app (antes estava ' + brData(de.dataBling) + ')').slice(0, 200), 0);
+        if (x.chave) await salvarMarca(env, x.chave, { contaId: String(de.contaId), por: 'automático', auto: 1 });
+        (st.hist = st.hist || []).push({ em: Date.now(), contaId: de.contaId, valor: x.valor, data: x.data, fornecedor: (x.cands && x.cands[0] && x.cands[0].fornecedor) || '', motivo: 'data da baixa corrigida de ' + brData(de.dataBling) + ' para ' + brData(x.data), res: res2 });
+        await logAcao(env, { origem: 'pagar', acao: 'baixa_data_corrigida', contaId: de.contaId, valor: x.valor, data: x.data, antes: de.dataBling, resultado: res2 });
+      } catch (e) {
+        errosData.push('Não consegui corrigir a data da baixa (' + brData(de.dataBling) + ' → ' + brData(x.data) + '): ' + String(e.message || e).slice(0, 150));
+        await logAcao(env, { origem: 'pagar', acao: 'baixa_data_erro', contaId: de.contaId, valor: x.valor, data: x.data, antes: de.dataBling, erro: String(e.message || e).slice(0, 200) });
+      }
+    }
+    const cache = (await env.BLING_KV.get('cache:pagar:pagto', 'json')) || {};
+    r.debitos.filter(d => d.dataErrada).forEach(d => delete cache[d.dataErrada.contaId]);
+    await env.BLING_KV.put('cache:pagar:pagto', JSON.stringify(cache), { expirationTtl: 30 * 86400 }).catch(() => {});
+  }
   const res = lote.length ? await pagarBaixar(env, { usuario: 'automático', auto: true, itens: lote.map(x => ({ chave: x.chave, contaId: x.contaId, valor: x.valor, data: x.data, juro: 0, historico: x.historico })) }) : { itens: [] };
-  const ok = (res.itens || []).filter(i => i.ok), erros = (res.itens || []).filter(i => !i.ok).map(i => i.erro);
+  const ok = (res.itens || []).filter(i => i.ok), erros = errosData.concat((res.itens || []).filter(i => !i.ok).map(i => i.erro));
   const hist = (st.hist || []).concat(ok.map(i => { const x = lote.find(l => String(l.contaId) === String(i.contaId)) || {};
     return { em: Date.now(), contaId: i.contaId, valor: x.valor, data: x.data, fornecedor: x.fornecedor || '', motivo: x.motivo || '', res: i.res }; })).slice(-60);
   await env.BLING_KV.put('pagar:cruz', JSON.stringify({ slot, ts: Date.now(), leitura: leu ? Date.now() : st.leitura, dia: hoje, fortes: fortesN,
