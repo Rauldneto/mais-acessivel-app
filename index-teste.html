@@ -9013,8 +9013,7 @@ function frtHtmlListaItens(lista){
 function frtBindLista(){FRT.root.querySelectorAll('.fin-it[data-id]').forEach(function(b){b.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);frtAbrir(b.dataset.id);};});
   FRT.root.querySelectorAll('.frt-mk[data-mk]').forEach(function(m){m.onclick=function(e){e.stopPropagation();e.preventDefault();FRT.marcados=FRT.marcados||{};FRT.marcados[m.dataset.mk]=!FRT.marcados[m.dataset.mk];
     var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}
-    var u=frtEl('frtUniao'),f=FRT.form;if(u&&f){var h=frtHtmlUniao(f);if(h){var t=document.createElement('div');t.innerHTML=h;u.replaceWith(t.firstChild);var un=frtEl('fUnir');if(un)un.onclick=frtUnirFatura;
-      FRT.root.querySelectorAll('#frtUniao select,#frtUniao input').forEach(function(el){el.addEventListener('input',frtUniaoPrev);el.addEventListener('change',frtUniaoPrev);});frtUniaoPrev();}}};});}
+    frtUniaoRefazer();};});}
 
 // Conferência (computador)
 function frtOpts(list,val,vazio,filtro){return '<option value="">'+frtEsc(vazio)+'</option>'+(filtro?list.filter(filtro):list).map(function(x){return '<option value="'+frtEsc(x.id)+'"'+(String(x.id)===String(val||'')?' selected':'')+'>'+frtEsc(x.nome)+'</option>';}).join('');}
@@ -9039,7 +9038,7 @@ function frtCatSugerida(d,eu){var ks=frtChavesForn(d);if(!ks.length)return '';
 function frtHtmlConferencia(){
   var ext=frtExtOk();
   var h=frtConfHtml()+(ext&&!frtExtDupOk()?'<div class="fin-msg err"><b>Atualize a extensão para a versão 2.0.5</b> (botão 🧩 Extensão no topo). Sem ela o app não enxerga contas já pagas no Bling e o lançamento fica bloqueado.</div>':'')+(ext?'':'<div class="fin-msg warn">Para lançar no Bling, use o app no computador com a extensão Mais Acessível — Vendas e Atendimento'+(frtExtVer()?' (este tem a v'+frtEsc(frtExtVer())+')':'')+'. Baixe pelo botão 🧩 Extensão no topo e atualize a pasta.</div>');
-  h+='<div class="fin-cols"><div><div class="fin-h" style="margin-top:0">Para conferir</div><input type="search" class="fin-in" id="frtBusca" placeholder="🔍 Buscar por valor, cliente, transportadora, CT-e ou NF" value="'+frtEsc(FRT.busca||'')+'" style="width:100%;margin-bottom:8px"><div class="fin-list" id="frtPendList">'+frtHtmlListaItens()+'</div>'+
+  h+='<div class="fin-cols"><div><div class="fin-h" style="margin-top:0">Para conferir</div><div style="display:flex;gap:6px;margin-bottom:4px"><select class="fin-in" id="frtBuscaCampo" style="width:auto" title="Buscar em">'+[['tudo','Tudo'],['nf','NF'],['valor','Valor'],['transp','Transportadora'],['cte','CT-e'],['cliente','Cliente']].map(function(o){return '<option value="'+o[0]+'"'+((FRT.buscaCampo||'tudo')===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select><input type="search" class="fin-in" id="frtBusca" placeholder="Ex.: 4555  ·  para juntar: 4555 + 4556" value="'+frtEsc(FRT.busca||'')+'" style="flex:1;min-width:0"></div><div id="frtBuscaNota"></div><div style="margin-bottom:6px"></div><div class="fin-list" id="frtPendList">'+frtHtmlListaItens()+'</div>'+
     '<p class="fin-mu" style="margin-top:10px">Também dá para enviar daqui: <button type="button" class="fin-sw" id="frtIrCap">anexar documento</button></p></div><div id="frtForm">';
   var f=FRT.sel&&FRT.desp[FRT.sel]?frtFormAtual():null;
   if(!f){h+='<div class="fin-empty"><b>Escolha um frete</b>Clique em um item da lista para conferir e lançar.</div></div></div>';return h;}
@@ -9096,7 +9095,7 @@ function frtHtmlFormCard(f,mob,ext){
 }
 function frtBindConferencia(){
   FRT.root.querySelectorAll('[data-dup]').forEach(function(b){b.onclick=function(e){e.preventDefault();if(FRT.form&&FRT.form._editado)frtSalvarForm(true);if(FRT.mob)frtMobAbrir(b.dataset.dup);else frtAbrir(b.dataset.dup);};});
-  var bq=frtEl('frtBusca');if(bq)bq.addEventListener('input',function(){FRT.busca=bq.value;var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}});
+  var bq=frtEl('frtBusca');if(bq)bq.addEventListener('input',function(){FRT.busca=bq.value;frtAplicaBusca();});var bc=frtEl('frtBuscaCampo');if(bc)bc.addEventListener('change',function(){FRT.buscaCampo=bc.value;frtAplicaBusca();});
   frtBindLista();var cf=frtEl('frtConfNovo');if(cf)cf.onclick=frtConferirTudo;var ic=frtEl('frtIrCap');if(ic)ic.onclick=function(){FRT.tela='captura';frtDraw();};
   if(!FRT.sel||!frtEl('fNome'))return;var f=FRT.form;
   if(f.nFotos)frtVerFotos(FRT.sel,frtEl('frtFotos'));
@@ -9240,28 +9239,51 @@ async function frtUniaoFechar(id,blingId){
     await frtFb('fretes/'+u.cotDocId,{method:'PATCH',body:b});FRT.desp[u.cotDocId]=Object.assign({},x,b);
     try{cotFinSelo(u.cotacaoId,'lancado');}catch(e){}}
 }
-// ---------- busca na Conferência: valor, cliente, transportadora, CT-e e NF ----------
-function frtBuscaTexto(d){
-  var t=[];var add=function(v){if(v!=null&&v!=='')t.push(String(v));};
-  add(d.id);add(d.numeroDocumento);add(d.cotacaoId);add(d.historico);add(d.obs);
-  add(d.fornecedor&&d.fornecedor.nome);add(d.fornecedor&&d.fornecedor.doc);add(d.contato&&d.contato.nome);add(d.contato&&d.contato.doc);
-  var c=d.cte||{};add(c.numero);add(c.chave);add(c.destinatario&&(c.destinatario.nome||c.destinatario.doc||c.destinatario));add(c.remetente&&(c.remetente.nome||c.remetente.doc||c.remetente));
-  (c.nfs||[]).forEach(function(n){add(n.numero);});(d.nfs||[]).forEach(function(n){add(n.numero||n);});
-  var f=d.fatura||{};add(f.numero);(f.ctes||[]).forEach(function(x){add(x.numero);add(x.nf);add(x.destinatario);add(x.chave);});
-  try{var S=(typeof SAVED!=='undefined'&&SAVED)||[];var cot=S.filter(function(z){return String(z.id)===String(d.cotacaoId);})[0];
-    if(cot){add(cot.destCity);add(cot.cnpjDest);if(typeof cotCliNome==='function')add(cotCliNome(cot));}}catch(e){}
+// ---------- busca na Conferência: campo (NF, valor, transportadora, CT-e, cliente) e "NF 4555 + 4556" para juntar ----------
+function frtBuscaTexto(d,campo){
+  campo=campo||'tudo';var t=[];var add=function(v){if(v!=null&&v!=='')t.push(String(v));};var f=d.fatura||{},c=d.cte||{};
+  var all=campo==='tudo';
+  if(all||campo==='nf'){add(d.numeroDocumento);(c.nfs||[]).forEach(function(n){add(n.numero);});(d.nfs||[]).forEach(function(n){add(n.numero||n);});(f.ctes||[]).forEach(function(x){add(x.nf);});}
+  if(all||campo==='transp'){add(d.fornecedor&&d.fornecedor.nome);add(d.fornecedor&&d.fornecedor.doc);add(d.contato&&d.contato.nome);add(d.contato&&d.contato.doc);}
+  if(all||campo==='cte'){add(c.numero);add(c.chave);add(f.numero);(f.ctes||[]).forEach(function(x){add(x.numero);add(x.chave);});}
+  if(all||campo==='cliente'){add(d.historico);add(d.obs);add(c.destinatario&&(c.destinatario.nome||c.destinatario.doc||c.destinatario));add(c.remetente&&(c.remetente.nome||c.remetente.doc||c.remetente));(f.ctes||[]).forEach(function(x){add(x.destinatario);});
+    try{var S=(typeof SAVED!=='undefined'&&SAVED)||[];var cot=S.filter(function(z){return String(z.id)===String(d.cotacaoId);})[0];
+      if(cot){add(cot.destCity);add(cot.cnpjDest);if(typeof cotCliNome==='function')add(cotCliNome(cot));}}catch(e){}}
+  if(all){add(d.id);add(d.cotacaoId);}
   return frtNormNome(t.join(' ')).replace(/\s+/g,' ')+' '+t.join(' ').replace(/\D+/g,' ');
 }
-function frtBuscaBate(d,q){
-  var txt=frtBuscaTexto(d),vals=[Number(d.valor)||0];if(d.fatura&&d.fatura.valor)vals.push(Number(d.fatura.valor));
-  ((d.fatura&&d.fatura.ctes)||[]).forEach(function(x){if(x.valor>0)vals.push(Number(x.valor));});if(d.cte&&d.cte.valorTotal)vals.push(Number(d.cte.valorTotal));
-  var toks=String(q).toLowerCase().split(/\s+/).filter(Boolean);
+function frtBuscaUma(d,q,campo){
+  campo=campo||'tudo';var txt=(campo==='valor')?'':frtBuscaTexto(d,campo),vals=[];
+  if(campo==='tudo'||campo==='valor'){vals.push(Number(d.valor)||0);if(d.fatura&&d.fatura.valor)vals.push(Number(d.fatura.valor));
+    ((d.fatura&&d.fatura.ctes)||[]).forEach(function(x){if(x.valor>0)vals.push(Number(x.valor));});if(d.cte&&d.cte.valorTotal)vals.push(Number(d.cte.valorTotal));}
+  var toks=String(q).toLowerCase().split(/\s+/).filter(Boolean);if(!toks.length)return false;
   return toks.every(function(tk){
-    var nk=frtNormNome(tk);if(nk&&txt.indexOf(nk)>=0)return true;
+    var nk=frtNormNome(tk);if(txt&&nk&&txt.indexOf(nk)>=0)return true;
     var tn=tk.replace(/^r\$/,'');
-    if(/^[\d.,]+$/.test(tn)&&/\d/.test(tn)){var v=tn.indexOf(',')>=0?parseFloat(tn.replace(/\./g,'').replace(',','.')):parseFloat(tn);
+    if(vals.length&&/^[\d.,]+$/.test(tn)&&/\d/.test(tn)){var v=tn.indexOf(',')>=0?parseFloat(tn.replace(/\./g,'').replace(',','.')):parseFloat(tn);
       if(!isNaN(v)&&vals.some(function(x){return Math.abs(x-v)<0.005;}))return true;}
     return false;});
+}
+function frtBuscaPartes(q){return String(q||'').split('+').map(function(x){return x.trim();}).filter(Boolean);}
+function frtBuscaBate(d,q){var campo=FRT.buscaCampo||'tudo';return frtBuscaPartes(q).some(function(pt){return frtBuscaUma(d,pt,campo);});}
+// refaz o bloco "Unir com cotações" sem redesenhar a tela
+function frtUniaoRefazer(){
+  var u=frtEl('frtUniao'),f=FRT.form;if(!u||!f)return;var h=frtHtmlUniao(f);if(!h)return;var t=document.createElement('div');t.innerHTML=h;u.replaceWith(t.firstChild);
+  var un=frtEl('fUnir');if(un)un.onclick=frtUnirFatura;
+  FRT.root.querySelectorAll('#frtUniao select,#frtUniao input').forEach(function(el){el.addEventListener('input',frtUniaoPrev);el.addEventListener('change',frtUniaoPrev);});frtUniaoPrev();
+}
+// aplica a busca; com "A + B" marca sozinho as 2 cotações e liga aos CT-es da fatura aberta
+function frtAplicaBusca(){
+  var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}
+  var nota=frtEl('frtBuscaNota');if(!nota)return;var partes=frtBuscaPartes(FRT.busca),campo=FRT.buscaCampo||'tudo';nota.innerHTML='';
+  if(partes.length<2)return;
+  var itens=frtLista('pend').filter(function(d){return d.origem==='cotacao';}),achou=[],usados={},faltou=[];
+  partes.forEach(function(pt){var it=itens.filter(function(d){return !usados[d.id]&&frtBuscaUma(d,pt,campo);})[0];if(it){usados[it.id]=1;achou.push(it);}else faltou.push(pt);});
+  if(achou.length){FRT.marcados={};achou.forEach(function(d){FRT.marcados[d.id]=true;});
+    var l2=frtEl('frtPendList');if(l2){l2.innerHTML=frtHtmlListaItens();frtBindLista();}frtUniaoRefazer();}
+  var aberta=FRT.sel&&FRT.desp[FRT.sel]&&FRT.desp[FRT.sel].tipoDoc==='fatura';
+  nota.innerHTML=(achou.length?'<div class="fin-msg ok" style="margin:6px 0">☑ Marquei '+achou.map(function(d){return 'cotação <b>'+frtEsc(d.cotacaoId)+'</b> (R$ '+frtMoney(d.valor)+')';}).join(' + ')+'. '+(aberta?'Veja o bloco <b>Unir com cotações</b> na fatura aberta e clique em <b>Unir e gravar valores</b>.':'Agora abra a <b>fatura</b> na lista para unir.')+'</div>':'')+
+    (faltou.length?'<div class="fin-msg warn" style="margin:6px 0">Não achei cotação pendente para: '+faltou.map(frtEsc).join(', ')+'</div>':'');
 }
 // ---------- Ranking: transportadoras que mudam o preço da cotação ----------
 // Compara o PRIMEIRO valor da cotação (transportadora escolhida) com o valor que foi lançado no Bling.
