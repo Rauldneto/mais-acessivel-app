@@ -7941,6 +7941,8 @@ function frtChavesDoc(d){var k=[];if(!d)return k;var td=frtDig((d.cte&&d.cte.tra
   return k;}
 function frtCruzados(id){var d=FRT.desp[id];if(!d)return [];var ks=frtChavesDoc(d);if(!ks.length)return [];var lib=d.naoCruz||[],out=[];
   Object.keys(FRT.desp).forEach(function(k){if(k===id||lib.indexOf(k)>=0)return;var x=FRT.desp[k];if(!x||(x.naoCruz||[]).indexOf(id)>=0)return;
+    var _f2=function(z){return z&&z.origem==='cotacao'&&z.tipoDoc==='fatura'&&z.fatura&&(z.fatura.ctes||[]).length>=2&&z.status!=='lancado';};
+    if(_f2(d)&&_f2(x))return; // mesma fatura lida em duas cotações a unir: não é duplicidade
     if(frtChavesDoc(x).some(function(c){return ks.indexOf(c)>=0;}))out.push({id:k,desc:(x.numeroDocumento||'frete')+' de R$ '+frtMoney(x.valor)+(x.status==='lancado'?' (já lançado no Bling'+(x.blingId?' ID '+x.blingId:'')+')':' (pendente)')});});
   return out;}
 function frtCruzHtml(id){var L=frtCruzados(id);if(!L.length)return '';
@@ -9148,7 +9150,7 @@ function frtUniaoCands(d){
     var rx=raiz(x.fornecedor)||raiz(x.contato),nx=frtNormNome((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)).split(' ')[0];
     if(!((meu&&rx&&meu===rx)||(nm&&nx&&nm===nx)))return;
     var c=S.filter(function(z){return String(z.id)===String(x.cotacaoId);})[0]||{};
-    out.push({k:k,eu:k===FRT.sel,cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
+    out.push({k:k,eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
   });
   return out;
 }
@@ -9159,11 +9161,12 @@ function frtUniaoSugerir(ctes,cands){
     cands.forEach(function(c){
       if(usados[c.k])return;var sc=0;
       if(dg&&c.cnpj&&dg===c.cnpj)sc+=100;
+      var nd=String(ct.destinatario||'').replace(/\d{6,}/g,'').trim();if(nd&&c.cli&&frtSimNome(nd,c.cli)>=0.5)sc+=100;
       var v=Number(ct.valor)||0;if(v>0&&c.cotado>0){var r=Math.abs(v-c.cotado)/c.cotado;if(r<=0.25)sc+=60*(1-r/0.25);}
       if(sc>bs){bs=sc;best=c;}
     });
     if(!best&&soMk){cands.forEach(function(c){if(!best&&!usados[c.k])best=c;});bs=60;}
-    if(best&&bs>=(soMk?0:60)){usados[best.k]=1;res[i]=best.k;}else res[i]='';
+    if(best&&bs>=(soMk?0:30)){usados[best.k]=1;res[i]=best.k;}else res[i]='';
   });
   return res;
 }
