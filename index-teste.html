@@ -9169,11 +9169,11 @@ function frtUniaoSugerir(ctes,cands){
       if(c.mesma&&Number(ct.valor)>0&&Math.abs(Number(ct.valor)-c.valor)<0.01)sc+=120;
       if(dg&&c.cnpj&&dg===c.cnpj)sc+=100;
       var nd=String(ct.destinatario||'').replace(/\d{6,}/g,'').trim();if(nd&&c.cli&&frtSimNome(nd,c.cli)>=0.5)sc+=100;
-      var v=Number(ct.valor)||0;if(v>0&&c.cotado>0){var r=Math.abs(v-c.cotado)/c.cotado;if(r<=0.25)sc+=60*(1-r/0.25);}
+      var v=Number(ct.valor)||0;if(c.mesma&&v>0&&c.cotado>0){var r=Math.abs(v-c.cotado)/c.cotado;if(r<=0.25)sc+=60*(1-r/0.25);}
       if(sc>bs){bs=sc;best=c;}
     });
     if(!best&&soMk){cands.forEach(function(c){if(!best&&!usados[c.k])best=c;});bs=60;}
-    if(best&&bs>=(soMk?0:30)){usados[best.k]=1;res[i]=best.k;}else res[i]='';
+    if(best&&bs>=(soMk?0:30)){usados[best.k]=1;res[i]=best.k;}else res[i]=(Number(ct.valor)>0?'__novo':'');
   });
   return res;
 }
@@ -9189,11 +9189,11 @@ function frtHtmlUniao(f){
   var cands=frtUniaoCands(d);if(!cands.length)return '';
   var sug=frtUniaoSugerir(ctes,cands);
   var h2='<div class="fin-sec" id="frtUniao" style="background:#fffbeb;border:2px solid #f59e0b;border-radius:10px;padding:10px 12px;margin:8px 0"><p class="fin-st">💡 Este documento tem '+ctes.length+' fretes — sugiro unir com as cotações abaixo <span class="fin-tag">a transportadora juntou fretes</span></p>'+
-    '<p class="fin-mu">'+(Object.keys(FRT.marcados||{}).filter(function(k){return FRT.marcados[k];}).length?'☑ Usando as cotações que você marcou na lista. ':'Dica: marque as cotações na lista ao lado (☐) para unir direto. ')+'Escolha a cotação de cada CT-e. O boleto continua um só (R$ '+frtMoney(d.fatura&&d.fatura.valor||d.valor)+'); cada cotação recebe o valor do próprio CT-e.</p>';
+    '<p class="fin-mu">'+(Object.keys(FRT.marcados||{}).filter(function(k){return FRT.marcados[k];}).length?'☑ Usando as cotações que você marcou na lista. ':'Dica: marque as cotações na lista ao lado (☐) para unir direto. ')+'A busca é feita só entre os lançamentos <b>pendentes</b> (que ainda não foram para o Bling). Se o CT-e não estiver entre eles, o app sugere <b>cadastrá-lo</b> aqui. O boleto continua um só (R$ '+frtMoney(d.fatura&&d.fatura.valor||d.valor)+'); cada cotação recebe o valor do próprio CT-e.</p>';
   ctes.forEach(function(ct,i){
     h2+='<div style="display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(190px,2fr) 110px;gap:8px;align-items:center;margin:6px 0">'+
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
-      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.ehCot?c.cotacaoId:(c.cteNum?'CT-e '+c.cteNum:'Documento'))+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
+      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option><option value="__novo"'+(sug[i]==='__novo'?' selected':'')+'>➕ Cadastrar este CT-e como lançamento novo</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.ehCot?c.cotacaoId:(c.cteNum?'CT-e '+c.cteNum:'Documento'))+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
       '<input class="fin-in fin-money" data-unv="'+i+'" inputmode="decimal" value="'+frtEsc(ct.valor>0?frtMoney(ct.valor):'')+'" placeholder="valor CT-e"></div>'+
       '<div class="fin-mu" data-unp="'+i+'" style="margin:-2px 0 6px"></div>';
   });
@@ -9205,6 +9205,7 @@ function frtUniaoPrev(){
   FRT.root.querySelectorAll('#frtUniao select[data-un]').forEach(function(sel){
     var i=sel.dataset.un,pv=FRT.root.querySelector('[data-unp="'+i+'"]'),v=frtParseMoney((FRT.root.querySelector('[data-unv="'+i+'"]')||{}).value)||0;
     var c=cands.filter(function(x){return x.k===sel.value;})[0];if(!pv)return;
+    if(sel.value==='__novo'){tot+=v;pv.innerHTML='↳ Vai cadastrar este CT-e como lançamento novo: <b>R$ '+frtMoney(v)+'</b> (fica ligado a esta fatura, sem lançar outro boleto)';return;}
     if(!c){pv.textContent='';return;}tot+=v;var df=Math.round((v-c.cotado)*100)/100;
     pv.innerHTML='↳ Cotação '+frtEsc(c.cotacaoId)+': R$ '+frtMoney(c.cotado)+' → <b>R$ '+frtMoney(v)+'</b> '+(df?'<b style="color:'+(df>0?'#b91c1c':'#15803d')+'">('+(df>0?'+':'−')+'R$ '+frtMoney(Math.abs(df))+')</b>':'(igual)');
   });
@@ -9212,18 +9213,25 @@ function frtUniaoPrev(){
 async function frtUnirFatura(){
   var id=FRT.sel,d=FRT.desp[id];if(!d)return;var ctes=(d.fatura&&d.fatura.ctes)||[],cands=frtUniaoCands(d),esc=[],usados={};
   FRT.root.querySelectorAll('#frtUniao select[data-un]').forEach(function(sel){
-    var i=+sel.dataset.un;if(!sel.value)return;var c=cands.filter(function(x){return x.k===sel.value;})[0];if(!c)return;
+    var i=+sel.dataset.un;if(!sel.value)return;var c=sel.value==='__novo'?{novo:true,k:'__novo'+i,ehCot:false,cotado:0,cteNum:frtDig(ctes[i]&&ctes[i].numero)}:cands.filter(function(x){return x.k===sel.value;})[0];if(!c)return;
     var v=frtParseMoney((FRT.root.querySelector('[data-unv="'+i+'"]')||{}).value);if(!(v>0))return;
+    if(c.novo)c.cotado=v;
     esc.push({c:c,ct:ctes[i],v:v});
   });
   var rep=esc.some(function(e){if(usados[e.c.k])return true;usados[e.c.k]=1;return false;});
   if(rep){FRT.msg='A mesma cotação foi escolhida em dois CT-es.';FRT.msgTipo='warn';frtDraw();return;}
   if(!esc.length){FRT.msg='Escolha pelo menos uma cotação para unir.';FRT.msgTipo='warn';frtDraw();return;}
   var tot=Math.round(esc.reduce(function(a,e){return a+e.v;},0)*100)/100;
-  if(!confirm('Unir '+esc.length+' cotação(ões) a esta fatura?\n\n'+esc.map(function(e){return frtUniaoRot(e.c)+': R$ '+frtMoney(e.c.cotado)+' → R$ '+frtMoney(e.v);}).join('\n')+'\n\nSoma dos CT-es: R$ '+frtMoney(tot)+(d.fatura&&d.fatura.valor?' (fatura: R$ '+frtMoney(d.fatura.valor)+')':'')+'\n\nO boleto será lançado uma vez só.'))return;
+  if(!confirm('Unir '+esc.length+' cotação(ões) a esta fatura?\n\n'+esc.map(function(e){return (e.c.novo?'CADASTRAR CT-e '+(e.ct.numero||'?')+': R$ '+frtMoney(e.v):frtUniaoRot(e.c)+': R$ '+frtMoney(e.c.cotado)+' → R$ '+frtMoney(e.v));}).join('\n')+'\n\nSoma dos CT-es: R$ '+frtMoney(tot)+(d.fatura&&d.fatura.valor?' (fatura: R$ '+frtMoney(d.fatura.valor)+')':'')+'\n\nO boleto será lançado uma vez só.'))return;
   var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'',uniao=[];
   try{
     for(var j=0;j<esc.length;j++){var e=esc[j],x=FRT.desp[e.c.k];
+      if(e.c.novo){
+        var nb={status:'unido',tipoDoc:'cte',valor:e.v,fornecedor:d.fornecedor||{nome:'',doc:''},contato:d.contato||null,categoria:d.categoria||'',emissao:e.ct.data||d.emissao||'',competencia:e.ct.data||d.emissao||'',numeroDocumento:e.ct.nf||'',
+          cte:{numero:e.ct.numero||'',chave:e.ct.chave||'',nfs:e.ct.nf?[{numero:e.ct.nf}]:[]},historico:'Frete CT-e '+(e.ct.numero||'?')+(e.ct.nf?' · NF '+e.ct.nf:'')+' (fatura '+((d.fatura&&d.fatura.numero)||'')+')',obs:'Cadastrado a partir da fatura '+((d.fatura&&d.fatura.numero)||'')+(e.ct.destinatario?' · '+e.ct.destinatario:''),
+          nFotos:0,criadoEm:Date.now(),criadoPor:por,atualizadoEm:Date.now(),criadoDaFatura:id,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
+        var rn=await frtFb('fretes',{method:'POST',body:nb});if(!rn||!rn.name)throw new Error('o banco não devolveu o código do novo lançamento');
+        FRT.desp[rn.name]=nb;uniao.push({cotDocId:rn.name,cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.v,valor:e.v,novo:true});continue;}
       var body=e.c.eu?{valorCotado:e.c.cotado,valor:(x.valorDocLido>0?x.valorDocLido:((d.fatura&&d.fatura.valor>0)?d.fatura.valor:x.valor)),valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.ehCot?e.c.cotado:undefined,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
       await frtFb('fretes/'+e.c.k,{method:'PATCH',body:body});FRT.desp[e.c.k]=Object.assign({},x,body);
       uniao.push({cotDocId:e.c.k,cotacaoId:e.c.ehCot?e.c.cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v});}
@@ -9235,9 +9243,9 @@ async function frtUnirFatura(){
 }
 async function frtDesfazerUniao(){
   var id=FRT.sel,d=FRT.desp[id];if(!d||!d.uniao||d.status==='lancado')return;
-  if(!confirm('Desfazer a união? As cotações voltam para Pendentes com o valor de antes.'))return;
+  if(!confirm('Desfazer a união? As cotações voltam para Pendentes com o valor de antes.'+(d.uniao.some(function(u){return u.novo;})?' Os CT-es cadastrados só por esta união serão removidos.':'')))return;
   try{
-    for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(u.cotDocId===id){var bs={valorUniao:null,uniaoFatura:null};if(FRT.desp[id].valorDocLido>0&&FRT.desp[id].valorCotado>0)bs.valor=FRT.desp[id].valorCotado;await frtFb('fretes/'+id,{method:'PATCH',body:bs});FRT.desp[id]=Object.assign({},FRT.desp[id],bs);continue;}if(!x||x.status!=='unido')continue;
+    for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(u.novo){if(x&&x.status==='unido'&&x.criadoDaFatura===id){await frtFb('fretes/'+u.cotDocId,{method:'DELETE'});delete FRT.desp[u.cotDocId];}continue;}if(u.cotDocId===id){var bs={valorUniao:null,uniaoFatura:null};if(FRT.desp[id].valorDocLido>0&&FRT.desp[id].valorCotado>0)bs.valor=FRT.desp[id].valorCotado;await frtFb('fretes/'+id,{method:'PATCH',body:bs});FRT.desp[id]=Object.assign({},FRT.desp[id],bs);continue;}if(!x||x.status!=='unido')continue;
       var b={status:'pendente',valor:x.valorAntes>0?x.valorAntes:u.cotado,valorAntes:null,uniaoFatura:null};
       await frtFb('fretes/'+u.cotDocId,{method:'PATCH',body:b});FRT.desp[u.cotDocId]=Object.assign({},x,b);}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:null}});delete FRT.desp[id].uniao;FRT.msg='União desfeita.';FRT.msgTipo='ok';
