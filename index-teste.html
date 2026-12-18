@@ -6801,6 +6801,45 @@ async function dspBuscarFornecedor(){
     box.innerHTML='<span class="fin-chip">Não existe no Bling: será cadastrado ao lançar</span>';
   }catch(e){box.innerHTML='<span class="fin-chip err">'+dspEsc(e.message)+'</span>';}
 }
+// Busca livre de fornecedor no Bling (celular e PC): digita nome, parte do nome ou CNPJ/CPF e escolhe na lista.
+function dspBuscaLivreHtml(f){
+  var sel=DSP.sel,b=(DSP.busca||{})[sel],d=DSP.desp[sel]||{},temCand=!f.contato&&d.fornCand&&d.fornCand.length;
+  if(!b&&!temCand)return '<div style="margin-top:8px"><button type="button" class="fin-btn sm" id="fBuscaAbrir">🔎 '+(f.contato?'Trocar: buscar outro fornecedor no Bling':'Buscar outro fornecedor no Bling')+'</button></div>';
+  b=b||{q:'',itens:null};
+  var h='<div class="fin-card" style="margin-top:10px;padding:10px 12px;border:2px solid #c7d2fe"><b>'+(temCand?'Não é nenhum desses? Busque no Bling:':'Buscar fornecedor no Bling')+'</b>'+
+    '<div style="display:flex;gap:8px;margin-top:6px"><input class="fin-in" id="fBuscaQ" style="flex:1" placeholder="Nome, parte do nome ou CNPJ/CPF" value="'+dspEsc(b.q||'')+'" enterkeyhint="search"><button type="button" class="fin-btn sm pri" id="fBuscaOk">'+(b.carregando?'Buscando…':'🔎 Buscar')+'</button></div>';
+  if(b.erro)h+='<div class="fin-msg err" style="display:block;margin-top:6px">'+dspEsc(b.erro)+'</div>';
+  if(b.itens&&!b.itens.length)h+='<div class="fin-mu" style="margin-top:6px">Nada encontrado com "'+dspEsc(b.q)+'". Tente só uma palavra do nome ou o CNPJ.</div>';
+  if(b.itens&&b.itens.length)h+='<div class="fin-mu" style="margin-top:6px">Toque no fornecedor certo:</div><div class="fin-match">'+b.itens.map(function(c,i){return '<button type="button" data-bres="'+i+'">'+dspEsc(c.nome)+(c.doc?' · '+dspEsc(dspDoc(c.doc)):'')+'</button>';}).join('')+'</div>';
+  if(!temCand)h+='<div style="margin-top:6px"><button type="button" class="fin-btn sm" id="fBuscaFechar">Fechar</button></div>';
+  return h+'</div>';
+}
+async function dspBuscaLivre(){
+  var sel=DSP.sel,qe=dspEl('fBuscaQ');if(!qe)return;var q=qe.value.trim();DSP.busca=DSP.busca||{};
+  if(q.length<2){DSP.busca[sel]={q:q,itens:null,erro:'Digite pelo menos 2 letras do nome ou o CNPJ/CPF.'};dspDraw();return;}
+  DSP.busca[sel]={q:q,itens:null,carregando:true};dspDraw();
+  var dg=dspDig(q),qs=[];if(dg.length===14||dg.length===11)qs.push({doc:dg});else{qs.push({nome:q});var w=q.split(/\s+/).filter(function(x){return x.length>=3;});if(w.length>1)qs.push({nome:w[0]});}
+  var cand={};
+  try{for(var i=0;i<qs.length;i++){var r=await dspBling('buscarContato',qs[i]);(r.itens||[]).forEach(function(c){cand[c.id]={id:String(c.id),nome:c.nome,doc:dspDig(c.doc)};});}
+    var L=Object.keys(cand).map(function(k){return cand[k];});
+    L.sort(function(a,b){return dspSimNome(b.nome,q)-dspSimNome(a.nome,q);});
+    DSP.busca[sel]={q:q,itens:L.slice(0,15)};
+  }catch(e){DSP.busca[sel]={q:q,itens:null,erro:'Não consegui buscar no Bling: '+e.message};}
+  if(DSP.sel===sel)dspDraw();
+}
+function dspBindBuscaLivre(){
+  var f=DSP.form;if(!f)return;DSP.busca=DSP.busca||{};
+  var ab=dspEl('fBuscaAbrir');if(ab)ab.onclick=function(){dspLerCampos();DSP.busca[DSP.sel]={q:(f.fornecedor&&f.fornecedor.doc)||'',itens:null};dspDraw();var q=dspEl('fBuscaQ');if(q)q.focus();};
+  var fe=dspEl('fBuscaFechar');if(fe)fe.onclick=function(){dspLerCampos();delete DSP.busca[DSP.sel];dspDraw();};
+  var ok=dspEl('fBuscaOk');if(ok)ok.onclick=function(){dspLerCampos();dspBuscaLivre();};
+  var qi=dspEl('fBuscaQ');if(qi)qi.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();dspLerCampos();dspBuscaLivre();}});
+  DSP.root.querySelectorAll('[data-bres]').forEach(function(bt){bt.onclick=async function(){
+    var sel=DSP.sel,c=DSP.busca[sel].itens[+bt.dataset.bres];dspLerCampos();
+    f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};if(c.doc&&!dspDig(f.fornecedor.doc))f.fornecedor.doc=c.doc;f._editado=true;
+    delete DSP.busca[sel];await dspSalvarForm(true);
+    try{await dspFb('despesas/'+sel,{method:'PATCH',body:{fornCand:null}});}catch(e){}
+    if(DSP.desp[sel])delete DSP.desp[sel].fornCand;if(DSP.fornSt)delete DSP.fornSt[sel];dspDraw();};});
+}
 function dspHtmlCandidatos(id){
   var d=DSP.desp[id];if(!d||d.contato||!d.fornCand||!d.fornCand.length)return '';
   return '<div class="fin-msg warn" style="display:block"><b>Encontrei fornecedor parecido no Bling. É algum destes?</b><div class="fin-match">'+d.fornCand.map(function(c,i){return '<button type="button" data-cand="'+i+'">'+dspEsc(c.nome)+(c.doc?' · '+dspEsc(dspDoc(c.doc)):'')+'</button>';}).join('')+
@@ -7437,7 +7476,7 @@ function dspHtmlFormCard(f,mob,ext){
    '<div class="fin-sec"><p class="fin-st">Fornecedor '+(f.contato?'<span class="fin-chip ok">No Bling: '+dspEsc(f.contato.nome)+'</span>':'<span class="fin-chip">Se não existir no Bling, é cadastrado ao lançar</span>')+'</p>'+
     (DSP.revisao?'':dspHtmlCandidatos(DSP.sel))+'<div class="fin-g"><div class="fin-f fin-c4"><label for="fNome">Nome / razão social '+tag('fornecedor_nome')+'</label><input class="fin-in'+rd()+'" id="fNome" value="'+dspEsc(f.fornecedor.nome)+'"></div>'+
     '<div class="fin-f fin-c2"><label for="fDoc">CPF/CNPJ '+tag('fornecedor_documento')+(f.fornecedor.doc&&!dspDocValido(f.fornecedor.doc)?' <span class="fin-tag unc" title="Os dígitos verificadores não batem: provável erro de leitura">inválido</span>':'')+'</label><input class="fin-in'+rd()+'" id="fDoc" inputmode="numeric" value="'+dspEsc(dspDoc(f.fornecedor.doc))+'"></div></div>'+
-    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Trocar fornecedor':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':dspMobFornHtml(f))+'</div>'+
+    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Buscar de novo pelo nome lido':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':dspMobFornHtml(f))+(DSP.revisao?'':dspBuscaLivreHtml(f))+'</div>'+
    '<div class="fin-sec"><p class="fin-st">Pagamento</p><div class="fin-g">'+
     '<div class="fin-f fin-c3"><label for="fForma">Forma de pagamento '+(f.incertos&&!f.formaId?'<span class="fin-tag unc">escolher</span>':'')+'</label><select id="fForma">'+dspOpts(finFormasPagar(dspListas(),f.formaId),f.formaId,'Selecione')+'</select></div>'+
     '<div class="fin-f fin-c3"><label for="fConta">Conta financeira</label><select id="fConta">'+dspOpts(dspListas().contas,f.contaId,'Selecione')+'</select></div>'+
@@ -7468,6 +7507,7 @@ function dspHtmlFormCard(f,mob,ext){
   return h;
 }
 function dspBindConferencia(){
+  dspBindBuscaLivre();
   var lo=dspEl('fLeitOk');if(lo)lo.onchange=function(){dspLerCampos();DSP.form.leituraConferida=lo.checked||null;DSP.form._editado=true;dspSalvarForm(true).then(function(){dspDraw();});};
   dspBindAnexar();dspBindJuntar();dspBindPag();
   DSP.root.querySelectorAll('[data-dup]').forEach(function(b){b.onclick=function(e){e.preventDefault();if(DSP.form&&DSP.form._editado)dspSalvarForm(true);if(DSP.mob)dspMobAbrir(b.dataset.dup);else dspAbrir(b.dataset.dup);};});
@@ -8589,6 +8629,45 @@ async function frtBuscarFornecedor(){
     box.innerHTML='<span class="fin-chip">Não existe no Bling: será cadastrado ao lançar</span>';
   }catch(e){box.innerHTML='<span class="fin-chip err">'+frtEsc(e.message)+'</span>';}
 }
+// Busca livre de fornecedor no Bling (celular e PC): digita nome, parte do nome ou CNPJ/CPF e escolhe na lista.
+function frtBuscaLivreHtml(f){
+  var sel=FRT.sel,b=(FRT.busca||{})[sel],d=FRT.desp[sel]||{},temCand=!f.contato&&d.fornCand&&d.fornCand.length;
+  if(!b&&!temCand)return '<div style="margin-top:8px"><button type="button" class="fin-btn sm" id="fBuscaAbrir">🔎 '+(f.contato?'Trocar: buscar outro fornecedor no Bling':'Buscar outro fornecedor no Bling')+'</button></div>';
+  b=b||{q:'',itens:null};
+  var h='<div class="fin-card" style="margin-top:10px;padding:10px 12px;border:2px solid #c7d2fe"><b>'+(temCand?'Não é nenhum desses? Busque no Bling:':'Buscar fornecedor no Bling')+'</b>'+
+    '<div style="display:flex;gap:8px;margin-top:6px"><input class="fin-in" id="fBuscaQ" style="flex:1" placeholder="Nome, parte do nome ou CNPJ/CPF" value="'+frtEsc(b.q||'')+'" enterkeyhint="search"><button type="button" class="fin-btn sm pri" id="fBuscaOk">'+(b.carregando?'Buscando…':'🔎 Buscar')+'</button></div>';
+  if(b.erro)h+='<div class="fin-msg err" style="display:block;margin-top:6px">'+frtEsc(b.erro)+'</div>';
+  if(b.itens&&!b.itens.length)h+='<div class="fin-mu" style="margin-top:6px">Nada encontrado com "'+frtEsc(b.q)+'". Tente só uma palavra do nome ou o CNPJ.</div>';
+  if(b.itens&&b.itens.length)h+='<div class="fin-mu" style="margin-top:6px">Toque no fornecedor certo:</div><div class="fin-match">'+b.itens.map(function(c,i){return '<button type="button" data-bres="'+i+'">'+frtEsc(c.nome)+(c.doc?' · '+frtEsc(frtDoc(c.doc)):'')+'</button>';}).join('')+'</div>';
+  if(!temCand)h+='<div style="margin-top:6px"><button type="button" class="fin-btn sm" id="fBuscaFechar">Fechar</button></div>';
+  return h+'</div>';
+}
+async function frtBuscaLivre(){
+  var sel=FRT.sel,qe=frtEl('fBuscaQ');if(!qe)return;var q=qe.value.trim();FRT.busca=FRT.busca||{};
+  if(q.length<2){FRT.busca[sel]={q:q,itens:null,erro:'Digite pelo menos 2 letras do nome ou o CNPJ/CPF.'};frtDraw();return;}
+  FRT.busca[sel]={q:q,itens:null,carregando:true};frtDraw();
+  var dg=frtDig(q),qs=[];if(dg.length===14||dg.length===11)qs.push({doc:dg});else{qs.push({nome:q});var w=q.split(/\s+/).filter(function(x){return x.length>=3;});if(w.length>1)qs.push({nome:w[0]});}
+  var cand={};
+  try{for(var i=0;i<qs.length;i++){var r=await frtBling('buscarContato',qs[i]);(r.itens||[]).forEach(function(c){cand[c.id]={id:String(c.id),nome:c.nome,doc:frtDig(c.doc)};});}
+    var L=Object.keys(cand).map(function(k){return cand[k];});
+    L.sort(function(a,b){return frtSimNome(b.nome,q)-frtSimNome(a.nome,q);});
+    FRT.busca[sel]={q:q,itens:L.slice(0,15)};
+  }catch(e){FRT.busca[sel]={q:q,itens:null,erro:'Não consegui buscar no Bling: '+e.message};}
+  if(FRT.sel===sel)frtDraw();
+}
+function frtBindBuscaLivre(){
+  var f=FRT.form;if(!f)return;FRT.busca=FRT.busca||{};
+  var ab=frtEl('fBuscaAbrir');if(ab)ab.onclick=function(){frtLerCampos();FRT.busca[FRT.sel]={q:(f.fornecedor&&f.fornecedor.doc)||'',itens:null};frtDraw();var q=frtEl('fBuscaQ');if(q)q.focus();};
+  var fe=frtEl('fBuscaFechar');if(fe)fe.onclick=function(){frtLerCampos();delete FRT.busca[FRT.sel];frtDraw();};
+  var ok=frtEl('fBuscaOk');if(ok)ok.onclick=function(){frtLerCampos();frtBuscaLivre();};
+  var qi=frtEl('fBuscaQ');if(qi)qi.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();frtLerCampos();frtBuscaLivre();}});
+  FRT.root.querySelectorAll('[data-bres]').forEach(function(bt){bt.onclick=async function(){
+    var sel=FRT.sel,c=FRT.busca[sel].itens[+bt.dataset.bres];frtLerCampos();
+    f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};if(c.doc&&!frtDig(f.fornecedor.doc))f.fornecedor.doc=c.doc;f._editado=true;
+    delete FRT.busca[sel];await frtSalvarForm(true);
+    try{await frtFb('fretes/'+sel,{method:'PATCH',body:{fornCand:null}});}catch(e){}
+    if(FRT.desp[sel])delete FRT.desp[sel].fornCand;if(FRT.fornSt)delete FRT.fornSt[sel];frtDraw();};});
+}
 function frtHtmlCandidatos(id){
   var d=FRT.desp[id];if(!d||d.contato||!d.fornCand||!d.fornCand.length)return '';
   return '<div class="fin-msg warn" style="display:block"><b>Encontrei fornecedor parecido no Bling. É algum destes?</b><div class="fin-match">'+d.fornCand.map(function(c,i){return '<button type="button" data-cand="'+i+'">'+frtEsc(c.nome)+(c.doc?' · '+frtEsc(frtDoc(c.doc)):'')+'</button>';}).join('')+
@@ -9088,7 +9167,7 @@ function frtHtmlFormCard(f,mob,ext){
    '<div class="fin-sec"><p class="fin-st">Transportadora '+(f.contato?'<span class="fin-chip ok">No Bling: '+frtEsc(f.contato.nome)+'</span>':'<span class="fin-chip">Se não existir no Bling, é cadastrado ao lançar</span>')+'</p>'+
     (FRT.revisao?'':frtHtmlCandidatos(FRT.sel))+'<div class="fin-g"><div class="fin-f fin-c4"><label for="fNome">Nome / razão social '+tag('fornecedor_nome')+'</label><input class="fin-in'+rd()+'" id="fNome" value="'+frtEsc(f.fornecedor.nome)+'"></div>'+
     '<div class="fin-f fin-c2"><label for="fDoc">CPF/CNPJ '+tag('fornecedor_documento')+(f.fornecedor.doc&&!frtDocValido(f.fornecedor.doc)?' <span class="fin-tag unc" title="Os dígitos verificadores não batem: provável erro de leitura">inválido</span>':'')+'</label><input class="fin-in'+rd()+'" id="fDoc" inputmode="numeric" value="'+frtEsc(frtDoc(f.fornecedor.doc))+'"></div></div>'+
-    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Trocar fornecedor':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':frtMobFornHtml(f))+'</div>'+
+    (ext?'<div><button type="button" class="fin-btn sm" id="fBuscar">'+(f.contato?'Buscar de novo pelo nome lido':'Buscar no Bling')+'</button> <span id="fForStatus"></span></div>':frtMobFornHtml(f))+(FRT.revisao?'':frtBuscaLivreHtml(f))+'</div>'+
    '<div class="fin-sec"><p class="fin-st">Pagamento</p><div class="fin-g">'+
     '<div class="fin-f fin-c3"><label for="fForma">Forma de pagamento '+(f.incertos&&!f.formaId?'<span class="fin-tag unc">escolher</span>':'')+'</label><select id="fForma">'+frtOpts(finFormasPagar(frtListas(),f.formaId),f.formaId,'Selecione')+'</select></div>'+
     '<div class="fin-f fin-c3"><label for="fConta">Conta financeira</label><select id="fConta">'+frtOpts(frtListas().contas,f.contaId,'Selecione')+'</select></div>'+
@@ -9120,6 +9199,7 @@ function frtHtmlFormCard(f,mob,ext){
   return h;
 }
 function frtBindConferencia(){
+  frtBindBuscaLivre();
   FRT.root.querySelectorAll('[data-dup]').forEach(function(b){b.onclick=function(e){e.preventDefault();if(FRT.form&&FRT.form._editado)frtSalvarForm(true);if(FRT.mob)frtMobAbrir(b.dataset.dup);else frtAbrir(b.dataset.dup);};});
   var bq=frtEl('frtBusca');if(bq)bq.addEventListener('input',function(){FRT.busca=bq.value;frtAplicaBusca();});var bc=frtEl('frtBuscaCampo');if(bc)bc.addEventListener('change',function(){FRT.buscaCampo=bc.value;frtAplicaBusca();});
   frtBindLista();var cf=frtEl('frtConfNovo');if(cf)cf.onclick=frtConferirTudo;var ic=frtEl('frtIrCap');if(ic)ic.onclick=function(){FRT.tela='captura';frtDraw();};
