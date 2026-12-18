@@ -9145,16 +9145,18 @@ function frtUniaoCands(d){
   var meu=raiz(d.fornecedor)||raiz(d.contato),nm=frtNormNome((d.fornecedor&&d.fornecedor.nome)||(d.contato&&d.contato.nome)).split(' ')[0];
   var S=(typeof SAVED!=='undefined'&&SAVED)||[];var out=[];
   Object.keys(FRT.desp).forEach(function(k){
-    var x=FRT.desp[k];if(!x||x.origem!=='cotacao'||x.status==='lancado'||x.status==='unido'||x.status==='lendo')return;
+    var x=FRT.desp[k];if(!x||x.status==='lancado'||x.status==='unido'||x.status==='lendo')return;
+    if(x.origem!=='cotacao'&&x.tipoDoc==='fatura')return;
     if(k===FRT.sel&&d.origem!=='cotacao')return;
     var rx=raiz(x.fornecedor)||raiz(x.contato),nx=frtNormNome((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)).split(' ')[0];
     var mesma=!!((meu&&rx&&meu===rx)||(nm&&nx&&nm===nx));
     var c=S.filter(function(z){return String(z.id)===String(x.cotacaoId);})[0]||{};
-    out.push({k:k,mesma:mesma,transp:((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)||''),eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
+    out.push({k:k,ehCot:x.origem==='cotacao',cteNum:frtDig(x.cte&&x.cte.numero),nfs:((x.cte&&x.cte.nfs)||[]).map(function(n){return frtDig(n.numero);}).concat([frtDig(x.numeroDocumento)]).filter(Boolean),mesma:mesma,transp:((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)||''),eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
   });
-  out.sort(function(a,b){return (b.eu-a.eu)||(b.mesma-a.mesma)||(Number(b.cotacaoId)-Number(a.cotacaoId));});
+  out.sort(function(a,b){return (b.eu-a.eu)||(b.mesma-a.mesma)||((b.ehCot?1:0)-(a.ehCot?1:0))||(Number(b.cotacaoId||0)-Number(a.cotacaoId||0));});
   return out;
 }
+function frtUniaoRot(c){return c.ehCot?'Cotação '+c.cotacaoId:'Documento '+(c.cteNum?'CT-e '+c.cteNum:'avulso');}
 function frtUniaoSugerir(ctes,cands){
   var usados={},res=[];var mk=cands.filter(function(c){return FRT.marcados&&FRT.marcados[c.k];});var soMk=mk.length>0;if(soMk)cands=mk;
   ctes.forEach(function(ct,i){
@@ -9162,6 +9164,9 @@ function frtUniaoSugerir(ctes,cands){
     cands.forEach(function(c){
       if(usados[c.k])return;var sc=0;
       if(c.mesma)sc+=5;
+      if(ct.numero&&c.cteNum&&Number(frtDig(ct.numero))===Number(c.cteNum))sc+=200;
+      if(ct.nf&&c.nfs&&c.nfs.some(function(n){return Number(n)===Number(frtDig(ct.nf));}))sc+=150;
+      if(c.mesma&&Number(ct.valor)>0&&Math.abs(Number(ct.valor)-c.valor)<0.01)sc+=120;
       if(dg&&c.cnpj&&dg===c.cnpj)sc+=100;
       var nd=String(ct.destinatario||'').replace(/\d{6,}/g,'').trim();if(nd&&c.cli&&frtSimNome(nd,c.cli)>=0.5)sc+=100;
       var v=Number(ct.valor)||0;if(v>0&&c.cotado>0){var r=Math.abs(v-c.cotado)/c.cotado;if(r<=0.25)sc+=60*(1-r/0.25);}
@@ -9177,7 +9182,7 @@ function frtHtmlUniao(f){
   var ctes=(f.fatura&&f.fatura.ctes)||[];if(!ctes.length||(d.origem==='cotacao'&&ctes.length<2))return '';
   if(d.uniao&&d.uniao.length){
     var h='<div class="fin-sec" id="frtUniao"><p class="fin-st">🔗 Fretes unidos nesta fatura</p>'+d.uniao.map(function(u){var df=Math.round((u.valor-u.cotado)*100)/100;
-      return '<div class="fin-mu" style="color:#111">Cotação <b>'+frtEsc(u.cotacaoId)+'</b> · CT-e '+frtEsc(u.cte||'?')+(u.nf?' · NF '+frtEsc(u.nf):'')+': R$ '+frtMoney(u.cotado)+' → <b>R$ '+frtMoney(u.valor)+'</b> '+(df?'<span style="color:'+(df>0?'#b91c1c':'#15803d')+'">('+(df>0?'+':'−')+'R$ '+frtMoney(Math.abs(df))+')</span>':'<span>(igual)</span>')+'</div>';}).join('')+
+      return '<div class="fin-mu" style="color:#111">'+(u.cotacaoId?'Cotação':'Documento')+' <b>'+frtEsc(u.cotacaoId||('CT-e '+(u.cte||'?')))+'</b> · CT-e '+frtEsc(u.cte||'?')+(u.nf?' · NF '+frtEsc(u.nf):'')+': R$ '+frtMoney(u.cotado)+' → <b>R$ '+frtMoney(u.valor)+'</b> '+(df?'<span style="color:'+(df>0?'#b91c1c':'#15803d')+'">('+(df>0?'+':'−')+'R$ '+frtMoney(Math.abs(df))+')</span>':'<span>(igual)</span>')+'</div>';}).join('')+
       (d.status==='lancado'?'':'<div class="fin-act" style="margin-top:8px"><button type="button" class="fin-btn" id="fDesUniao">Desfazer união</button></div><p class="fin-mu">Ao lançar esta fatura no Bling, as cotações acima ficam como lançadas com o valor do CT-e.</p>')+'</div>';
     return h;
   }
@@ -9188,7 +9193,7 @@ function frtHtmlUniao(f){
   ctes.forEach(function(ct,i){
     h2+='<div style="display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(190px,2fr) 110px;gap:8px;align-items:center;margin:6px 0">'+
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
-      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.cotacaoId)+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
+      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.ehCot?c.cotacaoId:(c.cteNum?'CT-e '+c.cteNum:'Documento'))+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
       '<input class="fin-in fin-money" data-unv="'+i+'" inputmode="decimal" value="'+frtEsc(ct.valor>0?frtMoney(ct.valor):'')+'" placeholder="valor CT-e"></div>'+
       '<div class="fin-mu" data-unp="'+i+'" style="margin:-2px 0 6px"></div>';
   });
@@ -9215,16 +9220,16 @@ async function frtUnirFatura(){
   if(rep){FRT.msg='A mesma cotação foi escolhida em dois CT-es.';FRT.msgTipo='warn';frtDraw();return;}
   if(!esc.length){FRT.msg='Escolha pelo menos uma cotação para unir.';FRT.msgTipo='warn';frtDraw();return;}
   var tot=Math.round(esc.reduce(function(a,e){return a+e.v;},0)*100)/100;
-  if(!confirm('Unir '+esc.length+' cotação(ões) a esta fatura?\n\n'+esc.map(function(e){return 'Cotação '+e.c.cotacaoId+': R$ '+frtMoney(e.c.cotado)+' → R$ '+frtMoney(e.v);}).join('\n')+'\n\nSoma dos CT-es: R$ '+frtMoney(tot)+(d.fatura&&d.fatura.valor?' (fatura: R$ '+frtMoney(d.fatura.valor)+')':'')+'\n\nO boleto será lançado uma vez só.'))return;
+  if(!confirm('Unir '+esc.length+' cotação(ões) a esta fatura?\n\n'+esc.map(function(e){return frtUniaoRot(e.c)+': R$ '+frtMoney(e.c.cotado)+' → R$ '+frtMoney(e.v);}).join('\n')+'\n\nSoma dos CT-es: R$ '+frtMoney(tot)+(d.fatura&&d.fatura.valor?' (fatura: R$ '+frtMoney(d.fatura.valor)+')':'')+'\n\nO boleto será lançado uma vez só.'))return;
   var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'',uniao=[];
   try{
     for(var j=0;j<esc.length;j++){var e=esc[j],x=FRT.desp[e.c.k];
-      var body=e.c.eu?{valorCotado:e.c.cotado,valor:(x.valorDocLido>0?x.valorDocLido:((d.fatura&&d.fatura.valor>0)?d.fatura.valor:x.valor)),valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.cotado,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
+      var body=e.c.eu?{valorCotado:e.c.cotado,valor:(x.valorDocLido>0?x.valorDocLido:((d.fatura&&d.fatura.valor>0)?d.fatura.valor:x.valor)),valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.ehCot?e.c.cotado:undefined,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
       await frtFb('fretes/'+e.c.k,{method:'PATCH',body:body});FRT.desp[e.c.k]=Object.assign({},x,body);
-      uniao.push({cotDocId:e.c.k,cotacaoId:e.c.cotacaoId,cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v});}
+      uniao.push({cotDocId:e.c.k,cotacaoId:e.c.ehCot?e.c.cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v});}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:uniao}});FRT.desp[id].uniao=uniao;
     if(d.status==='lancado')await frtUniaoFechar(id,d.blingId);
-    FRT.msg='Unidos: '+uniao.map(function(u){return 'cotação '+u.cotacaoId+' → R$ '+frtMoney(u.valor);}).join(' · ')+'. '+(d.status==='lancado'?'Fretes marcados como lançados.':'Agora lance a fatura no Bling.');FRT.msgTipo='ok';
+    FRT.msg='Unidos: '+uniao.map(function(u){return (u.cotacaoId?'cotação '+u.cotacaoId:'documento CT-e '+(u.cte||'?'))+' → R$ '+frtMoney(u.valor);}).join(' · ')+'. '+(d.status==='lancado'?'Fretes marcados como lançados.':'Agora lance a fatura no Bling.');FRT.msgTipo='ok';
   }catch(er){FRT.msg='Não consegui unir: '+er.message;FRT.msgTipo='err';}
   FRT.marcados={};FRT.form=null;frtDraw();
 }
