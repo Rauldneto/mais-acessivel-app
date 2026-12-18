@@ -9148,10 +9148,11 @@ function frtUniaoCands(d){
     var x=FRT.desp[k];if(!x||x.origem!=='cotacao'||x.status==='lancado'||x.status==='unido'||x.status==='lendo')return;
     if(k===FRT.sel&&d.origem!=='cotacao')return;
     var rx=raiz(x.fornecedor)||raiz(x.contato),nx=frtNormNome((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)).split(' ')[0];
-    if(!((meu&&rx&&meu===rx)||(nm&&nx&&nm===nx)))return;
+    var mesma=!!((meu&&rx&&meu===rx)||(nm&&nx&&nm===nx));
     var c=S.filter(function(z){return String(z.id)===String(x.cotacaoId);})[0]||{};
-    out.push({k:k,eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
+    out.push({k:k,mesma:mesma,transp:((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)||''),eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
   });
+  out.sort(function(a,b){return (b.eu-a.eu)||(b.mesma-a.mesma)||(Number(b.cotacaoId)-Number(a.cotacaoId));});
   return out;
 }
 function frtUniaoSugerir(ctes,cands){
@@ -9160,6 +9161,7 @@ function frtUniaoSugerir(ctes,cands){
     var dg=(String(ct.destinatario||'').match(/\d{14}/)||[''])[0],best=null,bs=0;
     cands.forEach(function(c){
       if(usados[c.k])return;var sc=0;
+      if(c.mesma)sc+=5;
       if(dg&&c.cnpj&&dg===c.cnpj)sc+=100;
       var nd=String(ct.destinatario||'').replace(/\d{6,}/g,'').trim();if(nd&&c.cli&&frtSimNome(nd,c.cli)>=0.5)sc+=100;
       var v=Number(ct.valor)||0;if(v>0&&c.cotado>0){var r=Math.abs(v-c.cotado)/c.cotado;if(r<=0.25)sc+=60*(1-r/0.25);}
@@ -9186,7 +9188,7 @@ function frtHtmlUniao(f){
   ctes.forEach(function(ct,i){
     h2+='<div style="display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(190px,2fr) 110px;gap:8px;align-items:center;margin:6px 0">'+
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
-      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>Cotação '+frtEsc(c.cotacaoId)+(c.eu?' (este documento)':'')+' · cotado R$ '+frtMoney(c.cotado)+(c.cidade?' · '+frtEsc(c.cidade):'')+'</option>';}).join('')+'</select>'+
+      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.cotacaoId)+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
       '<input class="fin-in fin-money" data-unv="'+i+'" inputmode="decimal" value="'+frtEsc(ct.valor>0?frtMoney(ct.valor):'')+'" placeholder="valor CT-e"></div>'+
       '<div class="fin-mu" data-unp="'+i+'" style="margin:-2px 0 6px"></div>';
   });
