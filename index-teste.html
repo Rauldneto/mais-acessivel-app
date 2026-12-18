@@ -6802,6 +6802,10 @@ async function dspBuscarFornecedor(){
   }catch(e){box.innerHTML='<span class="fin-chip err">'+dspEsc(e.message)+'</span>';}
 }
 // Busca livre de fornecedor no Bling (celular e PC): digita nome, parte do nome ou CNPJ/CPF e escolhe na lista.
+function dspUsarContato(f,c){ // escolheu o cadastro do Bling: o nome e o CPF/CNPJ do formulário passam a ser os do cadastro
+  f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};f.fornecedor=f.fornecedor||{};f.fornecedor.nome=c.nome;if(dspDig(c.doc))f.fornecedor.doc=dspDig(c.doc);f._editado=true;
+  var n=dspEl('fNome'),d=dspEl('fDoc');if(n)n.value=c.nome;if(d&&dspDig(c.doc))d.value=dspDoc(c.doc);
+}
 function dspBuscaLivreHtml(f){
   var sel=DSP.sel,b=(DSP.busca||{})[sel],d=DSP.desp[sel]||{},temCand=!f.contato&&d.fornCand&&d.fornCand.length;
   if(!b&&!temCand)return '<div style="margin-top:8px"><button type="button" class="fin-btn sm" id="fBuscaAbrir">🔎 '+(f.contato?'Trocar: buscar outro fornecedor no Bling':'Buscar outro fornecedor no Bling')+'</button></div>';
@@ -6835,7 +6839,7 @@ function dspBindBuscaLivre(){
   var qi=dspEl('fBuscaQ');if(qi)qi.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();dspLerCampos();dspBuscaLivre();}});
   DSP.root.querySelectorAll('[data-bres]').forEach(function(bt){bt.onclick=async function(){
     var sel=DSP.sel,c=DSP.busca[sel].itens[+bt.dataset.bres];dspLerCampos();
-    f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};if(c.doc&&!dspDig(f.fornecedor.doc))f.fornecedor.doc=c.doc;f._editado=true;
+    dspUsarContato(f,c);
     delete DSP.busca[sel];await dspSalvarForm(true);
     try{await dspFb('despesas/'+sel,{method:'PATCH',body:{fornCand:null}});}catch(e){}
     if(DSP.desp[sel])delete DSP.desp[sel].fornCand;if(DSP.fornSt)delete DSP.fornSt[sel];dspDraw();};});
@@ -7528,7 +7532,7 @@ function dspBindConferencia(){
       if(cb.value.trim()&&reais.length){cs.value=reais[0].value;f.categoria=cs.value;cs.dispatchEvent(new Event('input'));}});
     var tg=dspEl('fCatTag'),cat0=cs.value;var vtg=function(){if(tg)tg.hidden=cs.value!==cat0;};cs.addEventListener('input',vtg);cs.addEventListener('change',function(){f.categoria=cs.value;vtg();});
     cb.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();cb.blur();}});}
-  DSP.root.querySelectorAll('[data-cand]').forEach(function(b){b.onclick=async function(){var c=DSP.desp[DSP.sel].fornCand[+b.dataset.cand];f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};f._editado=true;await dspSalvarForm(true);
+  DSP.root.querySelectorAll('[data-cand]').forEach(function(b){b.onclick=async function(){var c=DSP.desp[DSP.sel].fornCand[+b.dataset.cand];dspLerCampos();dspUsarContato(f,c);await dspSalvarForm(true);
     await dspFb('despesas/'+DSP.sel,{method:'PATCH',body:{fornCand:null}});delete DSP.desp[DSP.sel].fornCand;dspDraw();};});
   var cn=dspEl('fCandNovo');if(cn)cn.onclick=function(){if(!confirm('Nenhum destes é o fornecedor? Vou cadastrar um novo no Bling.'))return;cn.disabled=true;dspCadastrarAgora();};
   var ca=dspEl('fCadAgora');if(ca)ca.onclick=dspCadastrarAgora;
@@ -8630,6 +8634,10 @@ async function frtBuscarFornecedor(){
   }catch(e){box.innerHTML='<span class="fin-chip err">'+frtEsc(e.message)+'</span>';}
 }
 // Busca livre de fornecedor no Bling (celular e PC): digita nome, parte do nome ou CNPJ/CPF e escolhe na lista.
+function frtUsarContato(f,c){ // escolheu o cadastro do Bling: o nome e o CPF/CNPJ do formulário passam a ser os do cadastro
+  f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};f.fornecedor=f.fornecedor||{};f.fornecedor.nome=c.nome;if(frtDig(c.doc))f.fornecedor.doc=frtDig(c.doc);f._editado=true;
+  var n=frtEl('fNome'),d=frtEl('fDoc');if(n)n.value=c.nome;if(d&&frtDig(c.doc))d.value=frtDoc(c.doc);
+}
 function frtBuscaLivreHtml(f){
   var sel=FRT.sel,b=(FRT.busca||{})[sel],d=FRT.desp[sel]||{},temCand=!f.contato&&d.fornCand&&d.fornCand.length;
   if(!b&&!temCand)return '<div style="margin-top:8px"><button type="button" class="fin-btn sm" id="fBuscaAbrir">🔎 '+(f.contato?'Trocar: buscar outro fornecedor no Bling':'Buscar outro fornecedor no Bling')+'</button></div>';
@@ -8663,7 +8671,7 @@ function frtBindBuscaLivre(){
   var qi=frtEl('fBuscaQ');if(qi)qi.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();frtLerCampos();frtBuscaLivre();}});
   FRT.root.querySelectorAll('[data-bres]').forEach(function(bt){bt.onclick=async function(){
     var sel=FRT.sel,c=FRT.busca[sel].itens[+bt.dataset.bres];frtLerCampos();
-    f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};if(c.doc&&!frtDig(f.fornecedor.doc))f.fornecedor.doc=c.doc;f._editado=true;
+    frtUsarContato(f,c);
     delete FRT.busca[sel];await frtSalvarForm(true);
     try{await frtFb('fretes/'+sel,{method:'PATCH',body:{fornCand:null}});}catch(e){}
     if(FRT.desp[sel])delete FRT.desp[sel].fornCand;if(FRT.fornSt)delete FRT.fornSt[sel];frtDraw();};});
@@ -9220,7 +9228,7 @@ function frtBindConferencia(){
       if(cb.value.trim()&&reais.length){cs.value=reais[0].value;f.categoria=cs.value;cs.dispatchEvent(new Event('input'));}});
     var tg=frtEl('fCatTag'),cat0=cs.value;var vtg=function(){if(tg)tg.hidden=cs.value!==cat0;};cs.addEventListener('input',vtg);cs.addEventListener('change',function(){f.categoria=cs.value;vtg();});
     cb.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();cb.blur();}});}
-  FRT.root.querySelectorAll('[data-cand]').forEach(function(b){b.onclick=async function(){var c=FRT.desp[FRT.sel].fornCand[+b.dataset.cand];f.contato={id:String(c.id),nome:c.nome,doc:c.doc||''};f._editado=true;await frtSalvarForm(true);
+  FRT.root.querySelectorAll('[data-cand]').forEach(function(b){b.onclick=async function(){var c=FRT.desp[FRT.sel].fornCand[+b.dataset.cand];frtLerCampos();frtUsarContato(f,c);await frtSalvarForm(true);
     await frtFb('fretes/'+FRT.sel,{method:'PATCH',body:{fornCand:null}});delete FRT.desp[FRT.sel].fornCand;frtDraw();};});
   var cn=frtEl('fCandNovo');if(cn)cn.onclick=function(){if(!confirm('Nenhum destes é o fornecedor? Vou cadastrar um novo no Bling.'))return;cn.disabled=true;frtCadastrarAgora();};
   var ca=frtEl('fCadAgora');if(ca)ca.onclick=frtCadastrarAgora;
