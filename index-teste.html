@@ -8998,6 +8998,7 @@ function frtChips(d){
 }
 function frtHtmlListaItens(lista){
   lista=lista||frtLista('pend');
+  var _q=(FRT.busca||'').trim();if(_q){var _tot=lista.length;lista=lista.filter(function(d){return frtBuscaBate(d,_q);});if(!lista.length)return '<div class="fin-empty"><b>Nada encontrado</b>Nenhum dos '+_tot+' itens bate com "'+frtEsc(_q)+'".</div>';}
   if(!lista.length)return '<div class="fin-empty"><b>Nenhuma pendência</b>Fretes enviados pelo celular aparecem aqui para conferir.</div>';
   return lista.map(function(d){
     var lendo=d.status==='lendo'||FRT.lendo[d.id];var lan=d.status==='lancado';
@@ -9033,7 +9034,7 @@ function frtCatSugerida(d,eu){var ks=frtChavesForn(d);if(!ks.length)return '';
 function frtHtmlConferencia(){
   var ext=frtExtOk();
   var h=frtConfHtml()+(ext&&!frtExtDupOk()?'<div class="fin-msg err"><b>Atualize a extensão para a versão 2.0.5</b> (botão 🧩 Extensão no topo). Sem ela o app não enxerga contas já pagas no Bling e o lançamento fica bloqueado.</div>':'')+(ext?'':'<div class="fin-msg warn">Para lançar no Bling, use o app no computador com a extensão Mais Acessível — Vendas e Atendimento'+(frtExtVer()?' (este tem a v'+frtEsc(frtExtVer())+')':'')+'. Baixe pelo botão 🧩 Extensão no topo e atualize a pasta.</div>');
-  h+='<div class="fin-cols"><div><div class="fin-h" style="margin-top:0">Para conferir</div><div class="fin-list" id="frtPendList">'+frtHtmlListaItens()+'</div>'+
+  h+='<div class="fin-cols"><div><div class="fin-h" style="margin-top:0">Para conferir</div><input type="search" class="fin-in" id="frtBusca" placeholder="🔍 Buscar por valor, cliente, transportadora, CT-e ou NF" value="'+frtEsc(FRT.busca||'')+'" style="width:100%;margin-bottom:8px"><div class="fin-list" id="frtPendList">'+frtHtmlListaItens()+'</div>'+
     '<p class="fin-mu" style="margin-top:10px">Também dá para enviar daqui: <button type="button" class="fin-sw" id="frtIrCap">anexar documento</button></p></div><div id="frtForm">';
   var f=FRT.sel&&FRT.desp[FRT.sel]?frtFormAtual():null;
   if(!f){h+='<div class="fin-empty"><b>Escolha um frete</b>Clique em um item da lista para conferir e lançar.</div></div></div>';return h;}
@@ -9090,6 +9091,7 @@ function frtHtmlFormCard(f,mob,ext){
 }
 function frtBindConferencia(){
   FRT.root.querySelectorAll('[data-dup]').forEach(function(b){b.onclick=function(e){e.preventDefault();if(FRT.form&&FRT.form._editado)frtSalvarForm(true);if(FRT.mob)frtMobAbrir(b.dataset.dup);else frtAbrir(b.dataset.dup);};});
+  var bq=frtEl('frtBusca');if(bq)bq.addEventListener('input',function(){FRT.busca=bq.value;var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}});
   frtBindLista();var cf=frtEl('frtConfNovo');if(cf)cf.onclick=frtConferirTudo;var ic=frtEl('frtIrCap');if(ic)ic.onclick=function(){FRT.tela='captura';frtDraw();};
   if(!FRT.sel||!frtEl('fNome'))return;var f=FRT.form;
   if(f.nFotos)frtVerFotos(FRT.sel,frtEl('frtFotos'));
@@ -9231,6 +9233,29 @@ async function frtUniaoFechar(id,blingId){
     var b={status:'lancado',blingId:String(blingId||''),lancadoEm:Date.now(),lancadoPor:por,atualizadoEm:Date.now(),pendencias:[],precisaAtualizar:false};
     await frtFb('fretes/'+u.cotDocId,{method:'PATCH',body:b});FRT.desp[u.cotDocId]=Object.assign({},x,b);
     try{cotFinSelo(u.cotacaoId,'lancado');}catch(e){}}
+}
+// ---------- busca na Conferência: valor, cliente, transportadora, CT-e e NF ----------
+function frtBuscaTexto(d){
+  var t=[];var add=function(v){if(v!=null&&v!=='')t.push(String(v));};
+  add(d.id);add(d.numeroDocumento);add(d.cotacaoId);add(d.historico);add(d.obs);
+  add(d.fornecedor&&d.fornecedor.nome);add(d.fornecedor&&d.fornecedor.doc);add(d.contato&&d.contato.nome);add(d.contato&&d.contato.doc);
+  var c=d.cte||{};add(c.numero);add(c.chave);add(c.destinatario&&(c.destinatario.nome||c.destinatario.doc||c.destinatario));add(c.remetente&&(c.remetente.nome||c.remetente.doc||c.remetente));
+  (c.nfs||[]).forEach(function(n){add(n.numero);});(d.nfs||[]).forEach(function(n){add(n.numero||n);});
+  var f=d.fatura||{};add(f.numero);(f.ctes||[]).forEach(function(x){add(x.numero);add(x.nf);add(x.destinatario);add(x.chave);});
+  try{var S=(typeof SAVED!=='undefined'&&SAVED)||[];var cot=S.filter(function(z){return String(z.id)===String(d.cotacaoId);})[0];
+    if(cot){add(cot.destCity);add(cot.cnpjDest);if(typeof cotCliNome==='function')add(cotCliNome(cot));}}catch(e){}
+  return frtNormNome(t.join(' ')).replace(/\s+/g,' ')+' '+t.join(' ').replace(/\D+/g,' ');
+}
+function frtBuscaBate(d,q){
+  var txt=frtBuscaTexto(d),vals=[Number(d.valor)||0];if(d.fatura&&d.fatura.valor)vals.push(Number(d.fatura.valor));
+  ((d.fatura&&d.fatura.ctes)||[]).forEach(function(x){if(x.valor>0)vals.push(Number(x.valor));});if(d.cte&&d.cte.valorTotal)vals.push(Number(d.cte.valorTotal));
+  var toks=String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  return toks.every(function(tk){
+    var nk=frtNormNome(tk);if(nk&&txt.indexOf(nk)>=0)return true;
+    var tn=tk.replace(/^r\$/,'');
+    if(/^[\d.,]+$/.test(tn)&&/\d/.test(tn)){var v=tn.indexOf(',')>=0?parseFloat(tn.replace(/\./g,'').replace(',','.')):parseFloat(tn);
+      if(!isNaN(v)&&vals.some(function(x){return Math.abs(x-v)<0.005;}))return true;}
+    return false;});
 }
 // ---------- Ranking: transportadoras que mudam o preço da cotação ----------
 // Compara o PRIMEIRO valor da cotação (transportadora escolhida) com o valor que foi lançado no Bling.
