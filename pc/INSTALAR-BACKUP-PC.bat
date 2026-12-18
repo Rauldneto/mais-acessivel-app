@@ -7,7 +7,7 @@ if not exist "%D%" mkdir "%D%"
 copy /Y "%~dp0baixar-backup.ps1" "%D%\baixar-backup.ps1" >nul
 powershell -NoProfile -ExecutionPolicy Bypass -File "%D%\baixar-backup.ps1" -Configurar
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
- "$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"C:\MaisAcessivel\Backups\baixar-backup.ps1\"';" ^
+ "$a = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"C:\MaisAcessivel\Backups\baixar-backup.ps1\"';" ^
  "$t = @((New-ScheduledTaskTrigger -Daily -At 12:30), (New-ScheduledTaskTrigger -Daily -At 19:30), (New-ScheduledTaskTrigger -AtLogOn), (New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Hours 1)));" ^
  "$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30);" ^
  "Register-ScheduledTask -TaskName 'Backup do app' -TaskPath '\MaisAcessivel\' -Action $a -Trigger $t -Settings $s -Force | Out-Null"
