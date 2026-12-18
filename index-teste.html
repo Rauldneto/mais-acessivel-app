@@ -9057,7 +9057,7 @@ function frtHtmlFormCard(f,mob,ext){
   var h='<div class="fin-card">'+(FRT.desp[FRT.sel].aVista?'<div class="fin-msg info" style="display:block"><b>💵 O colaborador informou: pagamento à vista.</b> Defina a forma de pagamento.</div>':'')+(lan&&FRT.desp[FRT.sel].alteracao&&FRT.desp[FRT.sel].precisaAtualizar?'<div class="fin-msg warn" style="display:block"><b>⚠ '+frtEsc(FRT.desp[FRT.sel].alteracao.por||'Colaborador')+' pediu alteração neste frete já lançado:</b><br>'+(FRT.desp[FRT.sel].alteracao.mudancas||[]).map(frtEsc).join('<br>')+'<br><span style="font-size:11px">Nada foi mudado nos dados nem no Bling. Corrija e clique em <b>Atualizar no Bling</b>, ou em <b>Já resolvi</b>.</span></div>':'')+(lan?'<div class="fin-msg '+(pnd.length?'warn':'ok')+'" style="display:block"><b>✓ Já lançado no Bling'+(f.blingId?' (ID '+frtEsc(f.blingId)+')':'')+'.</b>'+(pnd.length?' Ainda falta: <b>'+frtEsc(pnd.join(', '))+'</b>. Complete aqui e clique em <b>Atualizar no Bling</b>, ou corrija direto no Bling e clique em <b>Já resolvi</b>.':'')+'</div>':'')+(lendo||lan?'':frtDupHtml(FRT.sel,false)+frtCruzHtml(FRT.sel))+
    (lendo?'<div class="fin-msg info">⏳ A IA está lendo este documento. Os campos se preenchem sozinhos em alguns segundos.</div>':'')+
    (f.leituraErro?'<div class="fin-msg warn">'+frtEsc(f.leituraErro)+'</div>':'')+
-   (f.obs?'<div class="fin-msg info">Observação de quem enviou: '+frtEsc(f.obs)+'</div>':'')+
+   (f.obs?'<div class="fin-msg info">Observação de quem enviou: '+frtEsc(f.obs)+'</div>':'')+frtHtmlUniao(f)+
    '<div class="fin-sec"><p class="fin-st">Documento do frete <span class="fin-mu">'+(f.nFotos?f.nFotos+' imagem(ns) · toque para ampliar':'')+'</span>'+(!f.nFotos&&!lendo&&!lan?(mob?'<span style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><label class="fin-btn pri" for="fAnexoCam">📷 Tirar foto do CT-e</label><input id="fAnexoCam" type="file" accept="image/*" capture="environment" hidden><label class="fin-btn" for="fAnexo">🖼️ Galeria / PDF</label><input id="fAnexo" type="file" accept="image/*,application/pdf" multiple hidden></span>':'<label class="fin-btn pri sm" for="fAnexo">📎 Carregar imagem / PDF do CT-e</label><input id="fAnexo" type="file" accept="image/*,application/pdf" multiple hidden>'):'')+(f.nFotos&&!lendo?'<button type="button" class="fin-btn sm" id="fGirar">↻ Girar imagem e ler de novo</button>':'')+'</p><div class="fin-fotos" id="frtFotos"></div></div>'+
    '<div class="fin-sec"><p class="fin-st">Transportadora '+(f.contato?'<span class="fin-chip ok">No Bling: '+frtEsc(f.contato.nome)+'</span>':'<span class="fin-chip">Se não existir no Bling, é cadastrado ao lançar</span>')+'</p>'+
     (FRT.revisao?'':frtHtmlCandidatos(FRT.sel))+'<div class="fin-g"><div class="fin-f fin-c4"><label for="fNome">Nome / razão social '+tag('fornecedor_nome')+'</label><input class="fin-in'+rd()+'" id="fNome" value="'+frtEsc(f.fornecedor.nome)+'"></div>'+
@@ -9075,7 +9075,7 @@ function frtHtmlFormCard(f,mob,ext){
     '<div class="fin-f fin-c2 h"><label for="fComp">Competência</label>'+frtDataIn('fComp',f.competencia)+'</div>'+
     '<div class="fin-f fin-c4"><label for="fNum">Nº do documento '+tag('numero_documento')+'</label><input class="fin-in'+rd()+'" id="fNum" value="'+frtEsc(f.numeroDocumento||'')+'"></div>'+
     '<div class="fin-f fin-c6"><label for="fHist">Histórico '+tag('historico')+'</label><textarea id="fHist" class="'+rd().trim()+'" rows="2" placeholder="Ex.: Frete CT-e 1234 · NF 5678 · Goiânia/GO → Anápolis/GO">'+frtEsc(f.historico||'')+'</textarea></div></div></div>'+
-   frtCteHtml(f)+frtHtmlUniao(f)+
+   frtCteHtml(f)+
    ((f.itens&&f.itens.length)?'<div class="fin-sec"><p class="fin-st">Itens lidos <span class="fin-tag">para conferência</span></p><div style="overflow-x:auto"><table class="fin-tbl"><tr><th>Descrição</th><th style="text-align:right">Qtd</th><th style="text-align:right">Valor</th></tr>'+f.itens.map(function(i){return '<tr><td>'+frtEsc(i.descricao)+'</td><td class="n">'+frtEsc(i.quantidade||'')+'</td><td class="n">'+frtMoney(i.valor)+'</td></tr>';}).join('')+'</table></div></div>':'')+
    (mob?'</div>':(lan?'<div class="fin-act"><button type="button" class="fin-btn" id="fResolvido">Já resolvi no Bling</button><button type="button" class="fin-btn" id="fSalvar">Salvar</button><button type="button" class="fin-btn pri" id="fAtualizar"'+(ext?'':' disabled')+'>Atualizar no Bling</button></div>':
    '<div class="fin-act"><button type="button" class="fin-btn dan" id="fExcluir">Excluir</button>'+(f.nFotos?'<button type="button" class="fin-btn" id="fReler">Ler de novo</button>':'')+
@@ -9141,11 +9141,12 @@ function frtUniaoCands(d){
   var meu=raiz(d.fornecedor)||raiz(d.contato),nm=frtNormNome((d.fornecedor&&d.fornecedor.nome)||(d.contato&&d.contato.nome)).split(' ')[0];
   var S=(typeof SAVED!=='undefined'&&SAVED)||[];var out=[];
   Object.keys(FRT.desp).forEach(function(k){
-    var x=FRT.desp[k];if(!x||k===FRT.sel||x.origem!=='cotacao'||x.status==='lancado'||x.status==='unido'||x.status==='lendo')return;
+    var x=FRT.desp[k];if(!x||x.origem!=='cotacao'||x.status==='lancado'||x.status==='unido'||x.status==='lendo')return;
+    if(k===FRT.sel&&d.origem!=='cotacao')return;
     var rx=raiz(x.fornecedor)||raiz(x.contato),nx=frtNormNome((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)).split(' ')[0];
     if(!((meu&&rx&&meu===rx)||(nm&&nx&&nm===nx)))return;
     var c=S.filter(function(z){return String(z.id)===String(x.cotacaoId);})[0]||{};
-    out.push({k:k,cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
+    out.push({k:k,eu:k===FRT.sel,cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
   });
   return out;
 }
@@ -9165,8 +9166,8 @@ function frtUniaoSugerir(ctes,cands){
   return res;
 }
 function frtHtmlUniao(f){
-  var d=FRT.desp[FRT.sel];if(!d||d.tipoDoc!=='fatura'||d.origem==='cotacao')return '';
-  var ctes=(f.fatura&&f.fatura.ctes)||[];if(!ctes.length)return '';
+  var d=FRT.desp[FRT.sel];if(!d||d.tipoDoc!=='fatura')return '';
+  var ctes=(f.fatura&&f.fatura.ctes)||[];if(!ctes.length||(d.origem==='cotacao'&&ctes.length<2))return '';
   if(d.uniao&&d.uniao.length){
     var h='<div class="fin-sec" id="frtUniao"><p class="fin-st">🔗 Fretes unidos nesta fatura</p>'+d.uniao.map(function(u){var df=Math.round((u.valor-u.cotado)*100)/100;
       return '<div class="fin-mu" style="color:#111">Cotação <b>'+frtEsc(u.cotacaoId)+'</b> · CT-e '+frtEsc(u.cte||'?')+(u.nf?' · NF '+frtEsc(u.nf):'')+': R$ '+frtMoney(u.cotado)+' → <b>R$ '+frtMoney(u.valor)+'</b> '+(df?'<span style="color:'+(df>0?'#b91c1c':'#15803d')+'">('+(df>0?'+':'−')+'R$ '+frtMoney(Math.abs(df))+')</span>':'<span>(igual)</span>')+'</div>';}).join('')+
@@ -9175,12 +9176,12 @@ function frtHtmlUniao(f){
   }
   var cands=frtUniaoCands(d);if(!cands.length)return '';
   var sug=frtUniaoSugerir(ctes,cands);
-  var h2='<div class="fin-sec" id="frtUniao"><p class="fin-st">🔗 Unir com cotações de frete <span class="fin-tag">a transportadora juntou fretes</span></p>'+
+  var h2='<div class="fin-sec" id="frtUniao" style="background:#fffbeb;border:2px solid #f59e0b;border-radius:10px;padding:10px 12px;margin:8px 0"><p class="fin-st">💡 Este documento tem '+ctes.length+' fretes — sugiro unir com as cotações abaixo <span class="fin-tag">a transportadora juntou fretes</span></p>'+
     '<p class="fin-mu">'+(Object.keys(FRT.marcados||{}).filter(function(k){return FRT.marcados[k];}).length?'☑ Usando as cotações que você marcou na lista. ':'Dica: marque as cotações na lista ao lado (☐) para unir direto. ')+'Escolha a cotação de cada CT-e. O boleto continua um só (R$ '+frtMoney(d.fatura&&d.fatura.valor||d.valor)+'); cada cotação recebe o valor do próprio CT-e.</p>';
   ctes.forEach(function(ct,i){
     h2+='<div style="display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(190px,2fr) 110px;gap:8px;align-items:center;margin:6px 0">'+
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
-      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>Cotação '+frtEsc(c.cotacaoId)+' · cotado R$ '+frtMoney(c.cotado)+(c.cidade?' · '+frtEsc(c.cidade):'')+'</option>';}).join('')+'</select>'+
+      '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>Cotação '+frtEsc(c.cotacaoId)+(c.eu?' (este documento)':'')+' · cotado R$ '+frtMoney(c.cotado)+(c.cidade?' · '+frtEsc(c.cidade):'')+'</option>';}).join('')+'</select>'+
       '<input class="fin-in fin-money" data-unv="'+i+'" inputmode="decimal" value="'+frtEsc(ct.valor>0?frtMoney(ct.valor):'')+'" placeholder="valor CT-e"></div>'+
       '<div class="fin-mu" data-unp="'+i+'" style="margin:-2px 0 6px"></div>';
   });
@@ -9211,7 +9212,7 @@ async function frtUnirFatura(){
   var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'',uniao=[];
   try{
     for(var j=0;j<esc.length;j++){var e=esc[j],x=FRT.desp[e.c.k];
-      var body={valorAntes:Number(x.valor)||0,valorCotado:e.c.cotado,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
+      var body=e.c.eu?{valorCotado:e.c.cotado,valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.cotado,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
       await frtFb('fretes/'+e.c.k,{method:'PATCH',body:body});FRT.desp[e.c.k]=Object.assign({},x,body);
       uniao.push({cotDocId:e.c.k,cotacaoId:e.c.cotacaoId,cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v});}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:uniao}});FRT.desp[id].uniao=uniao;
@@ -9224,7 +9225,7 @@ async function frtDesfazerUniao(){
   var id=FRT.sel,d=FRT.desp[id];if(!d||!d.uniao||d.status==='lancado')return;
   if(!confirm('Desfazer a união? As cotações voltam para Pendentes com o valor de antes.'))return;
   try{
-    for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(!x||x.status!=='unido')continue;
+    for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(u.cotDocId===id){var bs={valorUniao:null,uniaoFatura:null};await frtFb('fretes/'+id,{method:'PATCH',body:bs});FRT.desp[id]=Object.assign({},FRT.desp[id],bs);continue;}if(!x||x.status!=='unido')continue;
       var b={status:'pendente',valor:x.valorAntes>0?x.valorAntes:u.cotado,valorAntes:null,uniaoFatura:null};
       await frtFb('fretes/'+u.cotDocId,{method:'PATCH',body:b});FRT.desp[u.cotDocId]=Object.assign({},x,b);}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:null}});delete FRT.desp[id].uniao;FRT.msg='União desfeita.';FRT.msgTipo='ok';
@@ -9234,7 +9235,7 @@ async function frtDesfazerUniao(){
 // fatura lançada no Bling → cotações unidas ficam lançadas com o valor do CT-e
 async function frtUniaoFechar(id,blingId){
   var d=FRT.desp[id];if(!d||!d.uniao||!d.uniao.length)return;var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'';
-  for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(!x||x.status==='lancado')continue;
+  for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(!x||x.status==='lancado'||u.cotDocId===id)continue;
     var b={status:'lancado',blingId:String(blingId||''),lancadoEm:Date.now(),lancadoPor:por,atualizadoEm:Date.now(),pendencias:[],precisaAtualizar:false};
     await frtFb('fretes/'+u.cotDocId,{method:'PATCH',body:b});FRT.desp[u.cotDocId]=Object.assign({},x,b);
     try{cotFinSelo(u.cotacaoId,'lancado');}catch(e){}}
@@ -9300,13 +9301,13 @@ function frtRankingDados(){
   var G={},sem=0;
   frtLista('lancado').forEach(function(d){
     if(d.origem!=='cotacao'||!d.cotacaoId)return;
-    var cot=frtCotadoDe(d);if(!(cot>0)||!(d.valor>0)){sem++;return;}
+    var cot=frtCotadoDe(d);var vl=d.valorUniao>0?Number(d.valorUniao):Number(d.valor);if(!(cot>0)||!(vl>0)){sem++;return;}
     var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||'(sem nome)';
     var doc=String((d.contato&&d.contato.doc)||(d.fornecedor&&d.fornecedor.doc)||'').replace(/\D/g,'');
     var k=doc.length>=11?doc:frtNormNome(nome);
     var g=G[k]||(G[k]={nome:nome,n:0,alt:0,mais:0,menos:0,itens:[]});
-    var dif=Math.round((d.valor-cot)*100)/100;g.n++;
-    if(Math.abs(dif)>=0.005){g.alt++;if(dif>0)g.mais+=dif;else g.menos+=dif;g.itens.push({id:d.id,cot:d.cotacaoId,quando:d.lancadoEm,cotado:cot,lancado:d.valor,dif:dif});}
+    var dif=Math.round((vl-cot)*100)/100;g.n++;
+    if(Math.abs(dif)>=0.005){g.alt++;if(dif>0)g.mais+=dif;else g.menos+=dif;g.itens.push({id:d.id,cot:d.cotacaoId,quando:d.lancadoEm,cotado:cot,lancado:vl,dif:dif});}
   });
   var L=Object.keys(G).map(function(k){var g=G[k];g.k=k;g.mais=Math.round(g.mais*100)/100;g.menos=Math.round(g.menos*100)/100;g.saldo=Math.round((g.mais+g.menos)*100)/100;g.mov=g.mais-g.menos;g.itens.sort(function(a,b){return (b.quando||0)-(a.quando||0);});return g;});
   L.sort(function(a,b){return b.mov-a.mov||b.alt-a.alt||b.n-a.n;});
