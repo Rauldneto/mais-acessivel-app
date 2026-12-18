@@ -7940,7 +7940,7 @@ function frtChavesDoc(d){var k=[];if(!d)return k;var td=frtDig((d.cte&&d.cte.tra
   if(d.fatura)(d.fatura.ctes||[]).forEach(function(c){add(c.numero,c.chave);});
   return k;}
 function frtCruzados(id){var d=FRT.desp[id];if(!d)return [];var ks=frtChavesDoc(d);if(!ks.length)return [];var lib=d.naoCruz||[],out=[];
-  Object.keys(FRT.desp).forEach(function(k){if(k===id||lib.indexOf(k)>=0)return;var x=FRT.desp[k];if(!x||(x.naoCruz||[]).indexOf(id)>=0)return;
+  Object.keys(FRT.desp).forEach(function(k){if(k===id||lib.indexOf(k)>=0)return;var x=FRT.desp[k];if(!x||(x.naoCruz||[]).indexOf(id)>=0||x.status==='unido')return;
     var _f2=function(z){return z&&z.origem==='cotacao'&&z.tipoDoc==='fatura'&&z.fatura&&(z.fatura.ctes||[]).length>=2&&z.status!=='lancado';};
     if(_f2(d)&&_f2(x))return; // mesma fatura lida em duas cotações a unir: não é duplicidade
     if(frtChavesDoc(x).some(function(c){return ks.indexOf(c)>=0;}))out.push({id:k,desc:(x.numeroDocumento||'frete')+' de R$ '+frtMoney(x.valor)+(x.status==='lancado'?' (já lançado no Bling'+(x.blingId?' ID '+x.blingId:'')+')':' (pendente)')});});
@@ -8741,12 +8741,29 @@ async function frtLancarCore2(id,f,passo){
   if(!f.contato&&!(f.fornecedor&&f.fornecedor.nome))f.fornecedor={nome:FRT_SEM_FORN,doc:''};
   if(!f.contato)await frtResolverFornecedor(id,f,true,passo);
   passo('Lançando no Bling…');
-  var r=await frtBling('lancar',{idContato:f.contato.id,contato:f.contato.nome,valor:f.valor,vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
+  // fatura unida com CT-es de categorias diferentes (venda + compra): uma conta no Bling por categoria; o boleto continua um só
+  var un0=(FRT.desp[id]&&FRT.desp[id].uniao)||[],gr0={};
+  un0.forEach(function(u){var c0=u.cat||f.categoria||'';gr0[c0]=Math.round(((gr0[c0]||0)+Number(u.valor||0))*100)/100;});
+  var cats0=Object.keys(gr0),grupos=null;
+  if(un0.length&&cats0.length>1){
+    var soma0=Math.round(cats0.reduce(function(a,k){return a+gr0[k];},0)*100)/100;
+    if(Math.abs(soma0-Number(f.valor))>0.02)throw new Error('A soma dos CT-es unidos (R$ '+frtMoney(soma0)+') não bate com o valor da fatura (R$ '+frtMoney(f.valor)+'). Confira a união ou o valor de cada CT-e antes de lançar.');
+    if(Number(f.parcelas)>1)throw new Error('Fatura com CT-es de venda e compra não pode ser parcelada aqui. Lance em 1 parcela.');
+    grupos=[];
+    for(var gi=0;gi<cats0.length;gi++){var ck=cats0[gi];passo('Lançando conta '+(gi+1)+' de '+cats0.length+' no Bling…');
+      var rg=await frtBling('lancar',{idContato:f.contato.id,contato:f.contato.nome,valor:gr0[ck],vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
+        historico:(f.historico?f.historico+' · ':'')+(String(ck)===FRT_CAT_VENDA?'Frete de venda':String(ck)===FRT_CAT_COMPRA?'Frete de compra':'Frete')+' (boleto unido R$ '+frtMoney(f.valor)+')',numeroDocumento:f.numeroDocumento,categoria:ck,portador:f.contaId,forma:f.formaId,parcelas:1});
+      grupos.push({cat:ck,valor:gr0[ck],blingId:String(rg.id||'')});}
+  }
+  var r=grupos?{id:grupos[0].blingId}:await frtBling('lancar',{idContato:f.contato.id,contato:f.contato.nome,valor:f.valor,vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
     historico:f.historico,numeroDocumento:f.numeroDocumento,categoria:f.categoria,portador:f.contaId,forma:f.formaId,parcelas:f.parcelas});
   var upd={status:'lancado',blingId:String(r.id||''),lancadoEm:Date.now(),lancadoPor:STATE.usuarioLogado||'',atualizadoEm:Date.now(),pendencias:pend,precisaAtualizar:false,
     vencimento:f.vencimento,competencia:f.competencia,contato:f.contato,lancando:null,autoErro:null};
+  if(grupos){upd.grupos=grupos;upd.blingIds=grupos.map(function(g){return g.blingId;});}
   await frtFb('fretes/'+id,{method:'PATCH',body:upd});
   FRT.desp[id]=Object.assign({},FRT.desp[id]||{},upd);
+  // avisa o servidor: essas contas são UM boleto (o cruzamento do Contas a Pagar baixa as duas quando o banco debitar o total)
+  if(grupos){try{await blgApi('/pagar/grupo',{method:'POST',body:{ids:upd.blingIds,valor:Number(f.valor),vencimento:f.vencimento,doc:(f.contato&&f.contato.doc)||'',faturaId:id,usuario:STATE.usuarioLogado||''}});}catch(_e){}}
   try{await frtUniaoFechar(id,upd.blingId);}catch(_e){}
   try{var _cid=f.cotacaoId||(f.origem==='cotacao'&&/^cot_/.test(id)?String(id).slice(4):'');if(_cid)cotFinSelo(_cid,'lancado');}catch(_e){}
   if(f.categoria){var cfc=frtCfg();cfc.catPorForn=cfc.catPorForn||{};var mud=false;frtChavesForn(f).forEach(function(k){if(cfc.catPorForn[k]!==f.categoria){cfc.catPorForn[k]=f.categoria;mud=true;}});if(mud){FRT.cfg=cfc;frtSalvarCfg().catch(function(){});}}
@@ -8763,7 +8780,8 @@ async function frtLancarCore2(id,f,passo){
 async function frtBaixarCore(id,data){
   var d=FRT.desp[id];if(!d||!d.blingId)throw new Error('Este frete ainda não foi lançado no Bling.');
   if(d.baixadoEm)return;
-  try{await frtBling('baixar',{id:d.blingId,data:data||d.emissao||d.vencimento,portador:d.contaId,categoria:d.categoria,valor:d.valor,historico:d.historico});}
+  try{if(d.grupos&&d.grupos.length>1){for(var gb=0;gb<d.grupos.length;gb++){var g=d.grupos[gb];await frtBling('baixar',{id:g.blingId,data:data||d.emissao||d.vencimento,portador:d.contaId,categoria:g.cat||d.categoria,valor:g.valor,historico:d.historico});}}
+    else await frtBling('baixar',{id:d.blingId,data:data||d.emissao||d.vencimento,portador:d.contaId,categoria:d.categoria,valor:d.valor,historico:d.historico});}
   catch(e){var p0=(d.pendencias||[]).filter(function(x){return x!=='Dar baixa no Bling';}).concat(['Dar baixa no Bling']);
     await frtFb('fretes/'+id,{method:'PATCH',body:{pendencias:p0,baixaErro:e.message}}).catch(function(){});d.pendencias=p0;d.baixaErro=e.message;throw e;}
   var p=(d.pendencias||[]).filter(function(x){return x!=='Dar baixa no Bling';});
@@ -8815,7 +8833,9 @@ function frtConfHtml(){
   return '';
 }
 async function frtAtualizarBling(){
-  var f=frtLerCampos();if(!f||!f.blingId)return;var b=frtEl('fAtualizar');if(b){b.disabled=true;b.textContent='Atualizando no Bling…';}
+  var f=frtLerCampos();if(!f||!f.blingId)return;
+  if(FRT.desp[FRT.sel]&&FRT.desp[FRT.sel].grupos&&FRT.desp[FRT.sel].grupos.length>1){FRT.msg='Esta fatura virou '+FRT.desp[FRT.sel].grupos.length+' contas no Bling (venda e compra). Ajuste direto no Bling.';FRT.msgTipo='warn';frtDraw();return;}
+  var b=frtEl('fAtualizar');if(b){b.disabled=true;b.textContent='Atualizando no Bling…';}
   try{
     if(!f.contato&&f.fornecedor&&f.fornecedor.nome&&f.fornecedor.nome!==FRT_SEM_FORN)await frtResolverFornecedor(FRT.sel,f,true);
     await frtBling('atualizar',{blingId:f.blingId,idContato:f.contato&&f.contato.id,contato:f.contato&&f.contato.nome,valor:f.valor,vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
@@ -9151,7 +9171,7 @@ function frtUniaoCands(d){
     var rx=raiz(x.fornecedor)||raiz(x.contato),nx=frtNormNome((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)).split(' ')[0];
     var mesma=!!((meu&&rx&&meu===rx)||(nm&&nx&&nm===nx));
     var c=S.filter(function(z){return String(z.id)===String(x.cotacaoId);})[0]||{};
-    out.push({k:k,ehCot:x.origem==='cotacao',cteNum:frtDig(x.cte&&x.cte.numero),nfs:((x.cte&&x.cte.nfs)||[]).map(function(n){return frtDig(n.numero);}).concat([frtDig(x.numeroDocumento)]).filter(Boolean),mesma:mesma,transp:((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)||''),eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
+    out.push({k:k,cat:(String(x.categoria||'')===FRT_CAT_VENDA||String(x.categoria||'')===FRT_CAT_COMPRA)?String(x.categoria):'',ehCot:x.origem==='cotacao',cteNum:frtDig(x.cte&&x.cte.numero),nfs:((x.cte&&x.cte.nfs)||[]).map(function(n){return frtDig(n.numero);}).concat([frtDig(x.numeroDocumento)]).filter(Boolean),mesma:mesma,transp:((x.fornecedor&&x.fornecedor.nome)||(x.contato&&x.contato.nome)||''),eu:k===FRT.sel,cli:((String(x.obs||'').match(/Cliente:\s*([^·|]+?)\s*(?:·|\||$)/)||[])[1]||''),cotacaoId:x.cotacaoId,valor:Number(x.valor)||0,cotado:frtCotadoDe(x)||Number(x.valor)||0,cnpj:frtDig(c.cnpjDest),valorNF:parseFloat(c.valorNF)||0,cidade:c.destCity||''});
   });
   out.sort(function(a,b){return (b.eu-a.eu)||(b.mesma-a.mesma)||((b.ehCot?1:0)-(a.ehCot?1:0))||(Number(b.cotacaoId||0)-Number(a.cotacaoId||0));});
   return out;
@@ -9195,7 +9215,8 @@ function frtHtmlUniao(f){
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
       '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option><option value="__novo"'+(sug[i]==='__novo'?' selected':'')+'>➕ Cadastrar este CT-e como lançamento novo</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.ehCot?c.cotacaoId:(c.cteNum?'CT-e '+c.cteNum:'Documento'))+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
       '<input class="fin-in fin-money" data-unv="'+i+'" inputmode="decimal" value="'+frtEsc(ct.valor>0?frtMoney(ct.valor):'')+'" placeholder="valor CT-e"></div>'+
-      '<div class="fin-mu" data-unp="'+i+'" style="margin:-2px 0 6px"></div>';
+      '<div class="fin-mu" style="margin:-2px 0 0;display:flex;gap:6px;align-items:center">Conta no Bling: <select class="fin-in" data-uncat="'+i+'" style="width:auto;padding:2px 6px"><option value="">igual à fatura</option><option value="'+FRT_CAT_VENDA+'">Frete de venda</option><option value="'+FRT_CAT_COMPRA+'">Frete de compra</option></select></div>'+
+      '<div class="fin-mu" data-unp="'+i+'" style="margin:0 0 6px"></div>';
   });
   h2+='<div class="fin-act" style="margin-top:8px"><button type="button" class="fin-btn pri" id="fUnir">Unir e gravar valores</button></div></div>';
   return h2;
@@ -9216,7 +9237,8 @@ async function frtUnirFatura(){
     var i=+sel.dataset.un;if(!sel.value)return;var c=sel.value==='__novo'?{novo:true,k:'__novo'+i,ehCot:false,cotado:0,cteNum:frtDig(ctes[i]&&ctes[i].numero)}:cands.filter(function(x){return x.k===sel.value;})[0];if(!c)return;
     var v=frtParseMoney((FRT.root.querySelector('[data-unv="'+i+'"]')||{}).value);if(!(v>0))return;
     if(c.novo)c.cotado=v;
-    esc.push({c:c,ct:ctes[i],v:v});
+    var cs=FRT.root.querySelector('[data-uncat="'+i+'"]');
+    esc.push({c:c,ct:ctes[i],v:v,cat:(cs&&cs.value)||c.cat||''});
   });
   var rep=esc.some(function(e){if(usados[e.c.k])return true;usados[e.c.k]=1;return false;});
   if(rep){FRT.msg='A mesma cotação foi escolhida em dois CT-es.';FRT.msgTipo='warn';frtDraw();return;}
@@ -9227,14 +9249,14 @@ async function frtUnirFatura(){
   try{
     for(var j=0;j<esc.length;j++){var e=esc[j],x=FRT.desp[e.c.k];
       if(e.c.novo){
-        var nb={status:'unido',tipoDoc:'cte',valor:e.v,fornecedor:d.fornecedor||{nome:'',doc:''},contato:d.contato||null,categoria:d.categoria||'',emissao:e.ct.data||d.emissao||'',competencia:e.ct.data||d.emissao||'',numeroDocumento:e.ct.nf||'',
+        var nb={status:'unido',tipoDoc:'cte',valor:e.v,fornecedor:d.fornecedor||{nome:'',doc:''},contato:d.contato||null,categoria:e.cat||d.categoria||'',emissao:e.ct.data||d.emissao||'',competencia:e.ct.data||d.emissao||'',numeroDocumento:e.ct.nf||'',
           cte:{numero:e.ct.numero||'',chave:e.ct.chave||'',nfs:e.ct.nf?[{numero:e.ct.nf}]:[]},historico:'Frete CT-e '+(e.ct.numero||'?')+(e.ct.nf?' · NF '+e.ct.nf:'')+' (fatura '+((d.fatura&&d.fatura.numero)||'')+')',obs:'Cadastrado a partir da fatura '+((d.fatura&&d.fatura.numero)||'')+(e.ct.destinatario?' · '+e.ct.destinatario:''),
           nFotos:0,criadoEm:Date.now(),criadoPor:por,atualizadoEm:Date.now(),criadoDaFatura:id,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
         var rn=await frtFb('fretes',{method:'POST',body:nb});if(!rn||!rn.name)throw new Error('o banco não devolveu o código do novo lançamento');
-        FRT.desp[rn.name]=nb;uniao.push({cotDocId:rn.name,cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.v,valor:e.v,novo:true});continue;}
+        FRT.desp[rn.name]=nb;uniao.push({cotDocId:rn.name,cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.v,valor:e.v,novo:true,cat:e.cat||''});continue;}
       var body=e.c.eu?{valorCotado:e.c.cotado,valor:(x.valorDocLido>0?x.valorDocLido:((d.fatura&&d.fatura.valor>0)?d.fatura.valor:x.valor)),valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.ehCot?e.c.cotado:undefined,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
       await frtFb('fretes/'+e.c.k,{method:'PATCH',body:body});FRT.desp[e.c.k]=Object.assign({},x,body);
-      uniao.push({cotDocId:e.c.k,cotacaoId:e.c.ehCot?e.c.cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v});}
+      uniao.push({cotDocId:e.c.k,cotacaoId:e.c.ehCot?e.c.cotacaoId:'',cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v,cat:e.cat||''});}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:uniao}});FRT.desp[id].uniao=uniao;
     if(d.status==='lancado')await frtUniaoFechar(id,d.blingId);
     FRT.msg='Unidos: '+uniao.map(function(u){return (u.cotacaoId?'cotação '+u.cotacaoId:'documento CT-e '+(u.cte||'?'))+' → R$ '+frtMoney(u.valor);}).join(' · ')+'. '+(d.status==='lancado'?'Fretes marcados como lançados.':'Agora lance a fatura no Bling.');FRT.msgTipo='ok';
