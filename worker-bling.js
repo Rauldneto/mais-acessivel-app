@@ -60,7 +60,7 @@ const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 // Rotas que só o administrador pode chamar
 // Rota de admin que também vale para quem tem a aba liberada no cadastro (Raul, 17/12/2026: liberou a aba = pode usar).
-const ROTA_ABA = { '/cartao/baixar': 'mod35' };
+const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16' };
 const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
@@ -492,6 +492,7 @@ export default {
       if (url.pathname === '/pagar/auto' && req.method === 'POST') return resp(await pagarTaxasAuto(env, { forcar: true }));
       if (url.pathname === '/pagar/auto') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('pagar:auto', 'json')) || {}));
       if (url.pathname === '/pagar/marcar' && req.method === 'POST') return resp(await pagarMarcar(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/pagar/grupo' && req.method === 'POST') return resp(await pagarGrupo(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/pagar/conta') return resp(await pagarContaPorId(env, url.searchParams.get('id')));
       // Baixa Cartão de crédito (Raul, 16/12/2026): fatura do cartão (PDF lido no app) × contas do cartão no Bling naquele vencimento
       if (url.pathname === '/cartao/contas') return resp(await cartaoContas(env, url.searchParams.get('venc'), url.searchParams.get('forma'), url.searchParams.get('dias')).catch(e => ({ ok: false, erro: String(e.message || e) })));
@@ -3837,6 +3838,23 @@ async function pagarConciliar(env, de, ate, mes) {
       if (ok.length === 1) { x.doc = dig(ok[0].doc); x.nome = x.nome || ok[0].nome; x.ddaVenc = ok[0].venc; x.compl = (x.compl ? x.compl + ' | ' : '') + 'DDA: ' + ok[0].nome + ' (venc. ' + ok[0].venc.split('-').reverse().join('/') + ')'; }
     }
   } catch (e) {}
+  // 2c) Boleto unido (POST /pagar/grupo): um débito do banco com o valor TOTAL das contas do grupo vira um débito por conta, já
+  //     ligado a ela. Só se as contas ainda existirem no período e ninguém já tiver ligado/ignorado esse débito.
+  try {
+    const grupos = (await env.BLING_KV.get('pagar:grupos', 'json')) || [];
+    for (const g of grupos) {
+      if (!g || !Array.isArray(g.ids) || g.ids.length < 2 || !g.ids.every(i => contas[String(i)])) continue;
+      const total = r2(g.ids.reduce((a, i) => a + contas[String(i)].valor, 0));
+      if (Math.abs(total - g.valor) > 0.02) continue;
+      const perto = x => !g.venc || !x.data || Math.abs(Date.parse(x.data) - Date.parse(g.venc)) / 864e5 <= 10;   // pago até 10 dias do vencimento
+      const alvos = debitos.filter(x => !x.ignorado && !x.vinculo && !x.lancado && x.tipo !== 'credito' && x.tipo !== 'transf' && Math.abs(r2(x.valor) - total) <= 0.01 && perto(x));
+      if (alvos.length !== 1) continue;   // 0 = banco ainda não debitou; 2+ = ambíguo, o Raul decide na tela
+      const x = alvos[0], pos = debitos.indexOf(x);
+      const filhos = g.ids.map((i, k) => Object.assign({}, x, { valor: contas[String(i)].valor, vinculo: String(i), auto: 1, forte: true, chave: x.chave + '#g' + (k + 1),
+        grupoBoleto: { total, partes: g.ids.length, parte: k + 1 }, compl: (x.compl ? x.compl + ' | ' : '') + 'Boleto unido R$ ' + total.toFixed(2).replace('.', ',') + ' (' + (k + 1) + '/' + g.ids.length + ')' }));
+      debitos.splice(pos, 1, ...filhos);
+    }
+  } catch (e) {}
   // 3) casamento débito → conta (um para um). Crédito (fatura) é tratado em grupo mais abaixo.
   const pontuar = (x, c) => {
     const dv = x.valor - c.valor;
@@ -4172,6 +4190,21 @@ async function pagarTaxasAuto(env, opt) {
 }
 
 // POST /pagar/marcar {chave, ignorar?:bool, tipo?:'pix'|'boleto'|'credito'|'taxa'|'outro'|'', contaId?:id|null, usuario}
+// Boleto unido (Raul, 18/12/2026): o app lançou UMA fatura em 2+ contas no Bling (ex.: frete de venda + frete de compra) porque o
+// boleto é um só. O banco debita o TOTAL; o cruzamento troca esse débito pelas contas do grupo e baixa cada uma pelo seu valor.
+// POST /pagar/grupo {ids:[contaId,...], valor, vencimento?, doc?, faturaId?, usuario}
+async function pagarGrupo(env, b) {
+  const ids = (Array.isArray(b.ids) ? b.ids : []).map(x => String(x || '').replace(/\D/g, '')).filter(Boolean);
+  if (ids.length < 2 || new Set(ids).size !== ids.length) return { ok: false, erro: 'Informe 2 ou mais contas diferentes do Bling.' };
+  const valor = r2(Number(b.valor) || 0);
+  if (!(valor > 0)) return { ok: false, erro: 'Falta o valor total do boleto.' };
+  let lista = (await env.BLING_KV.get('pagar:grupos', 'json')) || [];
+  const limite = Date.now() - 90 * 864e5;
+  lista = lista.filter(g => g && g.em > limite && g.ids.join(',') !== ids.join(','));
+  lista.push({ ids, valor, venc: String(b.vencimento || '').slice(0, 10), doc: String(b.doc || '').replace(/\D/g, ''), faturaId: String(b.faturaId || '').slice(0, 60), por: String(b.usuario || '').slice(0, 60), em: Date.now() });
+  await env.BLING_KV.put('pagar:grupos', JSON.stringify(lista.slice(-100)));
+  return { ok: true, grupos: lista.length };
+}
 async function pagarMarcar(env, b) {
   if (!b.chave) return { ok: false, erro: 'Falta a chave do débito.' };
   const d = { por: String(b.usuario || '').slice(0, 60) };
