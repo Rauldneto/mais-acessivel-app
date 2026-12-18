@@ -8370,11 +8370,13 @@ async function frtLerDespesa(id,fotos,obs){
     if(o0.origem==='cotacao'){ // veio do botão Lançar financeiro: mantém o que o colaborador negociou; o documento só completa o resto
       ['formaId','contaId','categoria','parcelas','historico','numeroDocumento'].forEach(function(k){if(o0[k])upd[k]=o0[k];});
       if(o0.vencimento&&!upd.vencimento)upd.vencimento=o0.vencimento;
-      if(o0.obs)upd.obs=o0.obs;}}
+      if(o0.obs)upd.obs=o0.obs;
+      // fatura com 2+ fretes lida num frete da cotação: NÃO troca o valor dele; o valor do documento fica guardado e só entra quando você unir
+      if(upd.tipoDoc==='fatura'&&upd.fatura&&(upd.fatura.ctes||[]).length>=2){upd.valorDocLido=upd.valor;upd.valor=o0.valor;upd.valorCotado=o0.valorCotado>0?o0.valorCotado:(frtCotadoDe(o0)||o0.valor);}}}
   catch(e){upd={leituraErro:'A leitura automática falhou ('+e.message+'). Preencha à mão ou toque em Ler de novo.'};}
   upd.status='pendente';upd.atualizadoEm=Date.now();
   // o documento é de um frete que já veio da cotação (botão Lançar financeiro)? junta nele em vez de criar outro
-  try{var o1=FRT.desp[id]||{};if(!upd.leituraErro&&o1.origem!=='cotacao'&&upd.valor>0){
+  try{var o1=FRT.desp[id]||{};var _fat2=upd.tipoDoc==='fatura'&&upd.fatura&&(upd.fatura.ctes||[]).length>=2;if(!upd.leituraErro&&o1.origem!=='cotacao'&&upd.valor>0&&!_fat2){
     var docN=frtDig(upd.fornecedor&&upd.fornecedor.doc),nmN=(upd.fornecedor&&upd.fornecedor.nome)||'';
     var nfsN=((upd.cte&&upd.cte.nfs)||[]).map(function(x){return frtDig(x.numero);}).filter(Boolean);
     var cands=Object.keys(FRT.desp).filter(function(k){var d=FRT.desp[k];if(k===id||!d||d.status!=='pendente'||d.origem!=='cotacao'||d.nFotos>0)return false;
@@ -9212,7 +9214,7 @@ async function frtUnirFatura(){
   var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'',uniao=[];
   try{
     for(var j=0;j<esc.length;j++){var e=esc[j],x=FRT.desp[e.c.k];
-      var body=e.c.eu?{valorCotado:e.c.cotado,valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.cotado,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
+      var body=e.c.eu?{valorCotado:e.c.cotado,valor:(x.valorDocLido>0?x.valorDocLido:((d.fatura&&d.fatura.valor>0)?d.fatura.valor:x.valor)),valorUniao:e.v,uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}}:{valorAntes:Number(x.valor)||0,valorCotado:e.c.cotado,valor:e.v,status:'unido',uniaoFatura:{id:id,numero:(d.fatura&&d.fatura.numero)||'',cte:e.ct.numero||'',nf:e.ct.nf||'',em:Date.now(),por:por}};
       await frtFb('fretes/'+e.c.k,{method:'PATCH',body:body});FRT.desp[e.c.k]=Object.assign({},x,body);
       uniao.push({cotDocId:e.c.k,cotacaoId:e.c.cotacaoId,cte:e.ct.numero||'',nf:e.ct.nf||'',cotado:e.c.cotado,valor:e.v});}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:uniao}});FRT.desp[id].uniao=uniao;
@@ -9225,7 +9227,7 @@ async function frtDesfazerUniao(){
   var id=FRT.sel,d=FRT.desp[id];if(!d||!d.uniao||d.status==='lancado')return;
   if(!confirm('Desfazer a união? As cotações voltam para Pendentes com o valor de antes.'))return;
   try{
-    for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(u.cotDocId===id){var bs={valorUniao:null,uniaoFatura:null};await frtFb('fretes/'+id,{method:'PATCH',body:bs});FRT.desp[id]=Object.assign({},FRT.desp[id],bs);continue;}if(!x||x.status!=='unido')continue;
+    for(var i=0;i<d.uniao.length;i++){var u=d.uniao[i],x=FRT.desp[u.cotDocId];if(u.cotDocId===id){var bs={valorUniao:null,uniaoFatura:null};if(FRT.desp[id].valorDocLido>0&&FRT.desp[id].valorCotado>0)bs.valor=FRT.desp[id].valorCotado;await frtFb('fretes/'+id,{method:'PATCH',body:bs});FRT.desp[id]=Object.assign({},FRT.desp[id],bs);continue;}if(!x||x.status!=='unido')continue;
       var b={status:'pendente',valor:x.valorAntes>0?x.valorAntes:u.cotado,valorAntes:null,uniaoFatura:null};
       await frtFb('fretes/'+u.cotDocId,{method:'PATCH',body:b});FRT.desp[u.cotDocId]=Object.assign({},x,b);}
     await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:null}});delete FRT.desp[id].uniao;FRT.msg='União desfeita.';FRT.msgTipo='ok';
