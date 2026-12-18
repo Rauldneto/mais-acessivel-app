@@ -9004,12 +9004,17 @@ function frtHtmlListaItens(lista){
     var lendo=d.status==='lendo'||FRT.lendo[d.id];var lan=d.status==='lancado';
     var cls='fin-it'+(FRT.sel===d.id?' on':'')+(lendo?' lendo':(lan?' lancpend':(!frtPendencias(d).length?' pronto':'')));
     var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||(lendo?'Lendo documento…':'Transportadora não identificada');
-    return '<button type="button" class="'+cls+'" data-id="'+d.id+'"><span class="t">'+frtEsc(nome)+'</span><span class="v">'+(d.valor>0?'R$ '+frtMoney(d.valor):'')+'</span>'+
+    var mk=(d.origem==='cotacao'&&!lan)?'<span class="frt-mk" data-mk="'+d.id+'" title="Marcar para unir a uma fatura" style="float:right;font-size:18px;line-height:1;cursor:pointer;padding:0 4px">'+((FRT.marcados&&FRT.marcados[d.id])?'☑':'☐')+'</span>':'';
+    return '<button type="button" class="'+cls+'" data-id="'+d.id+'">'+mk+'<span class="t">'+frtEsc(nome)+'</span><span class="v">'+(d.valor>0?'R$ '+frtMoney(d.valor):'')+'</span>'+
       '<span class="m">'+frtEsc(frtBr(d.emissao))+(d.formaId?' · '+frtEsc(frtFormaNome(d.formaId)):'')+(d.criadoPor?' · '+frtEsc(d.criadoPor):'')+'</span>'+
       '<span class="m">'+frtChips(d)+'</span></button>';
   }).join('');
 }
-function frtBindLista(){FRT.root.querySelectorAll('.fin-it[data-id]').forEach(function(b){b.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);frtAbrir(b.dataset.id);};});}
+function frtBindLista(){FRT.root.querySelectorAll('.fin-it[data-id]').forEach(function(b){b.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);frtAbrir(b.dataset.id);};});
+  FRT.root.querySelectorAll('.frt-mk[data-mk]').forEach(function(m){m.onclick=function(e){e.stopPropagation();e.preventDefault();FRT.marcados=FRT.marcados||{};FRT.marcados[m.dataset.mk]=!FRT.marcados[m.dataset.mk];
+    var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}
+    var u=frtEl('frtUniao'),f=FRT.form;if(u&&f){var h=frtHtmlUniao(f);if(h){var t=document.createElement('div');t.innerHTML=h;u.replaceWith(t.firstChild);var un=frtEl('fUnir');if(un)un.onclick=frtUnirFatura;
+      FRT.root.querySelectorAll('#frtUniao select,#frtUniao input').forEach(function(el){el.addEventListener('input',frtUniaoPrev);el.addEventListener('change',frtUniaoPrev);});frtUniaoPrev();}}};});}
 
 // Conferência (computador)
 function frtOpts(list,val,vazio,filtro){return '<option value="">'+frtEsc(vazio)+'</option>'+(filtro?list.filter(filtro):list).map(function(x){return '<option value="'+frtEsc(x.id)+'"'+(String(x.id)===String(val||'')?' selected':'')+'>'+frtEsc(x.nome)+'</option>';}).join('');}
@@ -9146,7 +9151,7 @@ function frtUniaoCands(d){
   return out;
 }
 function frtUniaoSugerir(ctes,cands){
-  var usados={},res=[];
+  var usados={},res=[];var mk=cands.filter(function(c){return FRT.marcados&&FRT.marcados[c.k];});var soMk=mk.length>0;if(soMk)cands=mk;
   ctes.forEach(function(ct,i){
     var dg=(String(ct.destinatario||'').match(/\d{14}/)||[''])[0],best=null,bs=0;
     cands.forEach(function(c){
@@ -9155,7 +9160,8 @@ function frtUniaoSugerir(ctes,cands){
       var v=Number(ct.valor)||0;if(v>0&&c.cotado>0){var r=Math.abs(v-c.cotado)/c.cotado;if(r<=0.25)sc+=60*(1-r/0.25);}
       if(sc>bs){bs=sc;best=c;}
     });
-    if(best&&bs>=60){usados[best.k]=1;res[i]=best.k;}else res[i]='';
+    if(!best&&soMk){cands.forEach(function(c){if(!best&&!usados[c.k])best=c;});bs=60;}
+    if(best&&bs>=(soMk?0:60)){usados[best.k]=1;res[i]=best.k;}else res[i]='';
   });
   return res;
 }
@@ -9171,7 +9177,7 @@ function frtHtmlUniao(f){
   var cands=frtUniaoCands(d);if(!cands.length)return '';
   var sug=frtUniaoSugerir(ctes,cands);
   var h2='<div class="fin-sec" id="frtUniao"><p class="fin-st">🔗 Unir com cotações de frete <span class="fin-tag">a transportadora juntou fretes</span></p>'+
-    '<p class="fin-mu">Escolha a cotação de cada CT-e. O boleto continua um só (R$ '+frtMoney(d.fatura&&d.fatura.valor||d.valor)+'); cada cotação recebe o valor do próprio CT-e.</p>';
+    '<p class="fin-mu">'+(Object.keys(FRT.marcados||{}).filter(function(k){return FRT.marcados[k];}).length?'☑ Usando as cotações que você marcou na lista. ':'Dica: marque as cotações na lista ao lado (☐) para unir direto. ')+'Escolha a cotação de cada CT-e. O boleto continua um só (R$ '+frtMoney(d.fatura&&d.fatura.valor||d.valor)+'); cada cotação recebe o valor do próprio CT-e.</p>';
   ctes.forEach(function(ct,i){
     h2+='<div style="display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(190px,2fr) 110px;gap:8px;align-items:center;margin:6px 0">'+
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
@@ -9213,7 +9219,7 @@ async function frtUnirFatura(){
     if(d.status==='lancado')await frtUniaoFechar(id,d.blingId);
     FRT.msg='Unidos: '+uniao.map(function(u){return 'cotação '+u.cotacaoId+' → R$ '+frtMoney(u.valor);}).join(' · ')+'. '+(d.status==='lancado'?'Fretes marcados como lançados.':'Agora lance a fatura no Bling.');FRT.msgTipo='ok';
   }catch(er){FRT.msg='Não consegui unir: '+er.message;FRT.msgTipo='err';}
-  FRT.form=null;frtDraw();
+  FRT.marcados={};FRT.form=null;frtDraw();
 }
 async function frtDesfazerUniao(){
   var id=FRT.sel,d=FRT.desp[id];if(!d||!d.uniao||d.status==='lancado')return;
