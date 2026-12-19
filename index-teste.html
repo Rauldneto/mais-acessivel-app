@@ -8839,18 +8839,18 @@ async function frtLancarCore2(id,f,passo){
   if(!f.contato)await frtResolverFornecedor(id,f,true,passo);
   passo('Lançando no Bling…');
   // fatura unida com CT-es de categorias diferentes (venda + compra): uma conta no Bling por categoria; o boleto continua um só
-  var un0=(FRT.desp[id]&&FRT.desp[id].uniao)||[],gr0={};
-  un0.forEach(function(u){var c0=u.cat||f.categoria||'';gr0[c0]=Math.round(((gr0[c0]||0)+Number(u.valor||0))*100)/100;});
-  var cats0=Object.keys(gr0),grupos=null;
-  if(un0.length&&cats0.length>1){
-    var soma0=Math.round(cats0.reduce(function(a,k){return a+gr0[k];},0)*100)/100;
+  var un0=(FRT.desp[id]&&FRT.desp[id].uniao)||[],grupos=null;
+  if(un0.length>1){
+    var semC=un0.filter(function(u){return !frtUniaoCatDe(u);});
+    if(semC.length)throw new Error('Escolha a conta do Bling (venda ou compra) do CT-e '+semC.map(function(u){return u.cte||'?';}).join(', ')+' em "Fretes unidos nesta fatura". Cada frete é lançado separado, com a sua categoria.');
+    var soma0=Math.round(un0.reduce(function(a,u){return a+Number(u.valor||0);},0)*100)/100;
     if(Math.abs(soma0-Number(f.valor))>0.02)throw new Error('A soma dos CT-es unidos (R$ '+frtMoney(soma0)+') não bate com o valor da fatura (R$ '+frtMoney(f.valor)+'). Confira a união ou o valor de cada CT-e antes de lançar.');
-    if(Number(f.parcelas)>1)throw new Error('Fatura com CT-es de venda e compra não pode ser parcelada aqui. Lance em 1 parcela.');
+    if(Number(f.parcelas)>1)throw new Error('Fatura unida não pode ser parcelada aqui. Lance em 1 parcela.');
     grupos=[];
-    for(var gi=0;gi<cats0.length;gi++){var ck=cats0[gi];passo('Lançando conta '+(gi+1)+' de '+cats0.length+' no Bling…');
-      var rg=await frtBling('lancar',{idContato:f.contato.id,contato:f.contato.nome,valor:gr0[ck],vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
-        historico:(f.historico?f.historico+' · ':'')+(String(ck)===FRT_CAT_VENDA?'Frete de venda':String(ck)===FRT_CAT_COMPRA?'Frete de compra':'Frete')+' (boleto unido R$ '+frtMoney(f.valor)+')',numeroDocumento:f.numeroDocumento,categoria:ck,portador:f.contaId,forma:f.formaId,parcelas:1});
-      grupos.push({cat:ck,valor:gr0[ck],blingId:String(rg.id||'')});}
+    for(var gi=0;gi<un0.length;gi++){var uu=un0[gi],ck=frtUniaoCatDe(uu);passo('Lançando frete '+(gi+1)+' de '+un0.length+' no Bling…');
+      var rg=await frtBling('lancar',{idContato:f.contato.id,contato:f.contato.nome,valor:Number(uu.valor),vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
+        historico:(f.historico?f.historico+' · ':'')+(ck===FRT_CAT_VENDA?'Frete de venda':'Frete de compra')+(uu.nf?' NF '+uu.nf:'')+(uu.cte?' CT-e '+uu.cte:'')+' (boleto unido R$ '+frtMoney(f.valor)+')',numeroDocumento:uu.nf||f.numeroDocumento,categoria:ck,portador:f.contaId,forma:f.formaId,parcelas:1});
+      grupos.push({cat:ck,valor:Number(uu.valor),blingId:String(rg.id||''),nf:uu.nf||'',cte:uu.cte||''});}
   }
   var r=grupos?{id:grupos[0].blingId}:await frtBling('lancar',{idContato:f.contato.id,contato:f.contato.nome,valor:f.valor,vencimento:f.vencimento,emissao:f.emissao,competencia:f.competencia,
     historico:f.historico,numeroDocumento:f.numeroDocumento,categoria:f.categoria,portador:f.contaId,forma:f.formaId,parcelas:f.parcelas});
@@ -9199,7 +9199,7 @@ function frtHtmlFormCard(f,mob,ext){
    '<div class="fin-sec"><p class="fin-st">Pagamento</p><div class="fin-g">'+
     '<div class="fin-f fin-c3"><label for="fForma">Forma de pagamento '+(f.incertos&&!f.formaId?'<span class="fin-tag unc">escolher</span>':'')+'</label><select id="fForma">'+frtOpts(finFormasPagar(frtListas(),f.formaId),f.formaId,'Selecione')+'</select></div>'+
     '<div class="fin-f fin-c3"><label for="fConta">Conta financeira</label><select id="fConta">'+frtOpts(frtListas().contas,f.contaId,'Selecione')+'</select></div>'+
-    '<div class="fin-f fin-c4"><label for="fCat">Categoria'+(catSug&&String(catSug)===String(f.categoria)?' <span class="fin-tag" id="fCatTag">última usada com este fornecedor</span>':'')+'</label><select id="fCat">'+frtOptsCat(f.categoria)+'</select></div>'+
+    '<div class="fin-f fin-c4"><label for="fCat">Categoria'+(catSug&&String(catSug)===String(f.categoria)?' <span class="fin-tag" id="fCatTag">última usada com este fornecedor</span>':'')+'</label><select id="fCat">'+frtOptsCat(f.categoria)+'</select>'+((FRT.desp[FRT.sel]&&(FRT.desp[FRT.sel].uniao||[]).length>1)?'<span class="fin-mu" style="color:#92400e">🔗 Fatura unida: no Bling cada frete vai separado, com a categoria escolhida em "Fretes unidos nesta fatura". Esta categoria não é usada nesses lançamentos.</span>':'')+'</div>'+
     '<div class="fin-f fin-c2" id="fParcW"'+(frtEhCredito(f.formaId)?'':' hidden')+'><label for="fParc">Parcelas</label><input class="fin-in" id="fParc" type="number" min="1" max="24" value="'+(f.parcelas||1)+'"></div></div></div>'+
    '<div class="fin-sec"><p class="fin-st">Valores e datas</p><div class="fin-g">'+
     '<div class="fin-f fin-c2"><label for="fValor">Valor (R$) '+tag('valor_total')+'</label><input class="fin-in fin-money'+rd()+'" id="fValor" inputmode="decimal" value="'+frtEsc(f.valor>0?frtMoney(f.valor):'')+'" placeholder="0,00"></div>'+
@@ -9262,6 +9262,10 @@ function frtBindConferencia(){
       await frtFb('fretesFotos/'+id,{method:'PUT',body:fts});FRT.form=null;frtLerDespesa(id,fts,FRT.desp[id].obs);}catch(e){FRT.msg='Não consegui girar: '+e.message;FRT.msgTipo='err';frtDraw();}};
   var vt=frtEl('fVoltar');if(vt)vt.onclick=function(){FRT.revisao=null;frtDraw();};
   var un=frtEl('fUnir');if(un)un.onclick=frtUnirFatura;var du=frtEl('fDesUniao');if(du)du.onclick=frtDesfazerUniao;
+  FRT.root.querySelectorAll('select[data-uncat2]').forEach(function(sl){sl.onchange=async function(){var id=FRT.sel,d=FRT.desp[id],i=+sl.dataset.uncat2;if(!d||!d.uniao||!d.uniao[i])return;
+    var un=d.uniao.map(function(u){return Object.assign({},u);});un[i].cat=sl.value||'';
+    try{await frtFb('fretes/'+id,{method:'PATCH',body:{uniao:un}});d.uniao=un;FRT.msg='Conta no Bling do CT-e '+(un[i].cte||'?')+': '+(sl.value===FRT_CAT_VENDA?'frete de venda':sl.value===FRT_CAT_COMPRA?'frete de compra':'(sem escolha)')+'.';FRT.msgTipo='ok';}
+    catch(e){FRT.msg='Não consegui gravar a categoria: '+e.message;FRT.msgTipo='err';}frtDraw();};});
   FRT.root.querySelectorAll('#frtUniao select,#frtUniao input').forEach(function(el){el.addEventListener('input',frtUniaoPrev);el.addEventListener('change',frtUniaoPrev);});frtUniaoPrev();
   var sd=frtEl('fSemDoc');if(sd)sd.onchange=function(){if(FRT.form)FRT.form.semDoc=sd.checked;var dd=FRT.desp[FRT.sel];if(dd)dd.semDoc=sd.checked;frtFb('fretes/'+FRT.sel,{method:'PATCH',body:{semDoc:sd.checked?true:null,atualizadoEm:Date.now()}}).catch(function(){});};
   var la=frtEl('fLancar');if(la)la.onclick=frtLancar;
@@ -9271,6 +9275,9 @@ function frtBindConferencia(){
 
 // ---------- Unir fretes: a transportadora juntou 2+ CT-es em uma só fatura/boleto ----------
 // O boleto é lançado UMA vez (valor da fatura); cada cotação recebe o valor do próprio CT-e (alimenta o Ranking).
+function frtCatValida(c){c=String(c||'');return c===FRT_CAT_VENDA||c===FRT_CAT_COMPRA;}
+// categoria que o frete unido leva no Bling: a escolhida na união, senão a do próprio lançamento/cotação
+function frtUniaoCatDe(u){var x=FRT.desp[u&&u.cotDocId]||{};return frtCatValida(u&&u.cat)?String(u.cat):((u&&!u.novo&&frtCatValida(x.categoria))?String(x.categoria):'');}
 function frtUniaoCands(d){
   var raiz=function(x){return frtDig(x&&x.doc).slice(0,8);};
   var meu=raiz(d.fornecedor)||raiz(d.contato),nm=frtNormNome((d.fornecedor&&d.fornecedor.nome)||(d.contato&&d.contato.nome)).split(' ')[0];
@@ -9313,7 +9320,9 @@ function frtHtmlUniao(f){
   var ctes=(f.fatura&&f.fatura.ctes)||[];if(!ctes.length||(d.origem==='cotacao'&&ctes.length<2))return '';
   if(d.uniao&&d.uniao.length){
     var h='<div class="fin-sec" id="frtUniao"><p class="fin-st">🔗 Fretes unidos nesta fatura</p>'+d.uniao.map(function(u){var df=Math.round((u.valor-u.cotado)*100)/100;
-      return '<div class="fin-mu" style="color:#111">'+(u.cotacaoId?'Cotação':'Documento')+' <b>'+frtEsc(u.cotacaoId||('CT-e '+(u.cte||'?')))+'</b> · CT-e '+frtEsc(u.cte||'?')+(u.nf?' · NF '+frtEsc(u.nf):'')+': R$ '+frtMoney(u.cotado)+' → <b>R$ '+frtMoney(u.valor)+'</b> '+(df?'<span style="color:'+(df>0?'#b91c1c':'#15803d')+'">('+(df>0?'+':'−')+'R$ '+frtMoney(Math.abs(df))+')</span>':'<span>(igual)</span>')+'</div>';}).join('')+
+      return '<div class="fin-mu" style="color:#111">'+(u.cotacaoId?'Cotação':'Documento')+' <b>'+frtEsc(u.cotacaoId||('CT-e '+(u.cte||'?')))+'</b> · CT-e '+frtEsc(u.cte||'?')+(u.nf?' · NF '+frtEsc(u.nf):'')+': R$ '+frtMoney(u.cotado)+' → <b>R$ '+frtMoney(u.valor)+'</b> '+(df?'<span style="color:'+(df>0?'#b91c1c':'#15803d')+'">('+(df>0?'+':'−')+'R$ '+frtMoney(Math.abs(df))+')</span>':'<span>(igual)</span>')+
+        '<div style="margin:2px 0 6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="fin-mu">Conta no Bling (lançada separada):</span><select class="fin-in" data-uncat2="'+d.uniao.indexOf(u)+'" style="width:auto;padding:2px 6px"'+(d.status==='lancado'?' disabled':'')+'>'+
+        '<option value="">— escolher —</option><option value="'+FRT_CAT_VENDA+'"'+(frtUniaoCatDe(u)===FRT_CAT_VENDA?' selected':'')+'>Frete de venda</option><option value="'+FRT_CAT_COMPRA+'"'+(frtUniaoCatDe(u)===FRT_CAT_COMPRA?' selected':'')+'>Frete de compra</option></select>'+(frtUniaoCatDe(u)?'':'<b style="color:#b91c1c;font-size:12px">falta escolher</b>')+'</div></div>';}).join('')+
       (d.status==='lancado'?'':'<div class="fin-act" style="margin-top:8px"><button type="button" class="fin-btn" id="fDesUniao">Desfazer união</button></div><p class="fin-mu">Ao lançar esta fatura no Bling, as cotações acima ficam como lançadas com o valor do CT-e.</p>')+'</div>';
     return h;
   }
@@ -9326,7 +9335,7 @@ function frtHtmlUniao(f){
       '<div style="font-size:12px"><b>CT-e '+frtEsc(ct.numero||'?')+'</b>'+(ct.nf?' · NF '+frtEsc(ct.nf):'')+'<br><span class="fin-mu">'+frtEsc(String(ct.destinatario||'').replace(/^\d{14}\s*/,''))+'</span></div>'+
       '<select class="fin-in" data-un="'+i+'"><option value="">— não unir —</option><option value="__novo"'+(sug[i]==='__novo'?' selected':'')+'>➕ Cadastrar este CT-e como lançamento novo</option>'+cands.map(function(c){return '<option value="'+frtEsc(c.k)+'"'+(sug[i]===c.k?' selected':'')+'>'+frtEsc(c.ehCot?c.cotacaoId:(c.cteNum?'CT-e '+c.cteNum:'Documento'))+(c.eu?' (este doc)':'')+' · R$ '+frtMoney(c.cotado)+' · '+frtEsc(String(c.transp||'').split(' ').slice(0,2).join(' '))+(c.cli?' · '+frtEsc(c.cli.slice(0,28)):(c.cidade?' · '+frtEsc(c.cidade):''))+'</option>';}).join('')+'</select>'+
       '<input class="fin-in fin-money" data-unv="'+i+'" inputmode="decimal" value="'+frtEsc(ct.valor>0?frtMoney(ct.valor):'')+'" placeholder="valor CT-e"></div>'+
-      '<div class="fin-mu" style="margin:-2px 0 0;display:flex;gap:6px;align-items:center">Conta no Bling: <select class="fin-in" data-uncat="'+i+'" style="width:auto;padding:2px 6px"><option value="">igual à fatura</option><option value="'+FRT_CAT_VENDA+'">Frete de venda</option><option value="'+FRT_CAT_COMPRA+'">Frete de compra</option></select></div>'+
+      '<div class="fin-mu" style="margin:-2px 0 0;display:flex;gap:6px;align-items:center">Conta no Bling: <select class="fin-in" data-uncat="'+i+'" style="width:auto;padding:2px 6px"><option value="">— escolher (venda ou compra) —</option><option value="'+FRT_CAT_VENDA+'">Frete de venda</option><option value="'+FRT_CAT_COMPRA+'">Frete de compra</option></select> <span class="fin-mu">(vai separado no Bling, com esta categoria)</span></div>'+
       '<div class="fin-mu" data-unp="'+i+'" style="margin:0 0 6px"></div>';
   });
   h2+='<div class="fin-act" style="margin-top:8px"><button type="button" class="fin-btn pri" id="fUnir">Unir e gravar valores</button></div></div>';
@@ -9354,6 +9363,8 @@ async function frtUnirFatura(){
   var rep=esc.some(function(e){if(usados[e.c.k])return true;usados[e.c.k]=1;return false;});
   if(rep){FRT.msg='A mesma cotação foi escolhida em dois CT-es.';FRT.msgTipo='warn';frtDraw();return;}
   if(!esc.length){FRT.msg='Escolha pelo menos uma cotação para unir.';FRT.msgTipo='warn';frtDraw();return;}
+  var semCat=esc.filter(function(e){return !frtCatValida(e.cat);});
+  if(semCat.length){FRT.msg='Escolha a conta do Bling (frete de venda ou de compra) de cada frete: CT-e '+semCat.map(function(e){return e.ct.numero||'?';}).join(', ')+'. Cada um é lançado separado, com a sua categoria.';FRT.msgTipo='warn';frtDraw();return;}
   var tot=Math.round(esc.reduce(function(a,e){return a+e.v;},0)*100)/100;
   if(!confirm('Unir '+esc.length+' cotação(ões) a esta fatura?\n\n'+esc.map(function(e){return (e.c.novo?'CADASTRAR CT-e '+(e.ct.numero||'?')+': R$ '+frtMoney(e.v):frtUniaoRot(e.c)+': R$ '+frtMoney(e.c.cotado)+' → R$ '+frtMoney(e.v));}).join('\n')+'\n\nSoma dos CT-es: R$ '+frtMoney(tot)+(d.fatura&&d.fatura.valor?' (fatura: R$ '+frtMoney(d.fatura.valor)+')':'')+'\n\nO boleto será lançado uma vez só.'))return;
   var por=(typeof STATE!=='undefined'&&STATE.usuarioLogado)||'',uniao=[];
