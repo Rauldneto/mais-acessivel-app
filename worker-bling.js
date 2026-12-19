@@ -3839,7 +3839,7 @@ async function pagarConciliar(env, de, ate, mes) {
     }
   } catch (e) {}
   // 2c) Boleto unido (POST /pagar/grupo): um débito do banco com o valor TOTAL das contas do grupo vira um débito por conta, já
-  //     ligado a ela. Só se as contas ainda existirem no período e ninguém já tiver ligado/ignorado esse débito.
+  //     ligado a ela, SEM baixa automática (o Raul baixa agrupado no Bling). Só se as contas ainda existirem no período e ninguém já tiver ligado/ignorado esse débito.
   try {
     const grupos = (await env.BLING_KV.get('pagar:grupos', 'json')) || [];
     for (const g of grupos) {
@@ -3850,8 +3850,8 @@ async function pagarConciliar(env, de, ate, mes) {
       const alvos = debitos.filter(x => !x.ignorado && !x.vinculo && !x.lancado && x.tipo !== 'credito' && x.tipo !== 'transf' && Math.abs(r2(x.valor) - total) <= 0.01 && perto(x));
       if (alvos.length !== 1) continue;   // 0 = banco ainda não debitou; 2+ = ambíguo, o Raul decide na tela
       const x = alvos[0], pos = debitos.indexOf(x);
-      const filhos = g.ids.map((i, k) => Object.assign({}, x, { valor: contas[String(i)].valor, vinculo: String(i), auto: 1, forte: true, chave: x.chave + '#g' + (k + 1),
-        grupoBoleto: { total, partes: g.ids.length, parte: k + 1 }, compl: (x.compl ? x.compl + ' | ' : '') + 'Boleto unido R$ ' + total.toFixed(2).replace('.', ',') + ' (' + (k + 1) + '/' + g.ids.length + ')' }));
+      const filhos = g.ids.map((i, k) => Object.assign({}, x, { valor: contas[String(i)].valor, vinculo: String(i), forte: false, agrupar: true, chave: x.chave + '#g' + (k + 1),
+        grupoBoleto: { total, partes: g.ids.length, parte: k + 1 }, compl: (x.compl ? x.compl + ' | ' : '') + 'Boleto unido R$ ' + total.toFixed(2).replace('.', ',') + ' (' + (k + 1) + '/' + g.ids.length + ') - baixar as ' + g.ids.length + ' contas JUNTAS no Bling (Baixar selecionados > Lançamento agrupado, sem categoria)' }));
       debitos.splice(pos, 1, ...filhos);
     }
   } catch (e) {}
@@ -3885,7 +3885,7 @@ async function pagarConciliar(env, de, ate, mes) {
       const c = contas[x.vinculo]; usadas.add(String(x.vinculo));
       x.conta = c || { id: x.vinculo, fornecedor: 'Conta ' + x.vinculo, situacao: 0 };
       x.status = c && c.situacao === 2 ? 'ok' : c && [1, 3].includes(c.situacao) ? 'baixar' : 'ok';
-      x.motivo = x.auto ? 'baixado automático pelo app (ligação segura)' : 'vinculado no app'; continue;
+      x.motivo = x.grupoBoleto ? 'BOLETO UNIDO R$ ' + x.grupoBoleto.total.toFixed(2).replace('.', ',') + ' (' + x.grupoBoleto.partes + ' contas): o app não baixa sozinho. No Bling, selecione as ' + x.grupoBoleto.partes + ' contas e baixe com Lançamento agrupado, sem categoria' : x.auto ? 'baixado automático pelo app (ligação segura)' : 'vinculado no app'; continue;
     }
     if (x.lancado) { x.status = 'ok'; x.motivo = 'lançado pelo app (conta ' + x.lancado + ')'; continue; }
     const cands = lc.filter(c => !usadas.has(String(c.id))).map(c => ({ c, s: pontuar(x, c) })).filter(o => o.s && o.s.p >= 40).sort((a, b) => b.s.p - a.s.p);

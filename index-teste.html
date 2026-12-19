@@ -8877,8 +8877,9 @@ async function frtLancarCore2(id,f,passo){
 async function frtBaixarCore(id,data){
   var d=FRT.desp[id];if(!d||!d.blingId)throw new Error('Este frete ainda não foi lançado no Bling.');
   if(d.baixadoEm)return;
-  try{if(d.grupos&&d.grupos.length>1){for(var gb=0;gb<d.grupos.length;gb++){var g=d.grupos[gb];await frtBling('baixar',{id:g.blingId,data:data||d.emissao||d.vencimento,portador:d.contaId,categoria:g.cat||d.categoria,valor:g.valor,historico:d.historico});}}
-    else await frtBling('baixar',{id:d.blingId,data:data||d.emissao||d.vencimento,portador:d.contaId,categoria:d.categoria,valor:d.valor,historico:d.historico});}
+  if(d.grupos&&d.grupos.length>1)throw new Error('BOLETO UNIDO ('+d.grupos.length+' contas, total R$ '+Number(d.valor||0).toFixed(2).replace('.',',')+'): o app não baixa sozinho. No Bling, em Contas a pagar, selecione as '+d.grupos.length+' contas, clique em Baixar selecionados, ligue Lançamento agrupado e NÃO informe categoria (cada conta mantém a sua).');
+  try{
+    await frtBling('baixar',{id:d.blingId,data:data||d.emissao||d.vencimento,portador:d.contaId,categoria:d.categoria,valor:d.valor,historico:d.historico});}
   catch(e){var p0=(d.pendencias||[]).filter(function(x){return x!=='Dar baixa no Bling';}).concat(['Dar baixa no Bling']);
     await frtFb('fretes/'+id,{method:'PATCH',body:{pendencias:p0,baixaErro:e.message}}).catch(function(){});d.pendencias=p0;d.baixaErro=e.message;throw e;}
   var p=(d.pendencias||[]).filter(function(x){return x!=='Dar baixa no Bling';});
