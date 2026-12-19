@@ -9118,7 +9118,7 @@ function frtUniaoResumo(d,destaque){
 }
 function frtHtmlListaItens(lista){
   lista=lista||frtLista('pendvis');
-  var _q=(FRT.busca||'').trim();if(_q){var _tot=lista.length;lista=lista.filter(function(d){return frtBuscaBate(d,_q);});if(!lista.length)return '<div class="fin-empty"><b>Nada encontrado</b>Nenhum dos '+_tot+' itens bate com "'+frtEsc(_q)+'".</div>';}
+  var _q=(FRT.buscaTxt||'').trim();if(_q){var _tot=lista.length;lista=lista.filter(function(d){return frtBuscaBate(d,_q);});if(!lista.length)return '<div class="fin-empty"><b>Nada encontrado</b>Nenhum dos '+_tot+' itens bate com "'+frtEsc(_q)+'".</div>';}
   if(!lista.length)return '<div class="fin-empty"><b>Nenhuma pendência</b>Fretes enviados pelo celular aparecem aqui para conferir.</div>';
   return lista.map(function(d){
     var lendo=d.status==='lendo'||FRT.lendo[d.id];var lan=d.status==='lancado';
@@ -9161,7 +9161,7 @@ function frtCatSugerida(d,eu){var ks=frtChavesForn(d);if(!ks.length)return '';
 function frtHtmlConferencia(){
   var ext=frtExtOk();
   var h=frtConfHtml()+(ext&&!frtExtDupOk()?'<div class="fin-msg err"><b>Atualize a extensão para a versão 2.0.5</b> (botão 🧩 Extensão no topo). Sem ela o app não enxerga contas já pagas no Bling e o lançamento fica bloqueado.</div>':'')+(ext?'':'<div class="fin-msg warn">Para lançar no Bling, use o app no computador com a extensão Mais Acessível — Vendas e Atendimento'+(frtExtVer()?' (este tem a v'+frtEsc(frtExtVer())+')':'')+'. Baixe pelo botão 🧩 Extensão no topo e atualize a pasta.</div>');
-  h+='<div class="fin-cols"><div><div class="fin-h" style="margin-top:0">Para conferir</div><div style="display:flex;gap:6px;margin-bottom:4px"><select class="fin-in" id="frtBuscaCampo" style="width:auto" title="Buscar em">'+[['tudo','Tudo'],['nf','NF'],['valor','Valor'],['transp','Transportadora'],['cte','CT-e'],['cliente','Cliente']].map(function(o){return '<option value="'+o[0]+'"'+((FRT.buscaCampo||'tudo')===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select><input type="search" class="fin-in" id="frtBusca" placeholder="Ex.: 4555  ·  para juntar: 4555 + 4556" value="'+frtEsc(FRT.busca||'')+'" style="flex:1;min-width:0"></div><div id="frtBuscaNota"></div><div style="margin-bottom:6px"></div><div class="fin-list" id="frtPendList">'+frtHtmlListaItens()+'</div>'+
+  h+='<div class="fin-cols"><div><div class="fin-h" style="margin-top:0">Para conferir</div><div style="display:flex;gap:6px;margin-bottom:4px"><select class="fin-in" id="frtBuscaCampo" style="width:auto" title="Buscar em">'+[['tudo','Tudo'],['nf','NF'],['valor','Valor'],['transp','Transportadora'],['cte','CT-e'],['cliente','Cliente']].map(function(o){return '<option value="'+o[0]+'"'+((FRT.buscaCampo||'tudo')===o[0]?' selected':'')+'>'+o[1]+'</option>';}).join('')+'</select><input type="search" class="fin-in" id="frtBusca" placeholder="Ex.: 4555  ·  para juntar: 4555 + 4556" value="'+frtEsc(FRT.buscaTxt||'')+'" style="flex:1;min-width:0"></div><div id="frtBuscaNota"></div><div style="margin-bottom:6px"></div><div class="fin-list" id="frtPendList">'+frtHtmlListaItens()+'</div>'+
     '<p class="fin-mu" style="margin-top:10px">Também dá para enviar daqui: <button type="button" class="fin-sw" id="frtIrCap">anexar documento</button></p></div><div id="frtForm">';
   var f=FRT.sel&&FRT.desp[FRT.sel]?frtFormAtual():null;
   if(!f){h+='<div class="fin-empty"><b>Escolha um frete</b>Clique em um item da lista para conferir e lançar.</div></div></div>';return h;}
@@ -9219,7 +9219,7 @@ function frtHtmlFormCard(f,mob,ext){
 function frtBindConferencia(){
   frtBindBuscaLivre();
   FRT.root.querySelectorAll('[data-dup]').forEach(function(b){b.onclick=function(e){e.preventDefault();if(FRT.form&&FRT.form._editado)frtSalvarForm(true);if(FRT.mob)frtMobAbrir(b.dataset.dup);else frtAbrir(b.dataset.dup);};});
-  var bq=frtEl('frtBusca');if(bq)bq.addEventListener('input',function(){FRT.busca=bq.value;frtAplicaBusca();});var bc=frtEl('frtBuscaCampo');if(bc)bc.addEventListener('change',function(){FRT.buscaCampo=bc.value;frtAplicaBusca();});
+  var bq=frtEl('frtBusca');if(bq)bq.addEventListener('input',function(){FRT.buscaTxt=bq.value;frtAplicaBusca();});var bc=frtEl('frtBuscaCampo');if(bc)bc.addEventListener('change',function(){FRT.buscaCampo=bc.value;frtAplicaBusca();});
   frtBindLista();var cf=frtEl('frtConfNovo');if(cf)cf.onclick=frtConferirTudo;var ic=frtEl('frtIrCap');if(ic)ic.onclick=function(){FRT.tela='captura';frtDraw();};
   if(!FRT.sel||!frtEl('fNome'))return;var f=FRT.form;
   if(f.nFotos)frtVerFotos(FRT.sel,frtEl('frtFotos'));
@@ -9461,7 +9461,7 @@ function frtUniaoRefazer(){
 // aplica a busca; com "A + B" marca sozinho as 2 cotações e liga aos CT-es da fatura aberta
 function frtAplicaBusca(){
   var l=frtEl('frtPendList');if(l){l.innerHTML=frtHtmlListaItens();frtBindLista();}
-  var nota=frtEl('frtBuscaNota');if(!nota)return;var partes=frtBuscaPartes(FRT.busca),campo=FRT.buscaCampo||'tudo';nota.innerHTML='';
+  var nota=frtEl('frtBuscaNota');if(!nota)return;var partes=frtBuscaPartes(FRT.buscaTxt),campo=FRT.buscaCampo||'tudo';nota.innerHTML='';
   if(partes.length<2)return;
   var itens=frtLista('pend').filter(function(d){return d.origem==='cotacao';}),achou=[],usados={},faltou=[];
   partes.forEach(function(pt){var it=itens.filter(function(d){return !usados[d.id]&&frtBuscaUma(d,pt,campo);})[0];if(it){usados[it.id]=1;achou.push(it);}else faltou.push(pt);});
