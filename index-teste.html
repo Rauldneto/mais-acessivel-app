@@ -8062,7 +8062,7 @@ function frtCarregar(silencioso){
 }
 function frtEditando(){var a=document.activeElement;return !!(a&&FRT.root&&FRT.root.contains(a)&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
 function frtSalvarCfg(){return frtFb('config',{method:'PUT',body:frtCfg()});}
-function frtLista(status){return Object.keys(FRT.desp).map(function(k){return Object.assign({id:k},FRT.desp[k]);}).filter(function(d){return status==='lancado'?d.status==='lancado':(d.status!=='lancado'&&d.status!=='unido');})
+function frtLista(status){return Object.keys(FRT.desp).map(function(k){return Object.assign({id:k},FRT.desp[k]);}).filter(function(d){return status==='lancado'?d.status==='lancado':status==='pendvis'?d.status!=='lancado':(d.status!=='lancado'&&d.status!=='unido');})
   .sort(function(a,b){return status==='lancado'?(b.lancadoEm||0)-(a.lancadoEm||0):(b.criadoEm||0)-(a.criadoEm||0);});}
 
 // ---------- imagens ----------
@@ -9119,18 +9119,28 @@ function frtChips(d){
   if(d.contato)h+='<span class="fin-chip ok">no Bling: '+frtEsc(d.contato.nome)+'</span>';else if(d.fornChecado&&!(d.fornCand&&d.fornCand.length))h+='<span class="fin-chip">fornecedor novo (será cadastrado)</span>';
   return h+frtDupHtml(d.id,true);
 }
+// Resumo da união: "Fatura unida R$ 792,85 = NF 4113 R$ 92,85 + NF 4773 R$ 700,00" (serve para a lista, os Lançados e a janela)
+function frtUniaoResumo(d,destaque){
+  var F=(d&&d.uniao&&d.uniao.length)?d:(d&&d.uniaoFatura&&FRT.desp[d.uniaoFatura.id]);if(!F||!F.uniao||!F.uniao.length)return '';
+  var partes=F.uniao.map(function(u){return (u.nf?'NF '+u.nf:(u.cte?'CT-e '+u.cte:'frete'))+' <b>R$ '+frtMoney(u.valor)+'</b>';}).join(' + ');
+  var tot=F.fatura&&F.fatura.valor>0?F.fatura.valor:F.uniao.reduce(function(a,u){return a+(Number(u.valor)||0);},0);
+  return '<span class="m" style="display:block;background:#fff4c2;border:1px solid #e6c84a;border-radius:6px;padding:3px 6px;margin-top:3px;color:#5c4a00;font-size:12px;line-height:1.35;white-space:normal">🔗 '+(destaque||'Unidos na mesma fatura')+' (R$ '+frtMoney(tot)+'): '+partes+'</span>';
+}
 function frtHtmlListaItens(lista){
-  lista=lista||frtLista('pend');
+  lista=lista||frtLista('pendvis');
   var _q=(FRT.busca||'').trim();if(_q){var _tot=lista.length;lista=lista.filter(function(d){return frtBuscaBate(d,_q);});if(!lista.length)return '<div class="fin-empty"><b>Nada encontrado</b>Nenhum dos '+_tot+' itens bate com "'+frtEsc(_q)+'".</div>';}
   if(!lista.length)return '<div class="fin-empty"><b>Nenhuma pendência</b>Fretes enviados pelo celular aparecem aqui para conferir.</div>';
   return lista.map(function(d){
     var lendo=d.status==='lendo'||FRT.lendo[d.id];var lan=d.status==='lancado';
     var cls='fin-it'+(FRT.sel===d.id?' on':'')+(lendo?' lendo':(lan?' lancpend':(!frtPendencias(d).length?' pronto':'')));
     var nome=(d.contato&&d.contato.nome)||(d.fornecedor&&d.fornecedor.nome)||(lendo?'Lendo documento…':'Transportadora não identificada');
-    var mk=(d.origem==='cotacao'&&!lan)?'<span class="frt-mk" data-mk="'+d.id+'" title="Marcar para unir a uma fatura" style="float:right;font-size:18px;line-height:1;cursor:pointer;padding:0 4px">'+((FRT.marcados&&FRT.marcados[d.id])?'☑':'☐')+'</span>':'';
-    return '<button type="button" class="'+cls+'" data-id="'+d.id+'">'+mk+'<span class="t">'+frtEsc(nome)+'</span><span class="v">'+(d.valor>0?'R$ '+frtMoney(d.valor):'')+'</span>'+
+    var uni=d.status==='unido'&&d.uniaoFatura&&d.uniaoFatura.id&&FRT.desp[d.uniaoFatura.id];   // frete unido: continua na lista com o valor dele; ao clicar abre a fatura
+    var alvo=uni?d.uniaoFatura.id:d.id;if(uni)cls='fin-it'+(FRT.sel===alvo?' on':'');
+    var vMostra=(d.uniao&&d.uniao.length&&d.valorUniao>0)?d.valorUniao:d.valor;
+    var mk=(d.origem==='cotacao'&&!lan&&!uni)?'<span class="frt-mk" data-mk="'+d.id+'" title="Marcar para unir a uma fatura" style="float:right;font-size:18px;line-height:1;cursor:pointer;padding:0 4px">'+((FRT.marcados&&FRT.marcados[d.id])?'☑':'☐')+'</span>':'';
+    return '<button type="button" class="'+cls+'" data-id="'+alvo+'">'+mk+'<span class="t">'+frtEsc(nome)+'</span><span class="v">'+(vMostra>0?'R$ '+frtMoney(vMostra):'')+'</span>'+
       '<span class="m">'+frtEsc(frtBr(d.emissao))+(d.formaId?' · '+frtEsc(frtFormaNome(d.formaId)):'')+(d.criadoPor?' · '+frtEsc(d.criadoPor):'')+'</span>'+
-      '<span class="m">'+frtChips(d)+'</span></button>';
+      (uni?'':'<span class="m">'+frtChips(d)+'</span>')+((uni||(d.uniao&&d.uniao.length))?frtUniaoResumo(d,uni?'Vai junto na fatura':'Fatura unida'):'')+'</button>';
   }).join('');
 }
 function frtBindLista(){FRT.root.querySelectorAll('.fin-it[data-id]').forEach(function(b){b.onclick=function(){if(FRT.form&&FRT.form._editado)frtSalvarForm(true);frtAbrir(b.dataset.id);};});
@@ -9482,7 +9492,7 @@ function frtHtmlLancados(){
   if(!L.length)return '<div class="fin-empty"><b>Nada lançado ainda</b>Os fretes enviados ao Bling ficam listados aqui.</div>';
   var ne=frtLista('lancado').filter(function(d){return !d.emailEm;}).length;
   return (ne?'<div class="fin-msg warn" style="justify-content:space-between;align-items:center"><span>📧 '+ne+(ne>1?' fretes lançados ainda não foram enviados':' frete lançado ainda não foi enviado')+' à contabilidade.</span><button type="button" class="fin-btn sm pri" id="frtEmTodos"'+(frtEmailPronto()?'':' disabled title="Configure o envio em Configurações"')+'>Enviar todos</button></div>':'')+'<div class="fin-card" style="overflow-x:auto"><table class="fin-tbl"><tr><th>Lançado em</th><th>Transportadora</th><th>Forma</th><th>Vencimento</th><th style="text-align:right">Valor</th><th>ID Bling</th><th>Pago</th><th>Contabilidade</th><th>Pendência</th><th></th></tr>'+
-    L.map(function(d){var p=frtLancadoPend(d);return '<tr'+(p?' data-lp="'+frtEsc(d.id)+'" style="cursor:pointer" title="Abrir para completar"':'')+'><td>'+new Date(d.lancadoEm).toLocaleDateString('pt-BR')+'</td><td>'+frtEsc((d.contato&&d.contato.nome)||'')+'</td><td>'+frtEsc(frtFormaNome(d.formaId))+'</td><td>'+frtBr(d.vencimento)+'</td><td class="n">'+frtMoney(d.valor)+'</td><td>'+frtEsc(d.blingId||'')+'</td><td>'+(d.baixadoEm?'<span class="fin-chip ok">pago '+frtBr(d.baixaData)+'</span>':(d.parcelas>1?'<span class="fin-mu">parcelado</span>':'<button type="button" class="fin-btn sm" data-bx="'+frtEsc(d.id)+'"'+(frtExtBaixaOk()?'':' disabled title="Atualize a extensão para 2.1.2"')+'>💲 Dar baixa</button>'))+'</td><td>'+frtEmailChip(d)+'</td><td>'+(p?'<span class="fin-chip warn">falta: '+frtEsc(d.pendencias.join(', '))+'</span> <button type="button" class="fin-btn sm">Completar</button>':'<span class="fin-chip ok">ok</span>')+'</td><td>'+finDesfazerBtn('frt',d)+'</td></tr>';}).join('')+'</table></div>';
+    L.map(function(d){var p=frtLancadoPend(d);return '<tr'+(p?' data-lp="'+frtEsc(d.id)+'" style="cursor:pointer" title="Abrir para completar"':'')+'><td>'+new Date(d.lancadoEm).toLocaleDateString('pt-BR')+'</td><td>'+frtEsc((d.contato&&d.contato.nome)||'')+frtUniaoResumo(d,'Fatura unida')+'</td><td>'+frtEsc(frtFormaNome(d.formaId))+'</td><td>'+frtBr(d.vencimento)+'</td><td class="n">'+frtMoney(d.valor)+'</td><td>'+frtEsc(d.blingId||'')+'</td><td>'+(d.baixadoEm?'<span class="fin-chip ok">pago '+frtBr(d.baixaData)+'</span>':(d.parcelas>1?'<span class="fin-mu">parcelado</span>':'<button type="button" class="fin-btn sm" data-bx="'+frtEsc(d.id)+'"'+(frtExtBaixaOk()?'':' disabled title="Atualize a extensão para 2.1.2"')+'>💲 Dar baixa</button>'))+'</td><td>'+frtEmailChip(d)+'</td><td>'+(p?'<span class="fin-chip warn">falta: '+frtEsc(d.pendencias.join(', '))+'</span> <button type="button" class="fin-btn sm">Completar</button>':'<span class="fin-chip ok">ok</span>')+'</td><td>'+finDesfazerBtn('frt',d)+'</td></tr>';}).join('')+'</table></div>';
 }
 function frtBindLancados(){
   FRT.root.querySelectorAll('[data-bx]').forEach(function(b){b.onclick=async function(ev){ev.stopPropagation();var id=b.getAttribute('data-bx'),d=FRT.desp[id];if(!d)return;
