@@ -186,11 +186,13 @@ function mostrarCheck(res,tabId,dados,continuar){
 // Assim que o cliente for escolhido na proposta, o colaborador já manda os dados para a Jéssica cadastrar
 // na Baruc; quando for fazer o check, o código da Baruc já voltou.
 function mostrarBaruc(tabId,dados){
+  var _baArgs=[].slice.call(arguments);
   dynamicWrap.innerHTML='<p class="status">⏳ Buscando o cadastro do cliente...</p>';
   chrome.tabs.sendMessage(tabId,{action:'dadosBaruc'},function(r){
     var volta='<button class="btn btn-sec" id="baVoltar">← Voltar</button>';
     if(chrome.runtime.lastError||!r){dynamicWrap.innerHTML='<div class="erro">⚠️ Não consegui ler a página do Bling. Recarregue (F5) e tente de novo.</div>'+volta;}
-    else if(!r.ok){dynamicWrap.innerHTML='<div class="erro">⚠️ '+esc(r.erro||'Falhou')+'</div>'+volta;}
+    else if(!r.ok){dynamicWrap.innerHTML='<div class="erro">⚠️ '+esc(r.erro||'Falhou')+'</div>'+(r.semCadastro?'<button class="btn btn-ok" id="baDeNovo">🔄 Tentar de novo</button>':'')+volta;
+      var dn=document.getElementById('baDeNovo');if(dn)dn.onclick=function(){mostrarBaruc.apply(null,_baArgs);};}
     else{
       var txt=baTexto(r.baruc);
       dynamicWrap.innerHTML='<div class="num" style="font-size:15px;margin-bottom:6px">🏢 Dados para cadastrar na Baruc</div>'+

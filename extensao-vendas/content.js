@@ -288,7 +288,21 @@ async function dadosBaruc() {
       falha = 'resposta sem cadastro';
     } catch (e) { falha = 'sem conexão'; }
   }
-  return { ok: true, baruc: montaBaruc(c, nomeContato), falha: c ? '' : falha };
+  // v3.0.6: se o Bling não achou pelo número (cadastro recém-criado / ainda salvando), procura o cliente pelo NOME
+  if (!c && nomeContato) {
+    try {
+      var sx = await fetch('/Api/v3/contatos/listagem?pagina=1&pesquisa=' + encodeURIComponent(nomeContato), { credentials: 'include', headers: H });
+      var lst = sx.ok ? (((await sx.json()) || {}).data || []) : [];
+      var alvo = (Array.isArray(lst) ? lst : []).filter(function(x) { return norm(x.nome) === norm(nomeContato); });
+      if (alvo.length === 1) {
+        var y = await fetch('/Api/v3/contatos/listagem/' + alvo[0].id, { credentials: 'include', headers: H });
+        var dy = y.ok ? ((await y.json()) || {}).data : null;
+        c = (dy && (dy.id || dy.nome)) ? dy : alvo[0]; // a busca já traz cnpj, fone, celular e e-mail
+      } else if (alvo.length > 1) falha = 'há ' + alvo.length + ' cadastros com esse nome';
+    } catch (e) {}
+  }
+  if (!c) return { ok: false, semCadastro: true, erro: 'O Bling ainda não devolveu o cadastro deste cliente (' + falha + '). Se o cliente acabou de ser cadastrado, salve o cadastro/proposta e clique em 🔄 Tentar de novo.' };
+  return { ok: true, baruc: montaBaruc(c, nomeContato), falha: '' };
 }
 
 // ====================== 📌 CHECK PENDENTE FIXO NO TOPO (v3.0.0) ======================
