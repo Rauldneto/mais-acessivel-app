@@ -19923,6 +19923,15 @@ function impComValoresBling(dd){
     if(wi.length!==(dd.itens||[]).length){dd.fonteValores='extensão';dd.avisoValores='A proposta tem '+wi.length+' itens no Bling e a extensão leu '+(dd.itens||[]).length+'. Salve a proposta e calcule de novo.';return dd;}
     dd.itens.forEach(function(it,k){var x=wi[k];it.qtd=+x.quantidade||0;it.valor=+x.valor||0;it.descPct=+x.desconto||0;if(!it.codigo)it.codigo=x.codigo||'';if(!it.descricao)it.descricao=x.descricao||'';});
     dd.total=+p.total||0;dd.totalProdutos=+p.totalProdutos||0;dd.frete=+p.frete||0;dd.fonteValores='bling';
+    // cliente: se a extensão não trouxe (cadastro novo, leitura falhou), usa nome/CNPJ/UF do servidor
+    var pc=p.cliente||{},cl=dd.cliente=dd.cliente||{};
+    if(pc.uf&&!cl.uf){cl.uf=String(pc.uf).toUpperCase();dd.clienteServidor=true;}
+    if(!cl.nome&&pc.nome)cl.nome=pc.nome;
+    if(!cl.doc&&pc.doc)cl.doc=String(pc.doc).replace(/\D/g,'');
+    if(!cl.municipio&&pc.cidade)cl.municipio=pc.cidade;
+    if(!cl.id&&pc.id)cl.id=String(pc.id);
+    if(!cl.tipo&&cl.doc)cl.tipo=cl.doc.length===11?'F':cl.doc.length===14?'J':'';
+    if(dd.clienteServidor&&!cl.indIe&&!cl.ie)dd.avisoCliente='A extensão não conseguiu ler o cadastro deste cliente no Bling. Nome, CNPJ e estado vieram do servidor, mas não consegui ver se ele é contribuinte do ICMS: confira no cadastro do Bling antes de repassar.';
     return dd;
   }).catch(function(){dd.fonteValores='extensão';return dd;});
 }
@@ -20017,6 +20026,7 @@ function impHtmlResultado(c,d){
     h+='<div class="imp-ban bad"><div class="t">✖ Não sei para qual estado vai</div><div class="s">O cadastro do cliente está sem UF. Corrija o endereço no Bling, salve e calcule de novo.</div></div>';
   }
   (r.avisos||[]).forEach(function(a){h+='<div class="imp-av">⚠️ '+impEsc(a)+'</div>';});
+  if(d.avisoCliente)h+='<div class="imp-av">⚠️ '+impEsc(d.avisoCliente)+'</div>';
   if(d.avisoValores)h+='<div class="imp-av">⚠️ '+impEsc(d.avisoValores)+'</div>';
   if(c.totalAjust)h+='<div class="imp-av">⚠️ O total que veio do Bling ('+impR(c.totalLido)+') não bate com a soma dos itens. Usei a soma dos itens: '+impR(c.total)+'. Confira o total da proposta no Bling.</div>';
   if(c.impN){
