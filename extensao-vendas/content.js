@@ -1089,6 +1089,7 @@ async function finBling(op, d) {
   if (op === 'baixar') return finBaixar(d);
   if (op === 'listas') return finListas();
   if (op === 'difalProposta') return difalProposta(d);
+  if (op === 'difalTela') return difalTela(d);
   return { ok: false, erro: 'Operação desconhecida' };
 }
 
@@ -1138,6 +1139,35 @@ async function difalProduto(it) {
   if (!p) return { achou: false };
   var o = difalAcha(p.tributacao || p, /^origem$/i);
   return { achou: true, origem: o === undefined ? null : parseInt(o, 10), ncm: String(difalAcha(p.tributacao || p, /^ncm$|^classFiscal$/i) || '') };
+}
+// Preenche os preços com DIFAL nos campos da proposta aberta (sem salvar). Confere nº, código e preço atual de cada item.
+function difalFmt(v, casas) { return Number(v).toFixed(casas).replace('.', ','); }
+function difalSetar(el, txt) {
+  var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  el.focus(); set.call(el, txt);
+  ['input', 'keyup', 'change', 'blur'].forEach(function(t) { el.dispatchEvent(new Event(t, { bubbles: true })); });
+}
+async function difalTela(d) {
+  var num = fld('numeroProposta');
+  if (!num) return { ok: false, erro: 'Esta aba não está na tela de edição da proposta. Abra a proposta no Bling (editando) e clique de novo.' };
+  if (d.numero && num.replace(/\D/g, '') !== String(d.numero).replace(/\D/g, '')) return { ok: false, erro: 'A proposta aberta na tela é a Nº ' + num + ', não a Nº ' + d.numero + '.' };
+  var pus = document.querySelectorAll('[name="itens[precounitario][]"]'), cods = document.querySelectorAll('[name="itens[codigo][]"]');
+  var L = d.itens || [], dif = [];
+  L.forEach(function(x) {
+    var el = pus[x.i], cod = cods[x.i] ? String(cods[x.i].value || '').trim() : '';
+    if (!el) { dif.push('item ' + (x.i + 1) + ' não está na tela'); return; }
+    if (x.codigo && cod && cod !== String(x.codigo).trim()) { dif.push('item ' + (x.i + 1) + ': código ' + cod + ' na tela, ' + x.codigo + ' no salvo'); return; }
+    var atual = difalNum(el.value);
+    if (Math.abs(atual - Number(x.antes)) > 0.01) dif.push('item ' + (x.i + 1) + (cod ? ' (' + cod + ')' : '') + ': R$ ' + difalFmt(atual, 2) + ' na tela, R$ ' + difalFmt(x.antes, 2) + ' no salvo');
+  });
+  if (dif.length) return { ok: false, erro: 'A tela tem alterações que ainda não foram salvas (' + dif.slice(0, 3).join('; ') + (dif.length > 3 ? '…' : '') + '). Salve a proposta no Bling, calcule de novo e aplique.' };
+  var n = 0;
+  L.forEach(function(x) {
+    var el = pus[x.i], casas = ((String(el.value).split(',')[1] || '').length) || 2;
+    difalSetar(el, difalFmt(x.valor, Math.max(2, casas))); n++;
+  });
+  await new Promise(function(r) { setTimeout(r, 600); });
+  return { ok: true, alterados: n, totalTela: fld('totalOrcamento') };
 }
 async function difalProposta(d) {
   var id = String(d.id || '').replace(/\D/g, '');

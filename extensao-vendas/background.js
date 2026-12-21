@@ -1006,6 +1006,18 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   (async function() {
     var aba = null;
     try {
+      if (msg.op === 'difalTela') {
+        // Impostos Vendas: preenche os preços na proposta ABERTA na tela (não salva). Procura a aba do Bling com essa proposta.
+        var pid = String((msg.dados || {}).id || '').replace(/\D/g, '');
+        var abas = await chrome.tabs.query({ url: 'https://www.bling.com.br/*' });
+        var alvo = abas.find(function(t) { return pid && (t.url || '').indexOf(pid) >= 0 && /proposta/i.test(t.url || ''); });
+        if (!alvo) { responder({ ok: false, semAba: true, erro: 'A proposta não está aberta no Bling. Abra a proposta Nº ' + ((msg.dados || {}).numero || '') + ' no Bling (editando) e clique de novo.' }); return; }
+        if (!(await pronta(alvo.id))) { responder({ ok: false, erro: 'Não consegui falar com a aba da proposta. Recarregue a proposta no Bling (F5) e tente de novo.' }); return; }
+        var rt = await enviar(alvo.id, { action: 'finBling', op: 'difalTela', dados: msg.dados || {} });
+        if (rt && rt.ok) { try { await chrome.tabs.update(alvo.id, { active: true }); await chrome.windows.update(alvo.windowId, { focused: true }); } catch (x) {} }
+        responder(rt || { ok: false, erro: 'A aba do Bling está com a versão antiga da extensão. Recarregue o Bling (F5) e tente de novo.' });
+        return;
+      }
       aba = await obterAbaBling();
       var r = await enviar(aba.id, { action: 'finBling', op: msg.op, dados: msg.dados || {} });
       responder(r || { ok: false, erro: 'A aba do Bling está com a versão antiga da extensão. Recarregue o Bling (F5) e tente de novo.' });

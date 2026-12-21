@@ -19970,18 +19970,30 @@ function impAplicar(){
     if(!L.length){ok('Não há preço para aumentar.');return;}
     var txt='Aplicar o DIFAL de '+c.resp.ufD+' na proposta Nº '+(r.dados.numero||'')+' no Bling?\n\nCada preço sobe '+impP(c.pctPreco)+':\n'+
       L.map(function(x){return '• '+String(x.desc||x.codigo).slice(0,40)+': '+impR(x.antes)+' → '+impR(x.valor);}).join('\n')+
-      '\n\nTotal: '+impR(c.total)+' → '+impR(c.novoTotal)+'\nGuia do DIFAL'+(c.fcp?' + FCP':'')+': '+impR(c.acresc)+'\nO frete não muda. As parcelas são recalculadas.';
+      '\n\nTotal: '+impR(c.total)+' → '+impR(c.novoTotal)+'\nGuia do DIFAL'+(c.fcp?' + FCP':'')+': '+impR(c.acresc)+'\nO frete não muda.\n\nOs preços serão preenchidos na proposta ABERTA no Bling. Depois confira as parcelas e clique em Salvar lá.';
     if(!confirm(txt)){IMP.aplicando=false;IMP.msg='';impDraw();return;}
-    IMP.msg='⏳ Gravando os preços no Bling…';impDraw();
-    var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
-    return cfg.then(function(){return blgApi('/proposta/precos',{method:'POST',body:{id:Number(id)||0,numero:r.dados.numero,usuario:(STATE.usuarioLogado||''),
-        itens:L.map(function(x){return {i:x.i,produtoId:'',codigo:x.codigo,valor:x.valor};}),obsDifal:impTextoObs(c.resp.ufD)}});})
-    .then(function(w){
-      if(!w||!w.ok){ok('Não consegui gravar no Bling: '+((w&&w.erro)||'falhou'));return;}
-      var marca={em:Date.now(),por:STATE.usuarioLogado||'',uf:c.resp.ufD,pct:Math.round(c.pctPreco*100)/100,guia:Math.round(c.acresc*100)/100,totalAntes:w.totalAntes,totalDepois:w.totalDepois,itens:(w.itens||[]).length};
-      return fetch(FIREBASE_DB+'/impostosVendas/aplicados/'+id+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(marca)}).catch(function(){})
-        .then(function(){IMP.aplicado=marca;IMP.aplicando=false;IMP.erro='';
-          IMP.msg='✅ Preços com DIFAL gravados na proposta Nº '+(r.dados.numero||'')+': total '+impR(w.totalAntes)+' → '+impR(w.totalDepois)+'. Recarregue a proposta no Bling (F5) para ver.';impDraw();});
+    IMP.msg='⏳ Preenchendo os preços na proposta aberta no Bling…';impDraw();
+    var marcar=function(totDep,modo){var marca={em:Date.now(),por:STATE.usuarioLogado||'',uf:c.resp.ufD,pct:Math.round(c.pctPreco*100)/100,guia:Math.round(c.acresc*100)/100,totalAntes:Math.round(c.total*100)/100,totalDepois:Math.round(totDep*100)/100,itens:L.length,modo:modo};
+      return fetch(FIREBASE_DB+'/impostosVendas/aplicados/'+id+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(marca)}).catch(function(){}).then(function(){IMP.aplicado=marca;});};
+    var itensEnv=L.map(function(x){return {i:x.i,codigo:x.codigo,antes:x.antes,valor:x.valor};});
+    return impBling('difalTela',{id:id,numero:r.dados.numero,itens:itensEnv}).then(function(t){
+      return marcar(c.novoTotal,'tela').then(function(){IMP.aplicando=false;IMP.erro='';
+        IMP.msg='✅ Preços preenchidos na proposta Nº '+(r.dados.numero||'')+' aberta no Bling ('+t.alterados+' itens). Confira o total e as parcelas na tela do Bling e clique em SALVAR lá. Nada foi salvo ainda.';impDraw();});
+    }).catch(function(e){
+      var m=e.message||String(e);
+      if(/Operação desconhecida/.test(m))m='A extensão deste computador ainda não tem o preenchimento na tela (chega na versão 3.0.5).';
+      else if(!/não está aberta no Bling/.test(m)){ok(m);return;}
+      // proposta não está aberta: oferece gravar direto no Bling (como antes)
+      if(!confirm(m+'\n\nOu prefere gravar os preços direto no Bling agora (sem abrir a proposta)?\nSe a proposta estiver aberta em outro computador, salve lá antes.')){ok(m);return;}
+      IMP.msg='⏳ Gravando os preços no Bling…';impDraw();
+      var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
+      return cfg.then(function(){return blgApi('/proposta/precos',{method:'POST',body:{id:Number(id)||0,numero:r.dados.numero,usuario:(STATE.usuarioLogado||''),
+          itens:L.map(function(x){return {i:x.i,produtoId:'',codigo:x.codigo,valor:x.valor};})}});})
+      .then(function(w){
+        if(!w||!w.ok){ok('Não consegui gravar no Bling: '+((w&&w.erro)||'falhou'));return;}
+        return marcar(w.totalDepois,'bling').then(function(){IMP.aplicando=false;IMP.erro='';
+          IMP.msg='✅ Preços com DIFAL gravados na proposta Nº '+(r.dados.numero||'')+': total '+impR(w.totalAntes)+' → '+impR(w.totalDepois)+'. Se abrir a proposta no Bling, ela já vem com os preços novos.';impDraw();});
+      });
     });
   }).catch(function(e){ok(e.message||String(e));});
 }
@@ -20041,7 +20053,7 @@ function impHtmlResultado(c,d){
     var ap=IMP.aplicado&&IMP.dados&&IMP.aplicado.totalDepois!=null?IMP.aplicado:null;
     if(ap)h+='<div class="imp-av" style="background:#dcfce7;color:#166534">✅ O DIFAL de '+impEsc(ap.uf||'')+' já foi aplicado nesta proposta em '+new Date(ap.em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(ap.por?' por '+impEsc(ap.por):'')+' (+'+impP(ap.pct)+', total '+impR(ap.totalAntes)+' → '+impR(ap.totalDepois)+'). '+
       (Math.abs((+ap.totalDepois||0)-c.total)<0.05?'<b>Os preços atuais já incluem o DIFAL — não aplique de novo.</b>':'O total mudou depois disso; se alguém trocou os preços, confira antes de aplicar de novo.')+'</div>';
-    h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b" id="impAplicar" style="background:#c2410c;color:#fff"'+(IMP.aplicando?' disabled':'')+'>'+(IMP.aplicando?'⏳ Aplicando…':(ap?'⚠️ Aplicar de novo':'✍️ Aplicar preços na proposta'))+'</button><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
+    h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><button class="imp-b" id="impAplicar" style="background:#c2410c;color:#fff"'+(IMP.aplicando?' disabled':'')+'>'+(IMP.aplicando?'⏳ Aplicando…':(ap?'⚠️ Aplicar de novo':'✍️ Preencher preços na proposta aberta'))+'</button><button class="imp-b sec" id="impCopiar" data-t="'+impEsc(txt)+'">📋 Copiar resumo</button><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo (depois de salvar no Bling)</button></div>';
   }else{
     h+='<div style="margin-bottom:12px"><button class="imp-b sec" id="impRecalc">🔄 Calcular de novo</button></div>';
   }
