@@ -194,18 +194,28 @@ function mostrarBaruc(tabId,dados,doContato){
     else if(!r.ok){dynamicWrap.innerHTML='<div class="erro">⚠️ '+esc(r.erro||'Falhou')+'</div>'+(r.semCadastro?'<button class="btn btn-ok" id="baDeNovo">🔄 Tentar de novo</button>':'')+volta;
       var dn=document.getElementById('baDeNovo');if(dn)dn.onclick=function(){mostrarBaruc.apply(null,_baArgs);};}
     else{
-      var txt=baTexto(r.baruc);
+      var txt=baTexto(r.baruc),B=r.baruc,falta=[];
+      if(!String(B.doc||'').replace(/\D/g,''))falta.push(B.tipoDoc||'CNPJ');
+      if(!String(B.celular||'').trim()&&!String(B.fone||'').trim())falta.push('Telefone');
+      if(!String(B.email||'').trim())falta.push('E-mail');
+      if(falta.length){
+        // v3.0.8: não copia cadastro incompleto — avisa o colaborador o que falta completar no Bling
+        dynamicWrap.innerHTML='<div class="num" style="font-size:15px;margin-bottom:6px">🏢 Dados para cadastrar na Baruc</div>'+
+          '<div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:8px;padding:9px 11px;font-size:12.5px;color:#991b1b;margin-bottom:8px;line-height:1.45">'+
+          '❌ <b>Cadastro incompleto — não dá para mandar para a Jéssica ainda.</b><br>Falta'+(falta.length>1?'m':'')+' no cadastro do cliente <b>'+esc(B.razao||'')+'</b> no Bling: <b>'+falta.map(esc).join(', ')+'</b>.<br>'+
+          'Complete o cadastro do cliente no Bling, salve e clique em <b>🔄 Tentar de novo</b>.</div>'+
+          '<button class="btn btn-ok" id="baDeNovo">🔄 Tentar de novo</button>'+volta;
+        document.getElementById('baDeNovo').onclick=function(){mostrarBaruc.apply(null,_baArgs);};
+      }else{
       dynamicWrap.innerHTML='<div class="num" style="font-size:15px;margin-bottom:6px">🏢 Dados para cadastrar na Baruc</div>'+
-        (r.falha?'<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:6px 9px;font-size:11.5px;color:#991b1b;margin-bottom:6px">⚠️ O Bling não devolveu o cadastro ('+esc(r.falha)+'). Confira os dados antes de mandar.</div>':'')+
         '<pre style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px;font-family:inherit;font-size:12px;line-height:1.45;margin:0 0 8px">'+esc(txt)+'</pre>'+
         '<button class="btn btn-ok" id="baCopiar">📋 Copiar e mandar para a Jéssica</button>'+volta;
       var b=document.getElementById('baCopiar');
       b.onclick=function(){
-        var baFalta=['🧾 '+(r.baruc.tipoDoc||'CNPJ')+': (não informado)','📞 Telefone: (não informado)','✉️ E-mail: (não informado)'].some(function(l){return txt.indexOf(l)!==-1;});
-        if(baFalta&&!confirm('Atenção: um ou mais campos obrigatórios (CNPJ, telefone, e-mail) estão sem informação. O cadastro chegará incompleto para a Jéssica. Deseja copiar mesmo assim?'))return;
         navigator.clipboard.writeText(txt).then(function(){b.textContent='✅ Copiado! Cole no WhatsApp da Jéssica';setTimeout(function(){b.textContent='📋 Copiar e mandar para a Jéssica';},2500);})
           .catch(function(){b.textContent='⚠️ Não consegui copiar';});
       };
+      }
     }
     document.getElementById('baVoltar').onclick=function(){if(doContato)mostrarContatos(tabId);else mostrarProposta(tabId,dados);};
   });
