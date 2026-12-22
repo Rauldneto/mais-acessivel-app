@@ -103,7 +103,7 @@ Ponte (VPS) também faz, desde 15/12/2026:
   (openssl AES-256-CBC PBKDF2 200k, senha só do Raul) em /var/backups/mais-acessivel, guarda os 2 mais novos. Configuração: `sudo ponte-backup-config`.
   O PC baixa a mesma dupla (pc/INSTALAR-BACKUP-PC.bat → Google Drive › Mais Acessivel › backup; 12h30, 19h30, ao entrar, ao acordar e de hora em hora se faltar). Worker avisa se falhar ou atrasar >14 h.
 
-Boletos: são **emitidos no Sicoob**; a "Bling Conta" não existe mais. O app só **consulta** boletos (retorno →
+Boletos: são **criados no Bling** (conta a receber com forma Boleto, carteira Sicoob) e registrados no Sicoob pela **remessa** gerada no Bling (Raul, 22/12/2026); a "Bling Conta" não existe mais. **Não importar o retorno no Bling** (gera baixa em dobro). O app só **consulta** boletos (retorno →
 baixa no Bling, sempre REAL — a simulação foi removida em 13/12/2026; nunca religar). A "Cobrança extra" por boleto (`cobrancaExtra` no worker) ainda usa a
 forma "Boleto - Bling Conta" e precisa ser refeita.
 
