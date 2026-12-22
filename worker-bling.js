@@ -61,7 +61,7 @@ const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@s
 // Rotas que só o administrador pode chamar
 // Rota de admin que também vale para quem tem a aba liberada no cadastro (Raul, 17/12/2026: liberou a aba = pode usar).
 const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16' };
-const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar'];
+const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar', '/boletos/registrar-teste'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
 function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
@@ -353,6 +353,7 @@ export default {
         const j = await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + encodeURIComponent(url.searchParams.get('nn') || '')).catch(e => ({ erro: String(e.message || e) }));
         return resp({ ok: true, j });
       }
+      if (url.pathname === '/boletos/registrar-teste' && req.method === 'POST') return resp(await registrarBoletoTeste(env, (await req.json().catch(() => ({}))) || {}));
       if (url.pathname === '/boletos/abertos' && req.method === 'POST') return resp(Object.assign({ ok: true }, await conferirBoletosAbertos(env, true)));
       if (url.pathname === '/boletos/abertos') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('bolabertos', 'json')) || {}));
       if (url.pathname === '/receber/atrasados') return resp(await buscarAtrasados(env, url.searchParams.get('q') || '', Number(url.searchParams.get('valor') || 0)));
@@ -2776,6 +2777,60 @@ async function sicoobCob(env, metodo, caminho, corpo, escopo) {
     const e = new Error('Sicoob ' + r.status + ': ' + m); e.status = r.status; e.msg = String(m); throw e;
   }
   return j;
+}
+
+// ---- TESTE (Raul, 22/12/2026): registrar no Sicoob, pela API, um boleto que o Bling já gerou (sem arquivo de remessa) ----
+// POST /boletos/registrar-teste {contaId, origemId, modeloNN, confirmar}
+//   sem confirmar → só monta e mostra o que seria enviado (nada vai ao Sicoob além de consultas)
+//   confirmar:true → registra e compara a linha digitável do Sicoob com a do PDF do Bling
+// Multa, juros, mensagens e espécie são copiados de um boleto já registrado pela remessa (modeloNN), para ficar igual.
+async function registrarBoletoTeste(env, b) {
+  const contaId = String(b.contaId || ''), origemId = String(b.origemId || ''), modeloNN = dig(b.modeloNN || '');
+  if (!contaId || !origemId || !modeloNN) return { ok: false, erro: 'Informe contaId, origemId e modeloNN.' };
+  const conta = ((await bling(env, '/contas/receber/' + contaId)) || {}).data || {};
+  const bols = ((await bling(env, '/contas/receber/boletos?idOrigem=' + origemId)) || {}).data || {};
+  const lista = bols.contas || [];
+  const idx = lista.findIndex(x => String(x.id) === contaId);
+  if (idx < 0) return { ok: false, erro: 'Conta não encontrada nos boletos dessa NF/pedido.' };
+  const nn = Number(lista[idx].numeroExterno || 0);
+  if (!nn) return { ok: false, erro: 'Essa conta não tem nosso número no Bling.' };
+  // já existe no Sicoob? então não registra de novo
+  const ja = await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + nn).catch(e => ({ _erro: e }));
+  if (ja && ja.resultado) return { ok: false, erro: 'Esse boleto JÁ está registrado no Sicoob.', linhaSicoob: ja.resultado.linhaDigitavel };
+  const mod = ((await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + modeloNN)) || {}).resultado;
+  if (!mod) return { ok: false, erro: 'Boleto modelo não encontrado no Sicoob.' };
+  const ct = ((await bling(env, '/contatos/' + ((conta.contato || {}).id || ''))) || {}).data || {};
+  const en = (ct.endereco && (ct.endereco.geral || ct.endereco)) || {};
+  const corta = (v, n) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const venc = soData(conta.vencimento), dia1 = somaDias(venc, 1);
+  const numDoc = String((bols.notaFiscal && bols.notaFiscal.numero) || (bols.venda && bols.venda.numero) || '');
+  const seu = numDoc + '/' + String(idx + 1).padStart(2, '0');
+  // linha digitável do PDF que o Bling mandou ao cliente
+  let linhaBling = '';
+  if (conta.linkBoleto) { try { const t = await (await fetch(conta.linkBoleto)).text(); const m = t.replace(/<[^>]+>/g, ' ').match(/756\d\.\d{5} \d{5}\.\d{6} \d{5}\.\d{6} \d \d{14}/); linhaBling = m ? dig(m[0]) : ''; } catch (e) {} }
+  const corpo = {
+    numeroCliente: SICOOB_NUM_CLIENTE, codigoModalidade: 1, numeroContaCorrente: mod.numeroContaCorrente,
+    codigoEspecieDocumento: mod.codigoEspecieDocumento || 'DM', dataEmissao: soData((conta.origem && conta.origem.dataEmissao) || conta.dataEmissao) || hojeLocal(),
+    nossoNumero: nn, seuNumero: seu, identificacaoBoletoEmpresa: seu, identificacaoEmissaoBoleto: 2, identificacaoDistribuicaoBoleto: 2,
+    valor: r2(conta.valor), dataVencimento: venc, valorAbatimento: 0, tipoDesconto: 0,
+    tipoMulta: mod.tipoMulta, dataMulta: mod.tipoMulta ? dia1 : undefined, valorMulta: mod.valorMulta,
+    tipoJurosMora: mod.tipoJurosMora, dataJurosMora: mod.tipoJurosMora ? dia1 : undefined, valorJurosMora: mod.valorJurosMora,
+    numeroParcela: 1, aceite: !!mod.aceite, quantidadeDiasFloat: mod.quantidadeDiasFloat,
+    pagador: { numeroCpfCnpj: dig(ct.numeroDocumento), nome: corta(ct.nome, 40), endereco: corta([en.endereco, en.numero, en.complemento].filter(Boolean).join(', '), 40),
+      bairro: corta(en.bairro, 15), cidade: corta(en.municipio, 15), cep: dig(en.cep), uf: String(en.uf || '').slice(0, 2), email: String(ct.email || '').split(/[;, ]/)[0] || undefined },
+    mensagensInstrucao: (mod.mensagensInstrucao || []).map(x => String(x).trim()).filter(Boolean),
+    gerarPdf: false, codigoCadastrarPIX: mod.qrCode ? 1 : 0, numeroContratoCobranca: mod.numeroContratoCobranca,
+  };
+  if (!b.confirmar) return { ok: true, previa: true, nossoNumero: nn, linhaBling, corpo };
+  let res;
+  try { res = await sicoobCob(env, 'POST', '/boletos', corpo, 'boletos_inclusao'); }
+  catch (e) { return { ok: false, erro: String(e.message || e), corpo }; }
+  const r = res.resultado || res;
+  const linhaSicoob = dig(r.linhaDigitavel || '');
+  const igual = !!linhaBling && linhaSicoob === linhaBling;
+  const reg = { quando: Date.now(), contaId, origemId, nn, seu, linhaBling, linhaSicoob, igual };
+  await env.BLING_KV.put('bolreg:' + nn, JSON.stringify(reg)).catch(() => {});
+  return { ok: true, registrado: true, igual, linhaBling, linhaSicoob, situacao: r.situacaoBoleto, qrCode: !!r.qrCode };
 }
 
 // ---- utilidades ----
