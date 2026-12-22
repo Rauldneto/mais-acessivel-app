@@ -227,6 +227,12 @@ export default {
       }
     }
     // (o relatório de atraso saiu das 08h10: agora vem depois do retorno e da conferência das 9h — ver acima)
+    // Lista de pedidos/NF em aberto (aba Buscar e cobrar): remonta 3x por dia, logo depois das rotinas que já leem o Bling
+    // (9h40: depois do retorno/relatório; 13h55 e 19h55: depois do cruzamento) — aproveita os detalhes já guardados (20 min).
+    if ((horaAgora === 9 && minAgora >= 40 && minAgora < 45) || ((horaAgora === 13 || horaAgora === 19) && minAgora >= 55)) {
+      const ca = await env.BLING_KV.get('cache:abertos', 'json').catch(() => null);
+      if (!ca || Date.now() - Number(ca.ts || 0) > 30 * 60e3) ctx.waitUntil(reconstruirAbertos(env).catch(e => registrarErro(env, 'Lista de abertos: ' + String(e.message || e))));
+    }
     // Contas a Receber: cruzamento (PIX na chave, TED, boletos) só às 13h e às 19h (rodadas das :30 às :59). PIX gerado pelo app segue a cada 5 min.
     if (env.SICOOB_CLIENT_ID_CCO && CRUZ_HORAS.includes(horaAgora) && minAgora >= 30) {
       ctx.waitUntil(receberAuto(env).catch(e => registrarErro(env, 'Cruzamento automático: ' + String(e.message || e)))); return;
@@ -323,6 +329,7 @@ export default {
         // Responde na hora com a última lista montada; se ela tiver mais de 1 min, monta outra por trás (o app busca de novo em seguida).
         let c = ABERTOS_MEM;
         if (!c) { c = await env.BLING_KV.get('cache:abertos', 'json'); if (c && c.itens) ABERTOS_MEM = c; }
+        if (url.searchParams.get('soCache')) return resp(Object.assign({ ok: true, cache: true, idade: c ? Date.now() - Number(c.ts || 0) : null }, c && c.itens ? c : { itens: [] }));
         if (c && c.itens && !url.searchParams.get('forcar')) {
           const idade = Date.now() - Number(c.ts || 0);
           if (idade > 60000 && ctx) ctx.waitUntil(reconstruirAbertos(env).catch(() => {}));
@@ -1262,6 +1269,7 @@ async function buscarDoc0(env, q) {
 // GET /pagamentos/inicio — cobranças aguardando e pagamentos recebidos pelo app (só KV, nenhuma chamada ao Bling)
 async function pagamentosInicio(env) {
   const itens = [], vistos = new Set();
+  let faltaMeta = 0;
   const temPixdoc = await kvNomes(env, 'pixdoc:'), temPagos = await kvNomes(env, 'pagosdoc:'), temExtras = await kvNomes(env, 'extras:');
   const recentes = l => [...l].sort((a, b) => Number(b.split(':')[2]) - Number(a.split(':')[2])).slice(0, 60);
   for (const k of recentes(temPixdoc)) {
@@ -1281,7 +1289,17 @@ async function pagamentosInicio(env) {
     const pg = (await env.BLING_KV.get(k, 'json')) || [];
     const ultimo = pg.map(x => diaLocal(x.horario)).sort().pop() || '';
     if (!ultimo || ultimo < somaDias(hojeLocal(), -15)) continue;
-    const m = (await env.BLING_KV.get('docmeta:' + tipo + ':' + id, 'json')) || {};
+    let m = (await env.BLING_KV.get('docmeta:' + tipo + ':' + id, 'json')) || {};
+    if (!m.numero && faltaMeta < 8) {   // pago por boleto/extrato sem o nº guardado: lê 1x no Bling e guarda
+      faltaMeta++;
+      try {
+        const d = ((await bling(env, (tipo === 'nota' ? '/nfe/' : '/pedidos/vendas/') + id)) || {}).data || {};
+        if (d.numero) {
+          m = Object.assign(m, { numero: String(d.numero), cliente: m.cliente || (d.contato && d.contato.nome) || '', doc: m.doc || (d.contato && d.contato.numeroDocumento) || '', total: Number(m.total || d.valorNota || d.total || 0), data: m.data || d.dataEmissao || d.data || '' });
+          await env.BLING_KV.put('docmeta:' + tipo + ':' + id, JSON.stringify(m), { expirationTtl: 400 * 86400 });
+        }
+      } catch (e) {}
+    }
     const pago = r2(pg.reduce((t, x) => t + Number(x.valor || 0), 0));
     itens.push({ tipo, id: Number(id), numero: String(m.numero || id), data: ultimo, cliente: m.cliente || (pg[0] && pg[0].pagador) || '', doc: m.doc || '', total: Number(m.total || pago),
       aReceber: Math.max(Number(m.aReceber || 0), pago), formas: [...new Set(pg.map(x => x.boleto ? 'boleto' : x.cartao ? 'credito' : 'pix'))], formaNome: pg.some(x => x.boleto) ? 'Boleto' : pg.some(x => x.cartao) ? 'Cartão' : 'PIX',
@@ -3238,6 +3256,7 @@ async function executarPlanoBoleto(env, x, m, como) {
     if (a.acao === 'baixa') resBaixa = reg.resultado || '';
     await logAcao(env, Object.assign({}, base, reg));
   }
+  if (base.id && base.numero && !(await env.BLING_KV.get('docmeta:' + base.tipo + ':' + base.id))) await env.BLING_KV.put('docmeta:' + base.tipo + ':' + base.id, JSON.stringify({ numero: String(base.numero), cliente: base.cliente || '', doc: '', total: Number(conta.valor || 0), aReceber: Number(conta.valor || 0), data: '' }), { expirationTtl: 400 * 86400 }).catch(() => {});
   const kd = 'pagosdoc:' + base.tipo + ':' + base.id;
   const pd = (await env.BLING_KV.get(kd, 'json')) || [];
   pd.push({ boleto: x.nossoNumero, valor: x.pago, horario: x.dataCredito || x.dataLiquidacao, pagador: x.pagadorNome, origem: 'boleto' });
