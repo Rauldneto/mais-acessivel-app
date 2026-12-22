@@ -782,8 +782,8 @@ async function mostrarFaixaAbaAtiva() {
     try { await chrome.scripting.executeScript({ target: { tabId: abas[k].id }, func: faixaAtendimento }); } catch (e) {} // páginas do Chrome não aceitam
   }
 }
-chrome.tabs.onActivated.addListener(function() { mostrarFaixaAbaAtiva().catch(function() {}); });
-chrome.tabs.onUpdated.addListener(function(id, info, tab) { if (info.status === 'complete' && tab.active) mostrarFaixaAbaAtiva().catch(function() {}); });
+chrome.tabs.onActivated.addListener(function() { mostrarFaixaAbaAtiva().catch(function() {}); try{fwReportarAbaAtual();}catch(_){} });
+chrome.tabs.onUpdated.addListener(function(id, info, tab) { if (info.status === 'complete' && tab.active) { mostrarFaixaAbaAtiva().catch(function() {}); try{fwReportarAbaAtual();}catch(_){} } });
 
 alarme('waAlerta', 1);
 chrome.alarms.onAlarm.addListener(function(a) {
@@ -1274,11 +1274,20 @@ function fwDecidirBloqueio(hostname){
   return false;
 }
 
-async function fwLogar(hostname, url, acao){
+async function fwLogar(hostname, url, bloqueado){
   try{
-    // So loga dominios da lista monitorada (nao enche o Firebase com todos os sites normais)
-    if(!fwDominioBate(hostname, FW.todosDominiosMonitorados)) return;
-    var id='log_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
+    // Registra TODA a navegacao. acao: bloqueado | permitido (site da lista liberada) | visitado (normal)
+    var monitorado = fwDominioBate(hostname, FW.todosDominiosMonitorados);
+    var acao = bloqueado ? 'bloqueado' : (monitorado ? 'permitido' : 'visitado');
+    // Dedupe: nao repete a MESMA url em menos de 10s (evita reload/SPA re-checar e encher o Firebase)
+    var agora=Date.now();
+    FW._ultLog = FW._ultLog || {};
+    var chave = (url||hostname)+'|'+acao;
+    if(FW._ultLog[chave] && (agora-FW._ultLog[chave])<10000) return;
+    FW._ultLog[chave]=agora;
+    // limpa o cache de dedupe se crescer demais
+    var ks=Object.keys(FW._ultLog); if(ks.length>400){ ks.forEach(function(k){ if(agora-FW._ultLog[k]>60000) delete FW._ultLog[k]; }); }
+    var id='log_'+agora+'_'+Math.random().toString(36).slice(2,8);
     await fetch(FW_FB+'/firewall/logs/'+id+'.json',{
       method:'PUT',
       headers:{'Content-Type':'application/json'},
@@ -1294,6 +1303,24 @@ async function fwLogar(hostname, url, acao){
   }catch(_){}
 }
 
+// Reporta a aba ativa (para o "Acessando agora" no app). So dominio/titulo, nao o conteudo.
+async function fwReportarAbaAtual(){
+  try{
+    if(!FW.hostname) return;
+    chrome.tabs.query({active:true,lastFocusedWindow:true},function(tabs){
+      try{
+        var t=tabs&&tabs[0]; if(!t||!t.url) return;
+        var u; try{u=new URL(t.url);}catch(_){ return; }
+        if(u.protocol!=='http:'&&u.protocol!=='https:') return;
+        fetch(FW_FB+'/firewall/maquinas/'+encodeURIComponent(FW.hostname)+'/abaAtual.json',{
+          method:'PUT',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({ url:t.url, dominio:u.hostname, titulo:(t.title||'').slice(0,120), ts:new Date().toISOString() })
+        }).catch(function(){});
+      }catch(_){}
+    });
+  }catch(_){}
+}
+
 // Mensageria com content scripts
 chrome.runtime.onMessage.addListener(function(msg, sender, responder){
   if(msg && msg.tipo==='fw_check'){
@@ -1302,8 +1329,9 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder){
       if(Date.now()-FW.ultimaAtualizacao>60000) await fwBaixarPolitica();
       var bloquear=fwDecidirBloqueio(msg.hostname);
       responder({bloquear:bloquear});
-      // Loga a navegacao (so os monitorados)
-      fwLogar(msg.hostname, msg.url, bloquear?'bloqueado':'permitido');
+      // Loga TODA a navegacao + atualiza a aba ativa
+      fwLogar(msg.hostname, msg.url, bloquear);
+      fwReportarAbaAtual();
     })();
     return true; // async
   }
@@ -1532,6 +1560,7 @@ chrome.alarms.onAlarm.addListener(function(a){
   if(a.name!=='fwHeartbeat') return;
   fwRegistrarMaquina();
   fwBaixarPolitica();
+  fwReportarAbaAtual();
 });
 
 
