@@ -33010,11 +33010,13 @@ function renderFirewall(){
           : '<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #e2e8f0;font-size:12px;color:#94a3b8">🌐 Aba atual indisponível (precisa da extensão 3.1.0+ nesta máquina).</div>')
         +'</div>';
     }
+    // AO VIVO = só atividade recente (últimos 30 min). Histórico de dias atrás fica na aba Histórico.
+    var JANELA=30*60000;
     var arr=Object.keys(logs).map(function(k){return logs[k];})
-      .filter(function(l){return l&&(l.usuario||'').toLowerCase()===login;})
+      .filter(function(l){return l&&(l.usuario||'').toLowerCase()===login && l.hora && (Date.now()-new Date(l.hora).getTime())<JANELA;})
       .sort(function(a,b){return (b.hora||'').localeCompare(a.hora||'');}).slice(0,60);
     var feed=wrap.querySelector('#fwLiveFeed'); if(!feed) return;
-    if(!arr.length){ feed.innerHTML='<div style="color:#64748b;font-size:12px;padding:28px;text-align:center">Nenhum acesso registrado ainda.<br>Assim que a pessoa navegar, aparece aqui na hora.</div>'; return; }
+    if(!arr.length){ feed.innerHTML='<div style="color:#64748b;font-size:12px;padding:28px;text-align:center">Nada nos últimos 30 minutos.'+(abRecente?'<br>A pessoa está em <b style="color:#93c5fd">'+esc(ab.dominio||'')+'</b> (veja acima).':'<br>Quando a pessoa navegar, aparece aqui na hora.')+'<br><span style="color:#475569">Para ver dias anteriores, use a aba <b>Histórico</b>.</span></div>'; return; }
     feed.innerHTML=arr.map(function(l){
       var bloq=l.acao==='bloqueado';
       var cor=bloq?'#f87171':(l.acao==='permitido'?'#4ade80':'#93c5fd');
