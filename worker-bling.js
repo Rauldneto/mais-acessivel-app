@@ -4278,6 +4278,31 @@ async function pagarAutoCruzar(env, opt) {
   await env.BLING_KV.put('pagar:cruz', JSON.stringify({ slot, ts: Date.now(), leitura: leu ? Date.now() : st.leitura, dia: hoje, fortes: fortesN,
     feitas: (leu ? 0 : st.feitas || 0) + ok.length, restantes: resto.length, fila: resto, erros: erros.slice(0, 5), hist }));
   if (erros.length) await registrarErro(env, 'Cruzamento automático (pagar): ' + erros[0]);
+  // Avisa Raul e Renata (notificação do app): pagamentos do banco que ficaram SEM baixa no Bling e erros da baixa
+  // automática. Cada pagamento é avisado uma vez só (Raul, 22/12/2026).
+  try {
+    const para = String(env.AVISO_PAGAR || 'raul,renatasimao').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+    const avisados = (await env.BLING_KV.get('pagar:avisados', 'json')) || {};
+    const ontem = somaDias(hoje, -1), feitosAgora = new Set(ok.map(i => String(i.contaId)));
+    const sem = rConc ? (rConc.debitos || []).filter(x => !x.ignorado && ['lancar', 'sem_conta', 'escolher', 'diferenca', 'baixar'].includes(x.status)
+      && !(x.status === 'baixar' && (x.forte || (x.conta && feitosAgora.has(String(x.conta.id)))))
+      && !(x.tipo === 'taxa' && x.data >= ontem) && x.tipo !== 'transf' && !avisados[x.chave]) : [];
+    const linhas = sem.map(x => '• ' + brData(x.data) + ' R$ ' + r2(x.valor).toFixed(2).replace('.', ',') + ' ' + String(x.nome || x.desc || '').slice(0, 40) + ' — ' + String(x.motivo || x.status).slice(0, 90));
+    if (linhas.length) {
+      await pushAvisar(env, { titulo: '⚠️ ' + linhas.length + ' pagamento(s) sem baixa no Bling', uso: true,
+        cliente: linhas.slice(0, 6).join('\n') + (linhas.length > 6 ? '\n… e mais ' + (linhas.length - 6) + '. Veja em Financeiro › Conciliação contas a pagar.' : '\nVeja em Financeiro › Conciliação contas a pagar.') }, para);
+      sem.forEach(x => { avisados[x.chave] = Date.now(); });
+    }
+    const novosErros = erros.filter(e => !avisados['erro:' + e]);
+    if (novosErros.length) {
+      await pushAvisar(env, { titulo: '❌ Erro na baixa automática do Contas a Pagar', uso: true, cliente: novosErros.slice(0, 3).join('\n').slice(0, 600) }, para);
+      novosErros.forEach(e => { avisados['erro:' + e] = Date.now(); });
+    }
+    if (linhas.length || novosErros.length) {
+      const lim = Date.now() - 90 * 864e5; Object.keys(avisados).forEach(k => { if (avisados[k] < lim) delete avisados[k]; });
+      await env.BLING_KV.put('pagar:avisados', JSON.stringify(avisados));
+    }
+  } catch (e) {}
   return { ok: !erros.length, feitas: ok.length, restantes: resto.length, erros };
 }
 
