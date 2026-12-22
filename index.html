@@ -23431,6 +23431,55 @@ function certDesenhar(){
   el.onclick=function(e){if(!e.target.closest('button'))return;try{localStorage.setItem('certVisto:'+dia,'1');}catch(x){}el.remove();};
 }
 setInterval(certChecar,5*60e3);setTimeout(certChecar,15000);
+// ---- Sub-aba "📤 Remessa": boletos do Bling registrados no Sicoob direto pela API (sem arquivo), e se já foram pagos ----
+var REMB={lista:null,job:null,carr:false,rod:false,erro:'',ruins:0,filtro:''};
+function remCarregar(){REMB.carr=true;if(BLG.view==='rem')blgDraw();
+  blgApi('/remessa/api').then(function(j){REMB.lista=(j&&j.lista)||[];REMB.job=(j&&j.job)||null;REMB.hora=(j&&j.hora)||17;REMB.carr=false;REMB.erro='';
+    REMB.ruins=REMB.lista.filter(function(r){return r.status==='erro'||r.status==='semNN'||r.linhaOk===false;}).length;blgDraw();})
+  .catch(function(e){REMB.carr=false;REMB.erro=String(e&&e.message||e);blgDraw();});}
+function remRodar(){if(REMB.rod)return;REMB.rod=true;REMB.erro='';blgDraw();var n=0;
+  (function passo(novo){blgApi('/remessa/api',{method:'POST',body:{novo:novo}}).then(function(j){REMB.job=j;n++;
+    if(!j.fim&&!j.pausa&&n<40){blgDraw();setTimeout(function(){passo(false);},800);return;}
+    REMB.rod=false;if(j.pausa)REMB.erro='Parou por acesso ao Sicoob: '+j.pausa+' — tenta de novo sozinho às '+(REMB.hora||17)+'h ou clique outra vez mais tarde.';remCarregar();})
+  .catch(function(e){REMB.rod=false;REMB.erro=String(e&&e.message||e);remCarregar();});})(true);}
+function remTela(){
+  var m=function(v){return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});};
+  var d=function(i){i=String(i||'').slice(0,10);return i?i.split('-').reverse().join('/'):'—';};
+  var dh=function(t){return t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';};
+  var pode=raPode()||blgAdmin();
+  var h='<div style="display:flex;align-items:center;gap:10px;margin:4px 0 10px;flex-wrap:wrap"><h3 style="margin:0;font-size:17px">📤 Remessa · boletos registrados no Sicoob</h3><span style="flex:1"></span>'+
+    '<button class="blg-btn sec" data-a="remAtualizar">🔄 Atualizar</button>'+(pode?'<button class="blg-btn" data-a="remRodar"'+(REMB.rod?' disabled':'')+'>'+(REMB.rod?'<span class="blg-spin"></span> Registrando…':'📤 Registrar agora no Sicoob')+'</button>':'')+'</div>'+
+    '<div style="font-size:12.5px;color:#475569;margin-bottom:8px">O boleto continua sendo criado no Bling (o PDF vai por e-mail ao cliente). O app registra esse <b>mesmo boleto</b> no Sicoob direto pela <b>API</b>, sem arquivo — '+
+    'todo dia útil às <b>'+(REMB.hora||17)+'h</b>, pegando tudo que ainda não foi comunicado. Quando o cliente paga, o retorno marca aqui como <b>Pago</b>. <b style="color:#b91c1c">Em vermelho</b>: deu problema.</div>'+
+    '<div class="blg-msg" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e">⚠️ <b>Não envie remessa do Bling ao Sicoobnet</b> para esses boletos: eles já estão registrados pela API (registraria em dobro).</div>';
+  if(REMB.erro)h+='<div class="blg-msg" style="background:#fef2f2;color:#991b1b">❌ '+blgEsc(REMB.erro)+'</div>';
+  var J=REMB.job;
+  if(J){var c=J.cont||{};h+='<div class="blg-msg" style="background:'+((J.erros||[]).length?'#fef2f2':'#f0fdf4')+';border:1px solid '+((J.erros||[]).length?'#fca5a5':'#bbf7d0')+';color:#334155">'+
+    '<b>Última rodada:</b> '+dh(J.inicio)+' · por '+blgEsc(J.por||'—')+' · '+(J.fim?'terminou '+dh(J.fim):'<span class="blg-spin"></span> em andamento ('+(J.faltam!=null?J.faltam:(J.fila||[]).length)+' faltando)')+
+    ' · conferidos '+(J.total||0)+': ✅ '+(c.registrado||0)+' registrado(s) agora · ✔ '+(c.ja||0)+' já estavam no Sicoob'+(c.erro?' · <b style="color:#b91c1c">❌ '+c.erro+' com erro</b>':'')+(c.semNN?' · ⚠️ '+c.semNN+' sem nosso número':'')+
+    ((J.erros||[]).length?'<ul style="margin:6px 0 0 18px;color:#991b1b">'+J.erros.slice(0,10).map(function(e){return '<li>'+blgEsc(e.seu+' · '+e.cliente+' — '+e.erro)+'</li>';}).join('')+'</ul>':'')+'</div>';}
+  if(REMB.carr&&!REMB.lista)return h+'<div class="blg-vazio"><span class="blg-spin"></span> Carregando…</div>';
+  var L=REMB.lista||[];
+  if(!L.length)return h+'<div class="blg-vazio">Nenhum boleto registrado pela API ainda.'+(pode?' Clique em <b>📤 Registrar agora no Sicoob</b> para conferir os que estão sem registro.':'')+'</div>';
+  var F=REMB.filtro,cnt={api:0,arq:0,pago:0,ruim:0};
+  L.forEach(function(r){if(r.canal==='API')cnt.api++;else if(r.canal)cnt.arq++;if(r.pago)cnt.pago++;if(r.status==='erro'||r.status==='semNN'||r.linhaOk===false)cnt.ruim++;});
+  var fb=function(k,t){return '<button class="blg-btn'+(F===k?'':' sec')+'" data-a="remFiltro" data-k="'+k+'" style="padding:4px 10px">'+t+'</button>';};
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px">'+fb('','Todos ('+L.length+')')+fb('api','📡 Pela API ('+cnt.api+')')+fb('arq','📄 Pela remessa ('+cnt.arq+')')+fb('aberto','Em aberto ('+(L.length-cnt.pago)+')')+fb('pago','✅ Pagos ('+cnt.pago+')')+(cnt.ruim?fb('ruim','❌ Com problema ('+cnt.ruim+')'):'')+'</div>';
+  L=L.filter(function(r){var ruim=r.status==='erro'||r.status==='semNN'||r.linhaOk===false;return !F||(F==='api'&&r.canal==='API')||(F==='arq'&&r.canal&&r.canal!=='API')||(F==='pago'&&r.pago)||(F==='aberto'&&!r.pago)||(F==='ruim'&&ruim);});
+  h+='<div style="overflow-x:auto"><table class="blg-tab" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;background:#f1f5f9">'+
+    '<th style="padding:8px">Documento</th><th>Cliente</th><th style="text-align:right">Valor</th><th>Vencimento</th><th>Nosso nº</th><th>Comunicado ao Sicoob</th><th>Registro</th><th>Boleto = PDF do Bling</th><th>Pagamento</th></tr></thead><tbody>';
+  L.forEach(function(r){
+    var ruim=r.status==='erro'||r.status==='semNN'||r.linhaOk===false;
+    var reg=r.status==='registrado'?'<span style="color:#15803d;font-weight:700">✅ Registrado</span> <span style="font-size:11px;color:#64748b">'+dh(r.registrado||r.quando)+'</span>':
+      r.status==='ja'?'<span style="color:#334155">✔ Já estava registrado</span>':r.status==='semNN'?'<b style="color:#b91c1c">⚠️ Sem nosso número</b><div style="font-size:11px;color:#991b1b">'+blgEsc(r.erro||'')+'</div>':
+      '<b style="color:#b91c1c">❌ Erro</b><div style="font-size:11px;color:#991b1b;max-width:260px">'+blgEsc(r.erro||'')+'</div>';
+    var can=r.canal==='API'?'<span class="blg-pill2 pix">📡 API</span>':r.canal?'<span class="blg-pill2 bol">📄 '+blgEsc(r.canal)+'</span>':'—';
+    var lin=r.linhaOk===true?'<span style="color:#15803d">✅ Igual</span>':r.linhaOk===false?'<b style="color:#b91c1c">⚠️ Diferente</b>':'—';
+    var pg=r.pago?'<span style="color:#15803d;font-weight:700">✅ Pago</span>'+(r.pago.liq?' <span style="font-size:11px;color:#64748b">'+d(r.pago.liq)+(r.pago.valor?' · '+m(r.pago.valor):'')+'</span>':''):'<span style="color:#64748b">Em aberto</span>';
+    h+='<tr style="border-top:1px solid #e2e8f0;'+(ruim?'background:#fef2f2;':'')+'"><td style="padding:8px;white-space:nowrap"><span class="blg-doc '+(r.tipo==='Pedido'?'p':'n')+'">'+blgEsc(r.tipo||'NF')+'</span> <b>'+blgEsc(r.seu||r.numero||'')+'</b></td>'+
+      '<td>'+blgEsc(r.cliente||'')+'</td><td style="text-align:right;font-weight:700">'+m(r.valor)+'</td><td>'+d(r.venc)+'</td><td>'+(r.nn||'—')+'</td><td>'+can+'</td><td>'+reg+'</td><td>'+lin+'</td><td>'+pg+'</td></tr>';});
+  return h+'</tbody></table></div>';
+}
 // ---- Sub-aba "📥 Retorno": histórico de todos os retornos de boletos Sicoob, com tudo que cada um trouxe ----
 function retCarregar(){RTB.carr=true;if(BLG.view==='ret')blgDraw();
   blgApi('/retornos').then(function(j){RTB.lista=(j&&j.retornos)||[];RTB.lote=(j&&j.aberto)||null;RTB.carr=false;RTB.erro='';
@@ -24097,7 +24146,7 @@ function blgDraw(){
     'PIX recebidos neste período <b>não estão sendo reconhecidos nem baixados</b> pelo app. Antes de liberar pedido, <b>confira o pagamento no app do Sicoob</b>.'+
     '<br><small style="color:#991b1b">Motivo informado pelo Sicoob: '+blgEsc(BLG.saude.motivo)+'</small></div>';
   var aba=function(v,t){return '<button class="blg-aba'+((BLG.view||'')===v?' on':'')+'" data-a="aba" data-k="'+v+'">'+t+'</button>';};
-  if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+aba('ret','📥 Retorno'+(RTB.pend?' <i style="background:#dc2626">'+RTB.pend+'</i>':''))+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
+  if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+aba('rem','📤 Remessa'+(REMB.ruins?' <i style="background:#dc2626">'+REMB.ruins+'</i>':''))+aba('ret','📥 Retorno'+(RTB.pend?' <i style="background:#dc2626">'+RTB.pend+'</i>':''))+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
   h+='<div class="blg-body">';
   // filtros (coluna esquerda)
   var FD=BLG.fd||BLG.f;
@@ -24134,6 +24183,7 @@ function blgDraw(){
   w.classList.toggle('blg-sit',BLG.view==='sit');
   if(BLG.view==='sit'){h+=sitTela()+'</section></div>';w.innerHTML=h;blgLigar(w);sitLigar(w);return;}
   if(BLG.view==='cruz'){h+=crzTela()+'</section><aside class="blg-act">'+crzLateral()+'</aside></div>';w.innerHTML=h;blgLigar(w);crzLigar(w);return;}
+  if(BLG.view==='rem'){h+=remTela()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='ret'){h+=retTela()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='pag'){h+=blgTelaPag()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='bol'||BLG.view==='sim'){
@@ -24765,11 +24815,14 @@ function blgAcao(a){
   if(a==='rtAbrir'){RTB.aberto=RTB.aberto===BLG._k?null:BLG._k;blgDraw();return;}
   if(a==='rtVisto'){var idv=BLG._k;blgApi('/retornos/visto',{method:'POST',body:{id:idv,usuario:STATE.usuarioLogado||''}}).then(function(){retCarregar();retChecar(true);});return;}
   if(a==='rtAtualizar'){retCarregar();return;}
+  if(a==='remAtualizar'){remCarregar();return;}
+  if(a==='remRodar'){remRodar();return;}
+  if(a==='remFiltro'){REMB.filtro=BLG._k||'';blgDraw();return;}
   if(a==='rtConferir'){var idc=BLG._k;blgApi('/retornos/conferir',{method:'POST',body:{id:idc}}).then(function(r){alert(r&&r.ok?('Conferido no Bling: '+r.baixadas+' baixada(s)'+(r.abertas?' · ⚠️ '+r.abertas+' ainda em aberto':' · tudo baixado ✅')):('Não consegui conferir: '+((r&&r.erro)||'erro')));retCarregar();});return;}
   if(a==='pixConf'){pcfIniciar(BLG._k);return;}
   if(a==='abTodosAgora'){abCarregar(true);return;}
   if(a==='abAbrir'){blgPagBuscar(BLG._k,true);return;}
-  if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
+  if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='rem')remCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
   if(a==='retroativo'){BLG.retroCarr=true;blgDraw();blgApi('/pagamentos/retroativo',{method:'POST',body:{dias:10}}).then(function(r){BLG.retroCarr=false;BLG.retroMsg=r&&r.ok?('Últimos '+r.dias+' dias: '+r.novos+' pagamento(s) vinculado(s) sozinho(s), '+r.pendentes+' para você vincular.'):('Erro: '+((r&&r.erro)||'?'));blgCarregar(true);}).catch(function(e){BLG.retroCarr=false;BLG.retroMsg='Erro: '+e;blgDraw();});return;}
   if(a==='marcar'){var pp=(BLG.pend||[])[BLG._i];if(!pp)return;if(BLG.stage[pp.e2e]===BLG._k)delete BLG.stage[pp.e2e];else BLG.stage[pp.e2e]=BLG._k;blgDraw();return;}
   if(a==='limparMarc'){BLG.stage={};blgDraw();return;}

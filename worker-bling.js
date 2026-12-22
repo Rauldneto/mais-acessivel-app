@@ -61,7 +61,7 @@ const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@s
 // Rotas que só o administrador pode chamar
 // Rota de admin que também vale para quem tem a aba liberada no cadastro (Raul, 17/12/2026: liberou a aba = pode usar).
 const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16' };
-const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar', '/boletos/registrar-teste'];
+const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
 function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
@@ -175,6 +175,12 @@ export default {
     ctx.waitUntil(retornoConferir(env).catch(e => registrarErro(env, 'Conferência do retorno no Bling: ' + String(e.message || e))));   // 30 min depois de cada retorno, 1 vez
     if (new Date().getUTCMinutes() >= 50 && new Date().getUTCMinutes() < 55) ctx.waitUntil(vigiarDuplicidade(env).catch(e => registrarErro(env, 'Vigia de duplicidade: ' + String(e.message || e))));
     ctx.waitUntil(verificarUso(env).catch(() => {}));   // de hora em hora: confere o consumo do plano grátis do Cloudflare
+    { const hr = new Date(Date.now() - 3 * 3600e3).getUTCHours();   // 17h dos dias úteis: registra no Sicoob (API) os boletos novos do Bling
+      if (hr === REMAPI_HORA && !fimDeSemana(hojeLocal())) ctx.waitUntil((async () => {
+        const k = 'remapi:cron:' + hojeLocal(), novo = !(await env.BLING_KV.get(k));   // 1ª rodada das 17h: fila nova, mesmo que já tenha rodado à mão hoje
+        if (novo) await env.BLING_KV.put(k, '1', { expirationTtl: 2 * 86400 });
+        await remapiRodar(env, 'automático 17h', novo);
+      })().catch(e => registrarErro(env, 'Registro de boletos pela API: ' + String(e.message || e)))); }
     ctx.waitUntil(vigiarPonte(env).catch(() => {}));    // a cada 5 min: a ponte do Sicoob (VPS) responde? A1 perto de vencer?
     // 13h e 18h: a rodada é do ECONF automático (envio à Sefaz); nas outras, conferência de PIX e boletos
     if (await econfAgendado(env).catch(e => { registrarErro(env, 'ECONF automático: ' + String(e.message || e)); return false; })) return;
@@ -353,7 +359,8 @@ export default {
         const j = await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + encodeURIComponent(url.searchParams.get('nn') || '')).catch(e => ({ erro: String(e.message || e) }));
         return resp({ ok: true, j });
       }
-      if (url.pathname === '/boletos/registrar-teste' && req.method === 'POST') return resp(await registrarBoletoTeste(env, (await req.json().catch(() => ({}))) || {}));
+      if (url.pathname === '/remessa/api' && req.method === 'POST') { const b = (await req.json().catch(() => ({}))) || {}; return resp(Object.assign({ ok: true }, await remapiRodar(env, quemLogin || 'app', !!b.novo))); }
+      if (url.pathname === '/remessa/api') return resp(await remapiTela(env));
       if (url.pathname === '/boletos/abertos' && req.method === 'POST') return resp(Object.assign({ ok: true }, await conferirBoletosAbertos(env, true)));
       if (url.pathname === '/boletos/abertos') return resp(Object.assign({ ok: true }, (await env.BLING_KV.get('bolabertos', 'json')) || {}));
       if (url.pathname === '/receber/atrasados') return resp(await buscarAtrasados(env, url.searchParams.get('q') || '', Number(url.searchParams.get('valor') || 0)));
@@ -2779,58 +2786,142 @@ async function sicoobCob(env, metodo, caminho, corpo, escopo) {
   return j;
 }
 
-// ---- TESTE (Raul, 22/12/2026): registrar no Sicoob, pela API, um boleto que o Bling já gerou (sem arquivo de remessa) ----
-// POST /boletos/registrar-teste {contaId, origemId, modeloNN, confirmar}
-//   sem confirmar → só monta e mostra o que seria enviado (nada vai ao Sicoob além de consultas)
-//   confirmar:true → registra e compara a linha digitável do Sicoob com a do PDF do Bling
-// Multa, juros, mensagens e espécie são copiados de um boleto já registrado pela remessa (modeloNN), para ficar igual.
-async function registrarBoletoTeste(env, b) {
-  const contaId = String(b.contaId || ''), origemId = String(b.origemId || ''), modeloNN = dig(b.modeloNN || '');
-  if (!contaId || !origemId || !modeloNN) return { ok: false, erro: 'Informe contaId, origemId e modeloNN.' };
-  const conta = ((await bling(env, '/contas/receber/' + contaId)) || {}).data || {};
-  const bols = ((await bling(env, '/contas/receber/boletos?idOrigem=' + origemId)) || {}).data || {};
-  const lista = bols.contas || [];
-  const idx = lista.findIndex(x => String(x.id) === contaId);
-  if (idx < 0) return { ok: false, erro: 'Conta não encontrada nos boletos dessa NF/pedido.' };
-  const nn = Number(lista[idx].numeroExterno || 0);
-  if (!nn) return { ok: false, erro: 'Essa conta não tem nosso número no Bling.' };
-  // já existe no Sicoob? então não registra de novo
-  const ja = await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + nn).catch(e => ({ _erro: e }));
-  if (ja && ja.resultado) return { ok: false, erro: 'Esse boleto JÁ está registrado no Sicoob.', linhaSicoob: ja.resultado.linhaDigitavel };
-  const mod = ((await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + modeloNN)) || {}).resultado;
-  if (!mod) return { ok: false, erro: 'Boleto modelo não encontrado no Sicoob.' };
-  const ct = ((await bling(env, '/contatos/' + ((conta.contato || {}).id || ''))) || {}).data || {};
+// ---- REGISTRO DE BOLETOS NO SICOOB PELA API (Raul, 22/12/2026) ----
+// Os boletos são criados no Bling (o PDF vai por e-mail ao cliente). Em vez de gerar a remessa no Bling e subir o arquivo no
+// Sicoobnet, o app registra cada boleto direto no Sicoob pela API, com o MESMO nosso número, valor e vencimento:
+// a linha digitável fica idêntica à do PDF do Bling (testado em 22/12 com a NF 004205/02).
+// NÃO enviar remessa do Bling ao Sicoobnet para esses boletos (registraria em dobro).
+// Multa, juros, mensagens e espécie são copiados de um boleto já registrado pela remessa (REMAPI_MODELO_NN).
+// Rodada: dias úteis às 17h (cron, aos pedaços) ou pelo botão da tela 📤 Remessa. Tela: GET /remessa/api.
+const REMAPI_MODELO_NN = 63681;          // NF 004177/01, registrado pela remessa de 11/12/2026
+const REMAPI_DESDE = '2026-12-11';       // dia da última remessa por arquivo (nº 255)
+const REMAPI_HORA = 17;
+function bolMod10(s) { let t = 0, p = 2; for (let i = s.length - 1; i >= 0; i--) { const x = +s[i] * p; t += x > 9 ? x - 9 : x; p = p === 2 ? 1 : 2; } return String((10 - t % 10) % 10); }
+function bolMod11(s) { let t = 0, p = 2; for (let i = s.length - 1; i >= 0; i--) { t += +s[i] * p; p = p === 9 ? 2 : p + 1; } const d = 11 - t % 11; return String(d === 0 || d === 1 || d > 9 ? 1 : d); }
+// linha digitável que o boleto Sicoob (coop 3054, modalidade 01, cliente 2547538, parcela 001) tem que ter — igual à do PDF do Bling
+function linhaEsperada(nn, valor, venc) {
+  const fat = 1000 + Math.round((Date.parse(venc + 'T12:00:00Z') - Date.parse('2025-02-22T12:00:00Z')) / 864e5);
+  const v = String(Math.round(Number(valor) * 100)).padStart(10, '0'), cl = '1' + '3054' + '01' + '2547538' + String(nn).padStart(8, '0') + '001';
+  const sem = '7569' + fat + v + cl, dv = bolMod11(sem);
+  const c1 = sem.slice(0, 4) + cl.slice(0, 5), c2 = cl.slice(5, 15), c3 = cl.slice(15, 25);
+  return c1 + bolMod10(c1) + c2 + bolMod10(c2) + c3 + bolMod10(c3) + dv + fat + v;
+}
+function canalSicoob(r) { const h = ((r && r.listaHistorico) || []).map(x => String(x.descricaoHistorico || '')).join(' | ');
+  return /API/i.test(h) ? 'API' : /CNAB|REMESSA|INTERNET BANKING/i.test(h) ? 'Remessa (arquivo)' : 'Sicoob'; }
+async function remapiModelo(env) {
+  let m = await env.BLING_KV.get('remapi:modelo', 'json');
+  if (m && m.numeroContaCorrente) return m;
+  const r = ((await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + REMAPI_MODELO_NN)) || {}).resultado;
+  if (!r) throw new Error('Boleto modelo ' + REMAPI_MODELO_NN + ' não encontrado no Sicoob.');
+  m = { numeroContaCorrente: r.numeroContaCorrente, codigoEspecieDocumento: r.codigoEspecieDocumento, tipoMulta: r.tipoMulta, valorMulta: r.valorMulta, tipoJurosMora: r.tipoJurosMora,
+    valorJurosMora: r.valorJurosMora, aceite: r.aceite, quantidadeDiasFloat: r.quantidadeDiasFloat, mensagensInstrucao: r.mensagensInstrucao, pix: !!r.qrCode, numeroContratoCobranca: r.numeroContratoCobranca };
+  await env.BLING_KV.put('remapi:modelo', JSON.stringify(m)).catch(() => {});
+  return m;
+}
+function remapiCorpo(mod, x, ct) {
   const en = (ct.endereco && (ct.endereco.geral || ct.endereco)) || {};
   const corta = (v, n) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
-  const venc = soData(conta.vencimento), dia1 = somaDias(venc, 1);
-  const numDoc = String((bols.notaFiscal && bols.notaFiscal.numero) || (bols.venda && bols.venda.numero) || '');
-  const seu = numDoc + '/' + String(idx + 1).padStart(2, '0');
-  // linha digitável do PDF que o Bling mandou ao cliente
-  let linhaBling = '';
-  if (conta.linkBoleto) { try { const t = await (await fetch(conta.linkBoleto)).text(); const m = t.replace(/<[^>]+>/g, ' ').match(/756\d\.\d{5} \d{5}\.\d{6} \d{5}\.\d{6} \d \d{14}/); linhaBling = m ? dig(m[0]) : ''; } catch (e) {} }
-  const corpo = {
-    numeroCliente: SICOOB_NUM_CLIENTE, codigoModalidade: 1, numeroContaCorrente: mod.numeroContaCorrente,
-    codigoEspecieDocumento: mod.codigoEspecieDocumento || 'DM', dataEmissao: soData((conta.origem && conta.origem.dataEmissao) || conta.dataEmissao) || hojeLocal(),
-    nossoNumero: nn, seuNumero: seu, identificacaoBoletoEmpresa: seu, identificacaoEmissaoBoleto: 2, identificacaoDistribuicaoBoleto: 2,
-    valor: r2(conta.valor), dataVencimento: venc, valorAbatimento: 0, tipoDesconto: 0,
+  const dia1 = somaDias(x.venc, 1);
+  return {
+    numeroCliente: SICOOB_NUM_CLIENTE, codigoModalidade: 1, numeroContaCorrente: mod.numeroContaCorrente, codigoEspecieDocumento: mod.codigoEspecieDocumento || 'DM',
+    dataEmissao: x.emissao || hojeLocal(), nossoNumero: x.nn, seuNumero: x.seu, identificacaoBoletoEmpresa: x.seu, identificacaoEmissaoBoleto: 2, identificacaoDistribuicaoBoleto: 2,
+    valor: r2(x.valor), dataVencimento: x.venc, valorAbatimento: 0, tipoDesconto: 0,
     tipoMulta: mod.tipoMulta, dataMulta: mod.tipoMulta ? dia1 : undefined, valorMulta: mod.valorMulta,
     tipoJurosMora: mod.tipoJurosMora, dataJurosMora: mod.tipoJurosMora ? dia1 : undefined, valorJurosMora: mod.valorJurosMora,
     numeroParcela: 1, aceite: !!mod.aceite, quantidadeDiasFloat: mod.quantidadeDiasFloat,
     pagador: { numeroCpfCnpj: dig(ct.numeroDocumento), nome: corta(ct.nome, 40), endereco: corta([en.endereco, en.numero, en.complemento].filter(Boolean).join(', '), 40),
       bairro: corta(en.bairro, 15), cidade: corta(en.municipio, 15), cep: dig(en.cep), uf: String(en.uf || '').slice(0, 2), email: String(ct.email || '').split(/[;, ]/)[0] || undefined },
-    mensagensInstrucao: (mod.mensagensInstrucao || []).map(x => String(x).trim()).filter(Boolean),
-    gerarPdf: false, codigoCadastrarPIX: mod.qrCode ? 1 : 0, numeroContratoCobranca: mod.numeroContratoCobranca,
+    mensagensInstrucao: (mod.mensagensInstrucao || []).map(v => String(v).trim()).filter(Boolean),
+    gerarPdf: false, codigoCadastrarPIX: mod.pix ? 1 : 0, numeroContratoCobranca: mod.numeroContratoCobranca,
   };
-  if (!b.confirmar) return { ok: true, previa: true, nossoNumero: nn, linhaBling, corpo };
-  let res;
-  try { res = await sicoobCob(env, 'POST', '/boletos', corpo, 'boletos_inclusao'); }
-  catch (e) { return { ok: false, erro: String(e.message || e), corpo }; }
-  const r = res.resultado || res;
-  const linhaSicoob = dig(r.linhaDigitavel || '');
-  const igual = !!linhaBling && linhaSicoob === linhaBling;
-  const reg = { quando: Date.now(), contaId, origemId, nn, seu, linhaBling, linhaSicoob, igual };
-  await env.BLING_KV.put('bolreg:' + nn, JSON.stringify(reg)).catch(() => {});
-  return { ok: true, registrado: true, igual, linhaBling, linhaSicoob, situacao: r.situacaoBoleto, qrCode: !!r.qrCode };
+}
+async function remapiLista(env) { return (await env.BLING_KV.get('remapi:lista', 'json')) || []; }
+async function remapiGuardar(env, regs) {
+  if (!regs.length) return;
+  const l = await remapiLista(env);
+  for (const r of regs) { const i = l.findIndex(y => String(y.contaId) === String(r.contaId)); if (i >= 0) l[i] = Object.assign({}, l[i], r); else l.unshift(r); }
+  await env.BLING_KV.put('remapi:lista', JSON.stringify(l.slice(0, 600)));
+}
+// boletos do Bling (forma boleto Sicoob, em aberto) emitidos desde a última remessa que o app ainda não conferiu no Sicoob
+async function remapiCandidatos(env) {
+  const hoje = hojeLocal(), desde = [REMAPI_DESDE, somaDias(hoje, -60)].sort()[1];
+  const l = await paginas(env, '/contas/receber?situacoes[]=1&tipoFiltroData=E&dataInicial=' + desde + '&dataFinal=' + hoje, 6);
+  const feitos = new Set((await remapiLista(env)).filter(r => r.status === 'registrado' || r.status === 'ja').map(r => String(r.contaId)));
+  return l.filter(x => Number(x.formaPagamento && x.formaPagamento.codigoFiscal) === 15 && !ehBlingConta({ formaId: x.formaPagamento && x.formaPagamento.id, portador: x.contaContabil && x.contaContabil.id })
+      && x.origem && x.origem.id && !feitos.has(String(x.id)))
+    .map(x => ({ contaId: String(x.id), origemId: String(x.origem.id), tipo: x.origem.tipoOrigem === 'venda' ? 'Pedido' : 'NF', numero: String(x.origem.numero || ''),
+      emissao: soData(x.origem.dataEmissao || x.dataEmissao), cliente: (x.contato && x.contato.nome) || '', contatoId: x.contato && x.contato.id, valor: r2(x.valor), venc: soData(x.vencimento) }));
+}
+// uma rodada: começa a fila (se for nova) e trata alguns boletos; chamar de novo até job.fim
+async function remapiRodar(env, quem, forcar) {
+  let job = await env.BLING_KV.get('remapi:job', 'json');
+  const dia = hojeLocal();
+  if (!job || (job.fim && (forcar || job.dia !== dia))) {
+    const fila = await remapiCandidatos(env);
+    job = { id: 'rem' + Date.now(), dia, inicio: Date.now(), por: quem || 'automático', total: fila.length, fila, cont: { registrado: 0, ja: 0, erro: 0, semNN: 0 }, erros: [] };
+    if (!fila.length) { job.fim = Date.now(); await env.BLING_KV.put('remapi:job', JSON.stringify(job)); return job; }
+  }
+  if (job.fim) return job;
+  const mod = await remapiModelo(env);
+  let chamadas = 0; const regs = [], cacheCt = {}, cacheBol = {};
+  while (job.fila.length && chamadas < 32) {
+    const x = job.fila[0];
+    try {
+      if (!cacheBol[x.origemId]) { cacheBol[x.origemId] = ((await bling(env, '/contas/receber/boletos?idOrigem=' + x.origemId)) || {}).data || {}; chamadas++; }
+      const bl = cacheBol[x.origemId].contas || [], idx = bl.findIndex(y => String(y.id) === x.contaId);
+      x.nn = idx >= 0 ? Number(bl[idx].numeroExterno || 0) : 0;
+      x.seu = (x.numero || '') + '/' + String((idx >= 0 ? idx : 0) + 1).padStart(2, '0');
+      const base = { contaId: x.contaId, origemId: x.origemId, tipo: x.tipo, numero: x.numero, seu: x.seu, cliente: x.cliente, valor: x.valor, venc: x.venc, emissao: x.emissao, nn: x.nn, quando: Date.now(), rodada: job.id, por: job.por };
+      if (!x.nn) { regs.push(Object.assign(base, { status: 'semNN', erro: 'O Bling ainda não gerou o boleto (sem nosso número).' })); job.cont.semNN++; job.fila.shift(); continue; }
+      const esp = linhaEsperada(x.nn, x.valor, x.venc);
+      const ja = await sicoobCob(env, 'GET', '/boletos?numeroCliente=' + SICOOB_NUM_CLIENTE + '&codigoModalidade=1&nossoNumero=' + x.nn).catch(e => ({ _erro: e })); chamadas++;
+      if (ja && ja.resultado) {
+        const lin = dig(ja.resultado.linhaDigitavel);
+        regs.push(Object.assign(base, { status: 'ja', canal: canalSicoob(ja.resultado), linha: lin, linhaOk: lin === esp, situacaoSicoob: ja.resultado.situacaoBoleto }));
+        job.cont.ja++; job.fila.shift(); continue;
+      }
+      if (ja && ja._erro && !/não foram encontrados|nao foram encontrados|404/i.test(String(ja._erro.message || ja._erro))) throw ja._erro;
+      if (!cacheCt[x.contatoId]) { cacheCt[x.contatoId] = ((await bling(env, '/contatos/' + x.contatoId)) || {}).data || {}; chamadas++; }
+      const res = await sicoobCob(env, 'POST', '/boletos', remapiCorpo(mod, x, cacheCt[x.contatoId]), 'boletos_inclusao'); chamadas++;
+      const r = res.resultado || res, lin = dig(r.linhaDigitavel || '');
+      regs.push(Object.assign(base, { status: 'registrado', canal: 'API', linha: lin, linhaOk: lin === esp, situacaoSicoob: r.situacaoBoleto || 'Em Aberto', registrado: Date.now() }));
+      if (lin !== esp) job.erros.push({ seu: x.seu, cliente: x.cliente, erro: 'Registrado, mas a linha digitável do Sicoob é DIFERENTE da do PDF do Bling — conferir.' });
+      job.cont.registrado++; job.fila.shift();
+    } catch (e) {
+      const msg = String(e.message || e).slice(0, 300);
+      if (/Ponte|freio|429|limitou/i.test(msg)) { job.pausa = msg; break; }   // problema de acesso: tenta na próxima rodada
+      regs.push({ contaId: x.contaId, origemId: x.origemId, tipo: x.tipo, numero: x.numero, seu: x.seu, cliente: x.cliente, valor: x.valor, venc: x.venc, emissao: x.emissao, nn: x.nn, status: 'erro', erro: msg, quando: Date.now(), rodada: job.id, por: job.por });
+      job.erros.push({ seu: x.seu || x.numero, cliente: x.cliente, erro: msg }); job.cont.erro++; job.fila.shift();
+    }
+  }
+  await remapiGuardar(env, regs);
+  if (!job.fila.length) {
+    job.fim = Date.now();
+    const c = job.cont, ruim = c.erro || job.erros.length;
+    if (c.registrado || ruim) {
+      const para = String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(v => v.trim()).filter(Boolean);
+      const txt = c.registrado + ' boleto(s) registrado(s) no Sicoob pela API' + (c.ja ? ' · ' + c.ja + ' já estavam registrados' : '') + (ruim ? ' · ⚠️ ' + job.erros.length + ' com problema: ' + job.erros.slice(0, 3).map(e => e.seu + ' ' + e.cliente + ' — ' + e.erro).join(' | ') : '') + '. Veja em Pagamentos › 📤 Remessa.';
+      try { await pushAvisar(env, { uso: true, titulo: (ruim ? '⚠️ ' : '📤 ') + 'Registro de boletos no Sicoob', cliente: txt, numero: '', valor: 0, forma: '' }, para); } catch (e) {}
+    }
+    await logAcao(env, { origem: 'boleto', acao: 'boletos_registrados_api', detalhe: 'Registro pela API: ' + JSON.stringify(job.cont) + ' (por ' + job.por + ')' }).catch(() => {});
+  }
+  delete job.cacheCt;
+  await env.BLING_KV.put('remapi:job', JSON.stringify(job));
+  return job;
+}
+// retorno: boleto registrado pela API foi pago → marca na lista da tela Remessa
+async function remapiPago(env, x) {
+  const nn = Number(x && x.nossoNumero); if (!nn) return;
+  const l = await remapiLista(env); const i = l.findIndex(y => Number(y.nn) === nn);
+  if (i < 0 || l[i].pago) return;
+  l[i].pago = { liq: x.dataLiquidacao || '', credito: x.dataCredito || '', valor: r2(x.pago || x.valorTitulo || 0) };
+  await env.BLING_KV.put('remapi:lista', JSON.stringify(l));
+}
+async function remapiTela(env) {
+  const l = await remapiLista(env), job = await env.BLING_KV.get('remapi:job', 'json');
+  // pagos que o retorno já tratou antes de existir a marcação
+  for (const r of l.filter(y => !y.pago && y.nn).slice(0, 150)) { const k = await env.BLING_KV.get('bolpago:' + r.nn).catch(() => null); if (k && k !== 'pendente') r.pago = { liq: '', valor: 0, viaRetorno: true }; }
+  return { ok: true, lista: l.slice(0, 300), job: job ? Object.assign({}, job, { fila: undefined, faltam: (job.fila || []).length }) : null, hora: REMAPI_HORA };
 }
 
 // ---- utilidades ----
@@ -3258,6 +3349,7 @@ async function tratarBoletoReal(env, x0, ctx) {
   const marca = await env.BLING_KV.get('bolpago:' + x0.nossoNumero);
   if (marca && marca !== 'bling-conta') return 'ja';
   const x = await completarBoleto(env, x0);
+  await remapiPago(env, x).catch(() => {});
   const m = await casarBoleto(env, x, ctx, true);
   await guardarLiq(env, x, m.tipo === 'auto' ? m.conta : null).catch(() => {});
   // conta de boleto da Bling Conta: a própria Bling dá a baixa — o app não mexe (decisão do Raul, 13/11/2026)
