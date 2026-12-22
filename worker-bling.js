@@ -4102,7 +4102,7 @@ async function pagarConciliar(env, de, ate, mes) {
       x.forte = x.status === 'baixar' && m.s.exato && (m.s.docOk || m.s.lig || m.s.nomes >= 2) && m.s.dias <= 10 && x.tipo !== 'credito';
       // Boleto sem nome no extrato ("DÉB. PAGAMENTO DE BOLETO…", "DÉB.TIT.COMPE…"): também é seguro quando só existe UMA conta
       // em aberto com o mesmo valor exato, forma boleto e vencimento no dia do pagamento (até 1 dia). Raul, 17/12/2026.
-      if (!x.forte && x.status === 'baixar' && cands.length === 1 && m.s.exato && m.s.dias <= 1 && x.tipo === 'boleto' && m.c.tipoForma === 'boleto') {
+      if (!x.forte && x.status === 'baixar' && cands.filter(o => o.s.dias <= 1).length === 1 && [1, 3].includes(Number(m.c.situacao)) && m.s.exato && m.s.dias <= 1 && x.tipo === 'boleto' && m.c.tipoForma === 'boleto') {
         x.forte = true; x.motivo = 'mesmo valor, boleto e vencimento no dia do pagamento (única conta possível)';
       }
     } else if (cands.length) { x.status = 'escolher'; x.motivo = cands.length + ' contas possíveis'; }
