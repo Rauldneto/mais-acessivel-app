@@ -32845,6 +32845,17 @@ function renderFirewall(){
       STATE_FW.dados=await fwCarregarRegras();
     }
     desenhar();
+    fwPrune30d();
+  }
+  // Mantém só os últimos 30 dias de histórico (roda no máx 2x/dia)
+  async function fwPrune30d(){
+    try{
+      var last=localStorage.getItem('fw_prune'); if(last && (Date.now()-(+last))<12*3600000) return;
+      var logs=STATE_FW.dados.logs||{}; var corte=Date.now()-30*86400000; var patch={}; var n=0;
+      Object.keys(logs).forEach(function(k){ var ms=parseInt((k.split('_')[1]||''),10); if(ms && ms<corte && n<3000){ patch[k]=null; n++; } });
+      if(n>0) await fetch(FIREBASE_DB+'/'+FIREBASE_FW_PATH+'/logs.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
+      localStorage.setItem('fw_prune', String(Date.now()));
+    }catch(_){}
   }
   function pararLive(){ if(STATE_FW.liveInt){clearInterval(STATE_FW.liveInt);STATE_FW.liveInt=null;} }
 
@@ -32857,7 +32868,7 @@ function renderFirewall(){
     else if(STATE_FW.aba==='aovivo') cont.innerHTML=htmlAoVivo();
     else cont.innerHTML=htmlLogs();
     bindAcoes();
-    if(STATE_FW.aba==='aovivo' && STATE_FW.liveLogin) iniciarLive();
+    if(STATE_FW.aba==='aovivo') iniciarLive();
   }
 
   // ---------- ABA PESSOAS ----------
@@ -32957,77 +32968,53 @@ function renderFirewall(){
       +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:7px">'+itens+'</div></div>';
   }
 
-  // ---------- ABA AO VIVO ----------
+  // ---------- ABA AO VIVO (resumo: em que cada pessoa está agora) ----------
+  // Nomes amigáveis de sites/apps
+  var FW_SITES={'bling.com.br':'Bling','youtube.com':'YouTube','youtu.be':'YouTube','instagram.com':'Instagram','facebook.com':'Facebook','web.whatsapp.com':'WhatsApp','whatsapp.com':'WhatsApp','tiktok.com':'TikTok','google.com':'Google','mail.google.com':'Gmail','gmail.com':'Gmail','drive.google.com':'Google Drive','docs.google.com':'Google Docs','mercadolivre.com.br':'Mercado Livre','shopee.com.br':'Shopee','g1.globo.com':'G1','globo.com':'Globo','netflix.com':'Netflix','twitch.tv':'Twitch','linkedin.com':'LinkedIn','chatgpt.com':'ChatGPT','openai.com':'ChatGPT','sicoob.com.br':'Sicoob','rauldneto.github.io':'App Mais Acessível','pesquisaprotesto.com.br':'CENPROT'};
+  function fwNomeSite(dom,url){ dom=(dom||'').toLowerCase().replace(/^www\./,'');
+    if(fwEhBusca(url)){ var t=fwTermoBusca(url); return 'Google — buscando "'+(t||'…')+'"'; }
+    for(var k in FW_SITES){ if(dom===k||dom.endsWith('.'+k)) return FW_SITES[k]; }
+    if(/\.gov\.br$/.test(dom)) return dom;
+    return dom||'—'; }
+
   function htmlAoVivo(){
-    var pessoas=fwPessoas();
-    if(STATE_FW.liveLogin && !pessoas.some(function(p){return p.key===STATE_FW.liveLogin;})) STATE_FW.liveLogin='';
-    var chips=pessoas.map(function(p){
-      var sel=STATE_FW.liveLogin===p.key;
-      return '<button class="fwLiveSel" data-login="'+esc(p.key)+'" style="border:1.5px solid '+(sel?'#5856d6':'#e2e8f0')+';background:'+(sel?'#5856d6':'#fff')+';color:'+(sel?'#fff':'#334155')+';border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:'+(p.online?'#22c55e':'#cbd5e1')+'"></span>'+esc(p.login)+'</button>';
-    }).join('');
-    if(!chips) chips='<div style="font-size:12px;color:#94a3b8">Nenhuma pessoa registrada ainda.</div>';
-    var aviso='<div style="font-size:12px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px"><b>📡 Tempo real:</b> o que a pessoa está acessando <b>agora</b> — atualiza sozinho a cada 4s. Pra ver dias anteriores e filtrar, use a aba <b>Histórico</b>.</div>';
-    var painel;
-    if(!STATE_FW.liveLogin){
-      painel='<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:40px 20px;text-align:center;color:#94a3b8;font-size:13px">👆 Selecione uma pessoa acima para ver a atividade ao vivo.</div>';
-    } else {
-      painel='<div id="fwLiveStatus"></div><div id="fwLiveFeed" style="background:#0f172a;border-radius:12px;padding:6px;min-height:200px"><div style="color:#64748b;font-size:12px;padding:20px;text-align:center">Conectando…</div></div>';
-    }
-    return '<div style="margin-bottom:12px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px">Escolha a pessoa</div><div style="display:flex;gap:7px;flex-wrap:wrap">'+chips+'</div></div>'+aviso+painel;
+    var aviso='<div style="font-size:12px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px"><b>📡 Tempo real:</b> em que cada pessoa está <b>agora</b> — atualiza sozinho a cada 4s. O detalhe de tudo que acessaram (com buscas) fica na aba <b>Histórico</b>.</div>';
+    return aviso+'<div id="fwLiveLista"><div style="color:#94a3b8;font-size:13px;padding:20px;text-align:center">Conectando…</div></div>';
   }
 
   function iniciarLive(){
-    pararLive(); atualizarLive();
+    pararLive(); atualizarLiveLista();
     STATE_FW.liveInt=setInterval(function(){
       if(STATE.modulo!=='mod28'||STATE_FW.aba!=='aovivo'){pararLive();return;}
-      atualizarLive();
+      atualizarLiveLista();
     },4000);
   }
 
-  async function atualizarLive(){
-    var login=STATE_FW.liveLogin; if(!login) return;
-    var res=await Promise.all([fwCarregarLogsRecentes(400),fwCarregarMaquinas()]);
-    var logs=res[0]||{}, maqs=res[1]||{};
+  async function atualizarLiveLista(){
+    var maqs=await fwCarregarMaquinas();
     STATE_FW.dados.maquinas=maqs;
-    var minhas=Object.keys(maqs).filter(function(h){return (maqs[h].usuario||'').toLowerCase()===login;});
-    var nome=(minhas.length&&maqs[minhas[0]].usuario)||login;
-    var online=minhas.some(function(h){return fwOnline(maqs[h]);});
-    var nOn=minhas.filter(function(h){return fwOnline(maqs[h]);}).length;
-    // Aba ativa agora (mais recente entre as máquinas da pessoa)
-    var ab=null; minhas.forEach(function(h){ var a=maqs[h].abaAtual; if(a&&a.ts&&(!ab||a.ts>ab.ts)) ab=a; });
-    var abRecente = ab && ab.ts && (Date.now()-new Date(ab.ts).getTime())<180000; // < 3 min
-    var st=wrap.querySelector('#fwLiveStatus');
-    if(st){
-      st.innerHTML='<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:13px 15px;margin-bottom:10px">'
-        +'<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
-        +'<span style="display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:700;color:#0f172a"><span style="width:10px;height:10px;border-radius:50%;background:'+(online?'#22c55e':'#cbd5e1')+';box-shadow:'+(online?'0 0 0 4px #dcfce7':'none')+'"></span>'+esc(nome)+'</span>'
-        +'<span style="font-size:11px;color:#94a3b8">'+minhas.length+' máquina(s)'+(nOn?' · '+nOn+' online':'')+'</span>'
-        +'<span style="font-size:12px;color:'+(online?'#16a34a':'#64748b')+';font-weight:600">'+(online?'online agora':'offline')+'</span>'
-        +'<span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#ef4444;text-transform:uppercase"><span style="width:8px;height:8px;border-radius:50%;background:#ef4444;animation:fwPulse 1.2s infinite"></span>ao vivo</span>'
-        +'</div>'
-        +(abRecente
-          ? '<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #e2e8f0;font-size:13px;color:#0f172a"><span style="color:#64748b">🌐 Acessando agora:</span> <b>'+esc(ab.dominio||'?')+'</b>'+(ab.titulo?' <span style="color:#64748b">— '+esc(ab.titulo)+'</span>':'')+'</div>'
-          : '<div style="margin-top:9px;padding-top:9px;border-top:1px dashed #e2e8f0;font-size:12px;color:#94a3b8">🌐 Aba atual indisponível (precisa da extensão 3.1.0+ nesta máquina).</div>')
-        +'</div>';
-    }
-    // AO VIVO = só atividade recente (últimos 30 min). Histórico de dias atrás fica na aba Histórico.
-    var JANELA=30*60000;
-    var arr=Object.keys(logs).map(function(k){return logs[k];})
-      .filter(function(l){return l&&(l.usuario||'').toLowerCase()===login && l.hora && (Date.now()-new Date(l.hora).getTime())<JANELA;})
-      .sort(function(a,b){return (b.hora||'').localeCompare(a.hora||'');}).slice(0,60);
-    var feed=wrap.querySelector('#fwLiveFeed'); if(!feed) return;
-    if(!arr.length){ feed.innerHTML='<div style="color:#64748b;font-size:12px;padding:28px;text-align:center">Nada nos últimos 30 minutos.'+(abRecente?'<br>A pessoa está em <b style="color:#93c5fd">'+esc(ab.dominio||'')+'</b> (veja acima).':'<br>Quando a pessoa navegar, aparece aqui na hora.')+'<br><span style="color:#475569">Para ver dias anteriores, use a aba <b>Histórico</b>.</span></div>'; return; }
-    feed.innerHTML=arr.map(function(l){
-      var bloq=l.acao==='bloqueado';
-      var cor=bloq?'#f87171':(l.acao==='permitido'?'#4ade80':'#93c5fd');
-      var hora=fwHoraCurta(l.hora);
-      var busca=fwEhBusca(l.url)?fwTermoBusca(l.url):'';
-      var alvo=l.url||l.dominio||'?'; if(alvo.length>70) alvo=alvo.slice(0,70)+'…';
-      return '<div style="display:flex;align-items:center;gap:10px;padding:8px 11px;border-bottom:1px solid #1e293b">'
-        +'<span style="font-size:14px">'+(bloq?'🚫':(busca?'🔎':'🌐'))+'</span>'
-        +'<span style="font-size:11px;color:#64748b;font-family:monospace;white-space:nowrap">'+hora+'</span>'
-        +'<span style="font-size:12px;color:'+cor+';font-family:monospace;word-break:break-all;flex:1">'+(busca?'<b>buscou:</b> '+esc(busca)+' <span style="color:#475569">('+esc(l.dominio||'')+')</span>':esc(alvo))+'</span>'
-        +'<span style="font-size:10px;font-weight:700;color:'+cor+';text-transform:uppercase;white-space:nowrap">'+(bloq?'bloqueado':(l.acao==='permitido'?'liberado':'visitou'))+'</span>'
+    var map={};
+    Object.keys(maqs).forEach(function(h){
+      var mq=maqs[h]||{}, login=mq.usuario||'desconhecido', key=login.toLowerCase();
+      if(!map[key]) map[key]={login:login,online:false,lastSeen:'',ab:null};
+      if(fwOnline(mq)) map[key].online=true;
+      if((mq.lastSeen||'')>map[key].lastSeen) map[key].lastSeen=mq.lastSeen||'';
+      var a=mq.abaAtual; if(a&&a.ts&&(!map[key].ab||a.ts>map[key].ab.ts)) map[key].ab=a;
+    });
+    var pessoas=Object.keys(map).map(function(k){return map[k];}).sort(function(a,b){
+      if(a.online!==b.online) return a.online?-1:1; return (b.lastSeen||'').localeCompare(a.lastSeen||''); });
+    var lista=wrap.querySelector('#fwLiveLista'); if(!lista) return;
+    if(!pessoas.length){ lista.innerHTML='<div style="color:#94a3b8;font-size:13px;padding:20px;text-align:center">Nenhuma pessoa registrada ainda.</div>'; return; }
+    lista.innerHTML=pessoas.map(function(p){
+      var abRecente = p.ab && p.ab.ts && (Date.now()-new Date(p.ab.ts).getTime())<180000;
+      var dir;
+      if(p.online && abRecente){ dir='<span style="font-size:15px;font-weight:700;color:#0f172a">🌐 '+esc(fwNomeSite(p.ab.dominio,p.ab.url))+'</span>'; }
+      else if(p.online){ dir='<span style="font-size:12px;color:#94a3b8">online · em que está indisponível (precisa da extensão 3.1.0)</span>'; }
+      else { dir='<span style="font-size:12px;color:#94a3b8">offline · visto '+fwAtras(p.lastSeen)+'</span>'; }
+      return '<div style="background:#fff;border:1.5px solid '+(p.online?'#c7d2fe':'#e2e8f0')+';border-radius:12px;padding:13px 15px;margin-bottom:9px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'
+        +'<span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#0f172a;min-width:150px"><span style="width:10px;height:10px;border-radius:50%;background:'+(p.online?'#22c55e':'#cbd5e1')+';box-shadow:'+(p.online?'0 0 0 4px #dcfce7':'none')+'"></span>'+esc(p.login)+'</span>'
+        +'<span style="flex:1">'+dir+'</span>'
+        +(p.online?'<span style="display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:800;color:#ef4444;text-transform:uppercase"><span style="width:7px;height:7px;border-radius:50%;background:#ef4444;animation:fwPulse 1.2s infinite"></span>ao vivo</span>':'')
         +'</div>';
     }).join('');
   }
@@ -33088,7 +33075,7 @@ function renderFirewall(){
     }).join('');
     if(!linhas) linhas='<tr><td colspan="3" style="padding:30px;text-align:center;color:#94a3b8;font-size:13px">Nenhum acesso neste filtro.<br>A extensão 3.1.0+ registra toda a navegação; versões antigas só os sites das listas.</td></tr>';
 
-    return '<div style="font-size:12px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px"><b>🗂️ Histórico:</b> tudo que já foi acessado e pesquisado. Filtre por pessoa, período e categoria. (A aba <b>Ao vivo</b> é só o que está acontecendo agora.)</div>'
+    return '<div style="font-size:12px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px"><b>🗂️ Histórico:</b> tudo que foi acessado e pesquisado (guarda os últimos 30 dias). Filtre por pessoa, período e categoria. (A aba <b>Ao vivo</b> é só o resumo do agora.)</div>'
       +filtros
       +'<div style="font-size:11px;color:#64748b;margin-bottom:8px">'+total+' registro(s)'+(total>300?' (mostrando os 300 mais recentes)':'')+'</div>'
       +'<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:10px">'
