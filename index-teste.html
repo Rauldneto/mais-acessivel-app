@@ -3838,10 +3838,8 @@ function iniCarregar(forcar){
     });
   });
   if(iniPode('mod9'))job('lead',function(){return lcLoad().then(function(){if(LC.err)throw new Error(LC.err);return true;});});
-  if(iniAdmin()){
-    job('desp',function(){return dspFb('despesas');});
-    job('frt',function(){return frtFb('fretes');});
-  }
+  if(iniPode('mod14'))job('desp',function(){return dspFb('despesas');});
+  if(iniPode('mod16'))job('frt',function(){return frtFb('fretes');});
 }
 
 // ---------- desenho ----------
@@ -4005,7 +4003,7 @@ function iniHtmlFin(){
   return iniCard('#0a7d6b','ti-cash','💸','Financeiro','Lançamentos pendentes · só administrador','','',corpo);
 }
 
-function iniDraw(){
+function iniDrawResumoAntigo(){
   var root=document.getElementById('iniRoot');if(!root)return;
   var hr=new Date().getHours(),sau=hr<12?'Bom dia':(hr<18?'Boa tarde':'Boa noite');
   var dt=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});dt=dt.charAt(0).toUpperCase()+dt.slice(1);
@@ -4025,15 +4023,234 @@ function iniDraw(){
   };
   if(ativo){var f=root.querySelector('[data-ir="'+ativo+'"]');if(f)f.focus();}
 }
+// ===================== INÍCIO = PENDÊNCIAS DETALHADAS POR ABA (Raul, 22/12/2026) =====================
+// A tela principal mostra só o que está pendente, aba por aba, item por item. Cada pessoa vê só as abas liberadas.
+// Os dados vêm das mesmas fontes de cada aba (Firebase e Worker "bling"); nada é gravado aqui.
+var INIP={abertos:{}};
+function iniHojeIso(n){var d=new Date(Date.now()+(n||0)*864e5);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function iniDtBr(s){s=String(s||'');var m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return m[3]+'/'+m[2];if(/^\d{10,13}$/.test(s)||typeof s==='number'){var d=new Date(+s);return isNaN(d)?'':d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});}return s.slice(0,5);}
+function iniDiasDesde(iso){var m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return null;var t=new Date(+m[1],+m[2]-1,+m[3]).getTime(),h=new Date();h.setHours(0,0,0,0);return Math.round((h.getTime()-t)/864e5);}
+function iniBlg(fn){return (BLG.cfgCarregada?Promise.resolve():blgCarregarCfg()).then(function(){if(!blgUrl())throw new Error('servidor do Bling não configurado');return fn();});}
+function iniApi(c){return iniBlg(function(){return blgApi(c).then(function(r){if(!r||r.ok===false)throw new Error((r&&r.erro)||'falhou');return r;});});}
+function iniFbGet(p){return fetch(FIREBASE_DB+'/'+p+'.json').then(function(r){if(!r.ok)throw new Error('Firebase '+r.status);return r.json();});}
+
+// Carrega o que as pendências precisam (além do que iniCarregar já busca)
+function iniCarregarPend(forcar){
+  function job(k,fn){
+    if(INI.carr[k])return;
+    if(!forcar&&INI.ts[k]&&Date.now()-INI.ts[k]<300000)return;
+    INI.carr[k]=1;
+    Promise.resolve().then(fn).then(function(d){INI.dados[k]=d;INI.erro[k]='';},function(e){INI.erro[k]=(e&&e.message)||'falha ao carregar';})
+      .then(function(){INI.carr[k]=0;INI.ts[k]=Date.now();iniDraw();});
+  }
+  var eu=rppUsuario();
+  if(iniPode('mod26'))job('rv',function(){return iniFbGet(RV_P+'/respostas');});
+  if(iniPode('mod17')){
+    job('pix',function(){return iniApi('/pendentes');});
+    job('bol',function(){return iniApi('/boletos');});
+    job('venc',function(){return iniApi('/receber/vencidas');});
+    if(iniAdmin()){job('cart',function(){return iniApi('/cartao/pendentes');});job('tef',function(){return iniApi('/tef/alertas');});}
+  }
+  if(iniPode('mod23'))job('pagar',function(){return iniApi('/pagar/conciliar?de='+iniHojeIso(-30)+'&ate='+iniHojeIso(0));});
+  if(iniPode('mod27'))job('dda',function(){return iniApi('/dda/painel?dia='+iniHojeIso(0)+'&ate='+iniHojeIso(7));});
+  job('cham',function(){return rppGetLista();});
+  job('chat',function(){return chtGetCaixa();});
+  job('ocor',function(){return iniFbGet('ocorAviso/'+encodeURIComponent(chtK(eu)));});
+  if(iniAdmin())job('ponto',function(){return pontoAcessosCarregar().then(function(){return PA.ped||{};});});
+}
+
+// ---------- monta as pendências de cada aba ----------
+// Cada aba: {id, nome, cor, ic, em, grupos:[{t, itens:[{t,s,v,tag,cor}], ir:function, resumo}] , carr, erro}
+function iniPendencias(){
+  var A=[],D=INI.dados,eu=rppUsuario();
+  function aba(id,nome,cor,ic,em){var a={id:id,nome:nome,cor:cor,ic:ic,em:em,grupos:[],carr:false,erros:[]};A.push(a);return a;}
+  function est(a,k){if(INI.carr[k]&&!D[k])a.carr=true;if(INI.erro[k]&&!D[k])a.erros.push(INI.erro[k]);return D[k];}
+  function grupo(a,t,itens,ir,resumo){if(itens&&itens.length)a.grupos.push({t:t,itens:itens,ir:ir,resumo:resumo||''});}
+  var brl=function(v){return iniBRL(v);};
+
+  // 🚛 Frete — cotações salvas nos últimos 30 dias que ainda não foram para o financeiro
+  if(iniPode('frete')){var a=aba('frete','Frete','#ff9500','ti-truck','🚛');
+    var r=iniCalcFrete(),lim=Date.now()-30*864e5,L=[];
+    SAVED.forEach(function(c){if(!c||c.financeiro)return;var t=iniTsCot(c);if(!t||t<lim)return;L.push(c);});
+    L.sort(function(x,y){return (x.destUF||'').localeCompare(y.destUF||'')||iniTsCot(y)-iniTsCot(x);});
+    var ufs=Object.keys(r.uf).sort(function(x,y){return r.uf[y]-r.uf[x];}).map(function(u){return u+' '+r.uf[u];}).join(' · ');
+    var sols=Object.keys(r.sol).sort(function(x,y){return r.sol[y]-r.sol[x];}).map(function(u){return iniNome(u.toLowerCase())+' '+r.sol[u];}).join(' · ');
+    grupo(a,'Cotações de frete em aberto (sem lançar no financeiro)',L.map(function(c){var d=Math.floor((Date.now()-iniTsCot(c))/864e5);
+      return {t:'Nº '+c.id+' · '+(c.destCity||'—')+' / '+(c.destUF||'—'),s:String(c.solicitante||'sem solicitante')+(c.dataHora?' · '+String(c.dataHora).slice(0,10):''),tag:d>=7?{txt:d+' dias',cor:'#d70015'}:null};}),
+      function(){irParaModulo('frete','salvas');},(ufs?'<b>Por estado:</b> '+iniEsc(ufs):'')+(sols?'<br><b>Por solicitante:</b> '+iniEsc(sols):''));
+  }
+  // 📝 Cotações (Bling) — propostas em aberto com campos faltando
+  if(iniPode('mod10')){var a=aba('mod10','Cotações (Bling)','#ff9500','ti-file-invoice','📝');
+    var itens=(typeof CQ!=='undefined'&&CQ.itens&&CQ.itens.length)?CQ.itens:null,quando=itens?CQ.quando:null;
+    if(!itens){try{var cc=JSON.parse(localStorage.getItem(cqCacheChave())||'null');if(cc&&cc.itens){itens=cc.itens;quando=cc.ts;}}catch(e){}}
+    if(!itens)a.aviso='Faça a leitura na aba Cotações (precisa da extensão) para ver aqui as cotações com campos faltando.';
+    else{var FECH=['Aprovado','Não aprovado','Concluído'];
+      grupo(a,'Cotações em aberto com campos faltando',itens.filter(function(i){return i&&!cqVago(i)&&FECH.indexOf(i.situacao)<0&&cqTemErro(i);}).map(function(i){
+        var fal=(i.erros||[]).map(function(e){return e.campo;});if(i.falha&&!fal.length)fal=['não consegui ler'];
+        return {t:'Nº '+(i.numero||'?')+' · '+(i.cliente||'—'),s:(i.vendedor||'sem vendedor')+' · falta: '+fal.join(', '),v:i.total?iniBRL(cqVal(i)):''};}),
+        function(){irParaModulo('mod10');},quando?'Conforme a última leitura do Bling ('+iniQuando(quando)+').':'');}
+  }
+  // 📁 Análise de crédito — aguardando aprovação
+  if(iniPode('mod2')){var a=aba('mod2','Análise de crédito','#ff9500','ti-shield-check','📁');var d=est(a,'cred');
+    if(d){var ap=iniPodeAprovar(),L=d.pend.filter(function(v){return ap||v.solicitante===eu;});
+      grupo(a,ap?'Aguardando a sua aprovação':'Suas análises aguardando aprovação',L.map(function(v){return {t:v.empresa||'Empresa',s:'CNPJ '+(v.cnpj||'—')+' · pedido por '+(v.solicitante||'?')+(v.dataHoraSolicitacao?' em '+v.dataHoraSolicitacao:''),v:v.orcamento?iniBRL(v.orcamento):''};}),
+        function(){irParaModulo('mod2',ap?'aprovacao':'historico');});}
+  }
+  // 👥 Licitação — clientes ainda não atendidos e os meus em atendimento
+  if(iniPode('mod9')){var a=aba('mod9','Licitação','#007aff','ti-gavel','👥');est(a,'lead');
+    if(typeof LC!=='undefined'&&LC.emp){var E=LC.emp,nov=[],meus=[],uf={};
+      Object.keys(E).forEach(function(k){var e=E[k];if(!e)return;var st=lcEf(e),u=lcUlt(e);
+        if(st==='Novo'&&!lcFora(e)&&e.tp!=='pf'){nov.push({e:e,u:u});var x=u.uf||'Sem UF';uf[x]=(uf[x]||0)+1;}
+        else if(st==='Em atendimento'&&e.resp===eu)meus.push({e:e,u:u});});
+      var ir=function(){irParaModulo('mod9');};
+      grupo(a,'Seus clientes em atendimento',meus.map(function(o){return {t:o.e.emp||'Vencedor não identificado',s:(o.u.c||'')+(o.u.uf?' / '+o.u.uf:'')+(o.e.respEm?' · assumiu em '+lcFdh(o.e.respEm):'')};}),ir);
+      nov.sort(function(x,y){return (y.u.dt||'').localeCompare(x.u.dt||'');});
+      grupo(a,'Clientes ainda não atendidos',nov.map(function(o){return {t:o.e.emp||'Vencedor não identificado',s:(o.u.c||'')+(o.u.uf?' / '+o.u.uf:'')+(o.u.dt?' · '+lcFd(o.u.dt):''),tag:o.u.pt==='Alto'?{txt:'potencial alto',cor:'#248a3d'}:null};}),ir,
+        '<b>Por estado:</b> '+iniEsc(Object.keys(uf).sort(function(x,y){return uf[y]-uf[x];}).map(function(u){return u+' '+uf[u];}).join(' · ')));}
+  }
+  // 📲 Envio em massa WhatsApp — clientes que pediram atendimento
+  if(iniPode('mod26')){var a=aba('mod26','Envio em massa WhatsApp','#007aff','ti-brand-whatsapp','📲');var d=est(a,'rv');
+    if(d)grupo(a,'Clientes que responderam OK e esperam atendimento',Object.keys(d).filter(function(k){var x=d[k];return x&&x.r==='atender'&&!x.feito;}).sort(function(x,y){return (d[y].ts||0)-(d[x].ts||0);}).map(function(k){var x=d[k];
+      return {t:x.n||rvFone(x.p||k),s:rvFone(x.p||k)+(x.ts?' · pediu em '+new Date(x.ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'')};}),function(){irParaModulo('mod26');});
+  }
+  // 💰 Baixa Contas a Receber
+  if(iniPode('mod17')){var a=aba('mod17','Baixa Contas a Receber','#0a7d6b','ti-cash','💰');
+    var irB=function(v){return function(){BLG.modo='conc';BLG.view=v;BLG.sel=null;if(v==='sit'){SIT.aba='vencidos';SIT.venc=null;}irParaModulo('mod17');if(v==='sit')setTimeout(function(){if(typeof sitIniciar==='function')sitIniciar();},300);};};
+    var p=est(a,'pix');if(p)grupo(a,'PIX recebidos sem vínculo',(p.pendentes||[]).map(function(x){return {t:x.pagador||'Pagador?',s:'recebido '+iniDtBr(x.dia)+(x.info?' · '+x.info:''),v:brl(x.valor)};}),irB('conc'));
+    var b=est(a,'bol');if(b)grupo(a,'Boletos pagos sem vínculo',(b.pendentes||[]).map(function(x){return {t:'Boleto '+(x.nossoNumero||'')+' · '+(x.pagador||'pagador?'),s:'liquidado '+iniDtBr(x.liquidacao)+(x.motivo?' · '+x.motivo:''),v:brl(x.pago)};}),irB('conc'));
+    var c=est(a,'cart');if(c)grupo(a,'Vendas no cartão sem vínculo',(c.pendentes||[]).map(function(x){return {t:(x.bandeira||'Cartão')+' '+(x.credDeb==='D'?'débito':'crédito')+(x.parcelas>1?' '+x.parcelas+'x':''),s:'venda '+(x.dataBr||'')+(x.aut?' · aut. '+x.aut:''),v:brl(x.valor)};}),irB('cart'));
+    var t=est(a,'tef');if(t)grupo(a,'Avisos de TEF não enviado ou recusado',(t.alertas||[]).filter(function(x){return !x.visto;}).map(function(x){return {t:x.titulo||x.txt||x.msg||'Aviso de TEF',s:x.detalhe||x.motivo||(x.quando?new Date(x.quando).toLocaleString('pt-BR').slice(0,16):'')};}),irB('econf'));
+    var vc=est(a,'venc');if(vc){var V=(vc.itens||[]).slice().sort(function(x,y){return (y.valor||0)-(x.valor||0);}),sv=V.reduce(function(s,x){return s+(+x.valor||0);},0);
+      grupo(a,'Contas vencidas e não pagas (últimos 3 meses)',V.map(function(x){var dd=iniDiasDesde(x.venc);return {t:x.cliente||'Cliente?',s:crzRef(x)+' · venceu '+iniDtBr(x.venc),v:brl(x.valor),tag:dd!=null?{txt:dd+' dias',cor:dd>30?'#d70015':'#b25e00'}:null};}),irB('sit'),'Total vencido: <b>'+brl(sv)+'</b>');}
+  }
+  // 📤 Conciliação contas a Pagar — o que saiu do banco e falta resolver (30 dias) + vencidas sem pagamento
+  if(iniPode('mod23')){var a=aba('mod23','Conciliação contas a Pagar','#0a7d6b','ti-receipt-2','📤');var d=est(a,'pagar');
+    if(d){var irP=function(){PS.per='Pendências';PS.aba='atencao';PS.dados=null;irParaModulo('mod23');};
+      var NOME={baixar:'falta baixar',escolher:'escolher a conta',lancar:'tarifa para lançar',diferenca:'fatura com diferença'};
+      grupo(a,'Saiu do banco e falta resolver no Bling',(d.debitos||[]).filter(function(x){return !x.ignorado&&x.tipo!=='transf'&&['ok','transf'].indexOf(x.status)<0&&!(x.status==='baixar'&&x.forte);}).map(function(x){
+        return {t:x.nome||x.desc||'Débito',s:iniDtBr(x.data)+' · '+(PS_TIPO[x.tipo]||x.tipo||'')+' · '+(NOME[x.status]||'sem conta no Bling'),v:brl(x.valor)};}),irP);
+      grupo(a,'Contas vencidas sem pagamento',(d.emAberto||[]).filter(function(c){return c.venc<=iniHojeIso(0);}).sort(function(x,y){return (x.venc||'').localeCompare(y.venc||'');}).map(function(c){var dd=iniDiasDesde(c.venc);
+        return {t:c.fornecedor||'Fornecedor?',s:'venceu '+iniDtBr(c.venc)+(c.forma?' · '+c.forma:''),v:brl(c.valor),tag:dd!=null?{txt:dd+' dias',cor:'#d70015'}:null};}),irP);}
+  }
+  // 🏦 Baixa Contas a Pagar (DDA) — boletos no DDA sem lançamento ou com valor diferente (próximos 7 dias)
+  if(iniPode('mod27')){var a=aba('mod27','Baixa Contas a Pagar (DDA)','#0a7d6b','ti-building-bank','🏦');var d=est(a,'dda');
+    if(d){var irD=function(){irParaModulo('mod27');};
+      grupo(a,'Boletos no DDA sem lançamento no Bling',(d.linhas||[]).filter(function(l){return l.st==='sem_bling';}).map(function(l){var x=l.dda||{};return {t:x.nome||'(sem nome)',s:'vence '+iniDtBr(x.venc),v:brl(x.valor)};}),irD);
+      grupo(a,'Boletos com valor diferente do Bling',(d.linhas||[]).filter(function(l){return l.st==='divergente';}).map(function(l){var x=l.dda||{};return {t:x.nome||'(sem nome)',s:'vence '+iniDtBr(x.venc)+' · diferença '+brl(l.dif),v:brl(x.valor)};}),irD);}
+  }
+  // 🧾 Lançamento de despesas / 🚚 Lançamento de frete
+  if(iniPode('mod14')){var a=aba('mod14','Lançamento de despesas','#0a7d6b','ti-receipt','🧾');var d=est(a,'desp');
+    if(d)grupo(a,'Despesas com pendência',Object.keys(d).map(function(k){return d[k];}).filter(function(x){return x&&x.status!=='ignorado'&&x.status!=='juntado'&&(x.status!=='lancado'||(x.pendencias&&x.pendencias.length));}).map(function(x){
+      var f=(x.status==='lancado'?x.pendencias:dspFaltas(x).concat(dspPendencias(x)))||[],fn=(x.contato&&x.contato.nome)||(x.fornecedor&&x.fornecedor.nome)||'Fornecedor a identificar';
+      return {t:fn,s:(x.status==='lancado'?'lançada · ':'a lançar · ')+(f.length?'falta: '+f.slice(0,4).join(', ')+(f.length>4?'…':''):'conferir e lançar'),v:x.valor?brl(x.valor):''};}),function(){DSP.tela='conferencia';irParaModulo('mod14');});
+  }
+  if(iniPode('mod16')){var a=aba('mod16','Lançamento de frete','#0a7d6b','ti-truck-delivery','🚚');var d=est(a,'frt');
+    if(d)grupo(a,'Fretes com pendência',Object.keys(d).map(function(k){return d[k];}).filter(function(x){return x&&(x.status!=='lancado'||(x.pendencias&&x.pendencias.length)||(x.status==='lancado'&&!x.emailEm));}).map(function(x){
+      var f=x.status==='lancado'?(x.pendencias&&x.pendencias.length?x.pendencias:['e-mail para a contabilidade']):frtFaltas(x).concat(frtPendencias(x)),fn=(x.contato&&x.contato.nome)||(x.fornecedor&&x.fornecedor.nome)||'Transportadora a identificar';
+      return {t:fn+(x.cotacaoId?' · cotação '+x.cotacaoId:''),s:(x.status==='lancado'?'lançado · ':'a lançar · ')+(f.length?'falta: '+f.slice(0,4).join(', ')+(f.length>4?'…':''):'conferir e lançar'),v:x.valor?brl(x.valor):''};}),function(){FRT.tela='conferencia';irParaModulo('mod16');});
+  }
+  // 🛠️ Reportar problema (chamados)
+  var ch=D.cham;{var a=aba('mod18','Chamados (Reportar problema)','#5856d6','ti-tool','🛠️');est(a,'cham');
+    if(ch){if(rppAdmin()){grupo(a,'Chamados abertos para o T.I.',ch.filter(function(c){return ['novo','analise','reaberto'].indexOf(c.status||'novo')>=0;}).map(function(c){var s=RPP_STATUS[c.status||'novo']||['','',''];
+        return {t:'#'+c.n+' · '+(((c.ia&&c.ia.resumo)||c.aconteceu||'').slice(0,90)),s:(c.u||'?')+' · '+(c.telaNome||'')+(c.t?' · '+new Date(c.t).toLocaleDateString('pt-BR'):''),tag:{txt:s[1],cor:s[2]}};}),function(){RPP.aba='chamados';RPP.filtro='abertos';irParaModulo('mod18');});}
+      var meus=ch.filter(function(c){return c.u===eu&&(c.status==='aguardando'||(c.avisoColab&&!(c.vistoColab>=c.avisoColab)));});
+      grupo(a,'Seus chamados: resposta do T.I. ou esperando o seu teste',meus.map(function(c){var s=RPP_STATUS[c.status]||['','',''];return {t:'#'+c.n+' · '+((c.aconteceu||'').slice(0,90)),s:String(c.parecer||'').slice(0,110),tag:{txt:s[1],cor:s[2]}};}),function(){RPP.aba='meus';irParaModulo('mod18');});}
+  }
+  // 💬 Chat — mensagens não lidas
+  {var a=aba('mod25','Chat','#5856d6','ti-message-circle','💬');var cx=est(a,'chat');
+    if(cx)grupo(a,'Mensagens não lidas',Object.keys(cx).filter(function(k){return cx[k]&&Number(cx[k].n)>0;}).map(function(k){var c=cx[k];
+      return {t:c.conv==='todos'||k==='todos'?'📢 Todos':chtNome(c.com),s:String(c.ult||'').slice(0,110),tag:{txt:c.n+(c.n>1?' novas':' nova'),cor:'#007aff'}};}),function(){irParaModulo('mod25');});
+  }
+  // ⚠️ Registro de erros
+  {var a=aba('mod32','Registro de erros','#5856d6','ti-alert-triangle','⚠️');var oc=est(a,'ocor');
+    if(oc){var OL=Object.keys(oc).map(function(k){var x=oc[k]||{};x._k=k;return x;});
+      grupo(a,'Erros registrados para você justificar',OL.filter(function(x){return x.tipo==='nova';}).map(function(x){return {t:'#'+(x.n||'')+' '+(x.tit||''),s:'registrado por '+ocrNome(x.de)};}),function(){OCR.aba='minhas';irParaModulo('mod32');});
+      grupo(a,'Respostas aos erros que você registrou',OL.filter(function(x){return x.tipo&&x.tipo!=='nova';}).map(function(x){return {t:'#'+(x.n||'')+' '+(x.tit||''),s:(x.tipo==='just'?'justificado':'encerrado')+' por '+ocrNome(x.de)};}),function(){OCR.aba='enviadas';irParaModulo('mod32');});}
+  }
+  // 🔑 RH — pedidos de recuperação de senha do ponto (admin)
+  if(iniAdmin()){var a=aba('mod33','RH — Ponto','#ff2d55','ti-clock','🔑');var pd=est(a,'ponto');
+    if(pd)grupo(a,'Pedidos para recuperar a senha do ponto',Object.keys(pd).map(function(k){return {t:k,s:'pediu nova senha do ponto'};}),function(){if(typeof RH!=='undefined')RH.aba='funcs';irParaModulo('mod33');});
+  }
+  A.forEach(function(a){a.total=a.grupos.reduce(function(s,g){return s+g.itens.length;},0);});
+  return A;
+}
+
+function iniPendCss(){
+  if(document.getElementById('iniPendCss'))return;
+  var st=document.createElement('style');st.id='iniPendCss';
+  st.textContent=
+  '.inp-res{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}'+
+  '.inp-pill{display:flex;align-items:center;gap:7px;border:1px solid #e5e5ea;background:#fff;border-radius:999px;padding:6px 12px 6px 8px;font:600 13px inherit;font-family:inherit;color:#1c1c1e;cursor:pointer}'+
+  '.inp-pill:hover{background:#f5f5f7}.inp-pill b{background:var(--c);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px}'+
+  '.inp-pill .e{font-size:15px}'+
+  '.inp-list{display:flex;flex-direction:column;gap:14px}'+
+  '.inp-card{background:#fff;border:1px solid #e5e5ea;border-left:5px solid var(--c);border-radius:14px;padding:14px 16px;scroll-margin-top:12px}'+
+  '.inp-h{display:flex;align-items:center;gap:11px}'+
+  '.inp-h .nios-ic{width:36px;height:36px;border-radius:10px;font-size:19px;flex-shrink:0}'+
+  '.inp-h h3{margin:0;font-size:16px;font-weight:800;line-height:1.2}.inp-h .n{font-size:12.5px;color:#8e8e93;margin-top:2px}'+
+  '.inp-h .ini-ab{margin-left:auto}'+
+  '.inp-g{margin-top:12px}'+
+  '.inp-gt{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#3a3a3c;padding-bottom:6px;border-bottom:2px solid color-mix(in srgb,var(--c) 25%,#fff)}'+
+  '.inp-gt span{color:var(--c)}.inp-gt button{border:none;background:none;color:var(--c);font:700 12px inherit;font-family:inherit;cursor:pointer;text-transform:none;letter-spacing:0;padding:0}'+
+  '.inp-rs{font-size:12.5px;color:#3a3a3c;background:#f7f7fa;border-radius:8px;padding:7px 10px;margin:8px 0 2px;line-height:1.55}'+
+  '.inp-it{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 2px;border-bottom:1px solid #f0f0f3;font-size:13px}'+
+  '.inp-it:last-child{border-bottom:none}'+
+  '.inp-it .t{font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
+  '.inp-it .s{grid-column:1/2;color:#6b6b70;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
+  '.inp-it .v{grid-row:1/3;grid-column:2;align-self:center;text-align:right;white-space:nowrap;font-weight:700;font-size:12.5px;display:flex;flex-direction:column;align-items:flex-end;gap:3px}'+
+  '.inp-tag{font-size:11px;font-weight:700;border-radius:6px;padding:2px 7px;color:var(--tc);background:color-mix(in srgb,var(--tc) 12%,#fff)}'+
+  '.inp-mais{border:1px dashed #d1d1d6;background:#fafafa;color:#3a3a3c;border-radius:9px;padding:7px;width:100%;margin-top:6px;font:600 12.5px inherit;font-family:inherit;cursor:pointer}'+
+  '.inp-ok{margin-top:18px;font-size:12.5px;color:#6b6b70;line-height:1.7}.inp-ok b{color:#248a3d}'+
+  '.inp-ok span{display:inline-block;background:#eef8f0;color:#1f6f35;border-radius:999px;padding:2px 10px;margin:2px 4px 2px 0;font-weight:600}'+
+  '.inp-load span{background:#f2f2f7;color:#6b6b70}'+
+  '@media (max-width:640px){.inp-it .t,.inp-it .s{white-space:normal}.inp-h .ini-ab{padding:6px 9px}}';
+  document.head.appendChild(st);
+}
+
+function iniDraw(){
+  var root=document.getElementById('iniRoot');if(!root)return;
+  iniPendCss();
+  var hr=new Date().getHours(),sau=hr<12?'Bom dia':(hr<18?'Boa tarde':'Boa noite');
+  var dt=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});dt=dt.charAt(0).toUpperCase()+dt.slice(1);
+  var A=iniPendencias(),com=A.filter(function(a){return a.total>0;}),sem=A.filter(function(a){return !a.total&&!a.carr&&!a.erros.length&&!a.aviso;}),
+      carr=A.filter(function(a){return !a.total&&a.carr;}),err=A.filter(function(a){return !a.total&&!a.carr&&(a.erros.length||a.aviso);});
+  var tot=com.reduce(function(s,a){return s+a.total;},0),LIM=6,h='';
+  h+='<div class="ini-top"><div><h1 class="ini-ola">'+sau+(STATE.usuarioLogado?', '+iniEsc(iniNome(STATE.usuarioLogado)):'')+'</h1><div class="ini-dt">'+dt+' · '+
+    (tot?'você tem <b style="color:#d70015">'+tot+' pendência'+(tot>1?'s':'')+'</b> em '+com.length+' aba'+(com.length>1?'s':''):(carr.length?'procurando pendências…':'nenhuma pendência 🎉'))+'</div></div>'+
+    '<button type="button" class="ini-atu" data-a="atu">🔄 Atualizar</button></div>';
+  if(com.length)h+='<div class="inp-res">'+com.map(function(a){return '<button type="button" class="inp-pill" style="--c:'+a.cor+'" data-pula="'+a.id+'"><span class="e">'+a.em+'</span>'+iniEsc(a.nome)+'<b>'+a.total+'</b></button>';}).join('')+'</div>';
+  h+='<div class="inp-list">'+com.map(function(a){
+    return '<section class="inp-card" id="inp-'+a.id+'" style="--c:'+a.cor+'"><div class="inp-h"><span class="nios-ic" style="background:'+a.cor+'"><i class="ti '+a.ic+'"></i><span class="nios-em">'+a.em+'</span></span>'+
+      '<div style="min-width:0"><h3>'+iniEsc(a.nome)+'</h3><div class="n">'+a.total+' pendência'+(a.total>1?'s':'')+(a.carr?' · <span class="ini-load"></span>carregando o resto':'')+'</div></div></div>'+
+      a.grupos.map(function(g,gi){var key=a.id+'_'+gi,aberto=INIP.abertos[key],vis=aberto?g.itens:g.itens.slice(0,LIM);
+        return '<div class="inp-g"><div class="inp-gt"><div>'+iniEsc(g.t)+' <span>· '+g.itens.length+'</span></div><button type="button" data-ir2="'+a.id+'" data-g="'+gi+'">Resolver ›</button></div>'+
+          (g.resumo?'<div class="inp-rs">'+g.resumo+'</div>':'')+
+          vis.map(function(it){return '<div class="inp-it"><div class="t" title="'+iniEsc(it.t)+'">'+iniEsc(it.t)+'</div>'+
+            ((it.v||it.tag)?'<div class="v">'+(it.v?'<span>'+iniEsc(it.v)+'</span>':'')+(it.tag?'<span class="inp-tag" style="--tc:'+it.tag.cor+'">'+iniEsc(it.tag.txt)+'</span>':'')+'</div>':'')+
+            '<div class="s" title="'+iniEsc(it.s||'')+'">'+iniEsc(it.s||'')+'</div></div>';}).join('')+
+          (g.itens.length>LIM?'<button type="button" class="inp-mais" data-mais="'+key+'">'+(aberto?'Mostrar menos':'Ver todas as '+g.itens.length)+'</button>':'')+'</div>';}).join('')+'</section>';}).join('')+'</div>';
+  if(!com.length&&!carr.length)h+='<div class="ini-vz" style="font-size:15px;padding:22px;text-align:center">✅ Tudo em dia! Nenhuma pendência nas suas abas.</div>';
+  if(carr.length)h+='<div class="inp-ok inp-load"><span class="ini-load"></span>Procurando em: '+carr.map(function(a){return '<span>'+a.em+' '+iniEsc(a.nome)+'</span>';}).join('')+'</div>';
+  if(sem.length)h+='<div class="inp-ok"><b>✓ Sem pendência:</b> '+sem.map(function(a){return '<span>'+a.em+' '+iniEsc(a.nome)+'</span>';}).join('')+'</div>';
+  if(err.length)h+='<div class="inp-ok" style="color:#b25e00">Não consegui conferir agora: '+err.map(function(a){return '<span style="background:#fff4e0;color:#b25e00" title="'+iniEsc(a.aviso||a.erros.join(' | '))+'">'+a.em+' '+iniEsc(a.nome)+(a.aviso?' (precisa ler no Bling)':'')+'</span>';}).join('')+'</div>';
+  var y=window.scrollY;root.innerHTML=h;
+  var porId={};A.forEach(function(a){porId[a.id]=a;});
+  root.querySelectorAll('[data-ir2]').forEach(function(b){b.onclick=function(){var a=porId[b.getAttribute('data-ir2')],g=a&&a.grupos[+b.getAttribute('data-g')];if(g&&g.ir)g.ir();else irParaModulo(b.getAttribute('data-ir2'));};});
+  root.querySelectorAll('[data-mais]').forEach(function(b){b.onclick=function(){var k=b.getAttribute('data-mais');INIP.abertos[k]=!INIP.abertos[k];iniDraw();};});
+  root.querySelectorAll('[data-pula]').forEach(function(b){b.onclick=function(){var el=document.getElementById('inp-'+b.getAttribute('data-pula'));if(el)el.scrollIntoView({behavior:'smooth',block:'start'});};});
+  var at=root.querySelector('[data-a="atu"]');if(at)at.onclick=function(){iniCarregar(true);iniCarregarPend(true);iniDraw();};
+  if(Math.abs(window.scrollY-y)>2)window.scrollTo(0,y);
+}
+
 function renderInicio(){
   iniCss();
   var wrap=document.createElement('div');wrap.className='ini';wrap.id='iniRoot';
-  setTimeout(function(){iniDraw();iniCarregar(false);},0);
+  setTimeout(function(){iniDraw();iniCarregar(false);iniCarregarPend(false);},0);
   // Atualiza sozinho: as cotações de frete chegam do Firebase alguns segundos depois de abrir
   setTimeout(iniDraw,2500);
   if(!INI.poll)INI.poll=setInterval(function(){
     if(STATE.modulo!=='inicio'||document.hidden||!document.getElementById('iniRoot'))return;
-    iniCarregar(false);iniDraw();
+    iniCarregar(false);iniCarregarPend(false);iniDraw();
   },30000);
   return wrap;
 }
