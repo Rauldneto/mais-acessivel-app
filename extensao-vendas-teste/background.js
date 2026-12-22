@@ -1303,19 +1303,32 @@ async function fwLogar(hostname, url, bloqueado){
   }catch(_){}
 }
 
-// Reporta a aba ativa (para o "Acessando agora" no app). So dominio/titulo, nao o conteudo.
+// Reporta TODAS as abas abertas (resumidas por site) + qual está ativa.
+// So dominio/titulo, nunca o conteudo da pagina.
 async function fwReportarAbaAtual(){
   try{
     if(!FW.hostname) return;
-    chrome.tabs.query({active:true,lastFocusedWindow:true},function(tabs){
+    chrome.tabs.query({},function(tabs){
       try{
-        var t=tabs&&tabs[0]; if(!t||!t.url) return;
-        var u; try{u=new URL(t.url);}catch(_){ return; }
-        if(u.protocol!=='http:'&&u.protocol!=='https:') return;
-        fetch(FW_FB+'/firewall/maquinas/'+encodeURIComponent(FW.hostname)+'/abaAtual.json',{
+        var itens=[], vistos={}, ativa=null;
+        (tabs||[]).forEach(function(t){
+          if(!t.url) return;
+          var u; try{u=new URL(t.url);}catch(_){ return; }
+          if(u.protocol!=='http:'&&u.protocol!=='https:') return;
+          var dom=u.hostname;
+          if(t.active) ativa={ url:t.url, dominio:dom, titulo:(t.title||'').slice(0,120) };
+          if(vistos[dom]){ if(t.active) vistos[dom].ativa=true; return; } // dedupe por site
+          var it={ dominio:dom, titulo:(t.title||'').slice(0,80), ativa:!!t.active };
+          vistos[dom]=it; itens.push(it);
+        });
+        if(itens.length>25) itens=itens.slice(0,25);
+        var ts=new Date().toISOString();
+        fetch(FW_FB+'/firewall/maquinas/'+encodeURIComponent(FW.hostname)+'/abas.json',{
           method:'PUT',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({ url:t.url, dominio:u.hostname, titulo:(t.title||'').slice(0,120), ts:new Date().toISOString() })
+          body:JSON.stringify({ ts:ts, itens:itens })
         }).catch(function(){});
+        if(ativa){ ativa.ts=ts; fetch(FW_FB+'/firewall/maquinas/'+encodeURIComponent(FW.hostname)+'/abaAtual.json',{
+          method:'PUT',headers:{'Content-Type':'application/json'}, body:JSON.stringify(ativa) }).catch(function(){}); }
       }catch(_){}
     });
   }catch(_){}
