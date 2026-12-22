@@ -818,6 +818,33 @@ export default {
         const b = (await req.json().catch(() => ({}))) || {};
         return resp(await cancelarPix(env, String(b.txid || '').replace(/[^A-Za-z0-9]/g, ''), String(b.usuario || '').slice(0, 60)));
       }
+      // Botão "Conferir pagamento" (Aguardando pagamento): confere AQUELE PIX (1 consulta) e, no máximo a cada 25 s
+      // para todo mundo junto, a lista de PIX recebidos (pega os outros PIX, inclusive os pagos direto na chave).
+      if (url.pathname === '/pix/conferir' && req.method === 'POST') {
+        const b = (await req.json().catch(() => ({}))) || {};
+        const txids = [].concat(b.txids || (b.txid ? [b.txid] : [])).map(t => String(t || '').replace(/[^A-Za-z0-9]/g, '')).filter(Boolean).slice(0, 3);
+        const out = { ok: true, itens: [], novos: 0, lista: false };
+        for (const txid of txids) {
+          const reg = await env.BLING_KV.get('pix:' + txid, 'json');
+          if (!reg) { out.itens.push({ txid, achou: false }); continue; }
+          if (reg.status === 'PAGO') { out.itens.push({ txid, pago: true, ja: true }); continue; }
+          const tk = 'pixconf:' + txid;   // o mesmo PIX no máximo 1x a cada 25 s
+          if (await env.BLING_KV.get(tk)) { out.itens.push({ txid, pago: false, status: 'ATIVA', espera: true }); continue; }
+          await env.BLING_KV.put(tk, '1', { expirationTtl: 60 });
+          try {
+            const c = await sicoob(env, 'GET', '/cob/' + txid);
+            const pg = (c.pix || []).find(p => p && p.endToEndId);
+            if (c.status === 'CONCLUIDA' && pg && !(await env.BLING_KV.get('pago:' + pg.endToEndId))) { await registrarPagamento(env, reg, pg, 'app'); out.novos++; }
+            out.itens.push({ txid, pago: c.status === 'CONCLUIDA', status: c.status });
+          } catch (e) { out.itens.push({ txid, pago: false, erro: String(e.message || e) }); }
+        }
+        const ult = Number((await env.BLING_KV.get('pixconf:lista')) || 0);
+        if (b.outros !== false && Date.now() - ult > 25e3) {
+          await env.BLING_KV.put('pixconf:lista', String(Date.now()), { expirationTtl: 120 });
+          try { const r = await verificarPagamentos(env); out.novos += Number(r.novos || 0); out.lista = true; } catch (e) { out.erroLista = String(e.message || e); }
+        }
+        return resp(out);
+      }
       if (url.pathname === '/pix/status') {
         const txid = (url.searchParams.get('txid') || '').replace(/[^A-Za-z0-9]/g, '');
         if (!txid) return resp({ ok: false, erro: 'Faltou txid' }, 400);

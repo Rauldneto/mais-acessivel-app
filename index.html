@@ -23339,6 +23339,42 @@ function retDesenhar(){
     if(b.dataset.t==='ver'){BLG.view='ret';RTB.aberto=id;irParaModulo('mod17');retCarregar();}};
 }
 setInterval(retChecar,60e3);setTimeout(retChecar,9000);
+// ---- Botão "🔄 Conferir pagamento" (Aguardando pagamento): confere este PIX e os outros a cada 30 s por até 4 min ----
+var PCF={};
+function pcfTexto(k){
+  var st=PCF[k];if(!st)return '🔄 Conferir pagamento';
+  if(st.estado==='pago')return '✅ Pago — baixado';
+  if(st.estado==='fim')return '⏱ Não pago ainda · conferir de novo';
+  if(st.estado==='erro')return '⚠️ '+(st.msg||'Erro')+' · tentar de novo';
+  var rest=Math.max(0,Math.round((st.fim-Date.now())/1000));
+  return (st.estado==='conf'?'🔄 Conferindo…':'⏳ Próxima em '+Math.max(0,Math.round((st.prox-Date.now())/1000))+'s')+' · '+Math.floor(rest/60)+':'+('0'+rest%60).slice(-2);
+}
+function pcfPintar(){Object.keys(PCF).forEach(function(k){document.querySelectorAll('[data-pcf="'+k.replace(/"/g,'')+'"]').forEach(function(b){b.textContent=pcfTexto(k);b.disabled=PCF[k].estado==='conf';});});}
+setInterval(function(){if(Object.keys(PCF).length)pcfPintar();},1000);
+function pcfTxids(k){
+  var x=(BLG.dados||[]).filter(function(y){return blgChave(y)===k;})[0]||{},L=(x.pixAtivos||[]).map(function(p){return p.txid;});
+  var pg=BLG.pix[k];if(pg&&pg.txid)L.push(pg.txid);
+  return L.filter(function(t,i){return t&&L.indexOf(t)===i;});
+}
+function pcfIniciar(k){
+  var st=PCF[k];
+  if(st&&(st.estado==='conf'||st.estado==='espera'))return;   // já está conferindo
+  if(st&&st.t)clearTimeout(st.t);
+  PCF[k]={inicio:Date.now(),fim:Date.now()+4*60e3,estado:'conf',txids:pcfTxids(k)};
+  pcfRodada(k);
+}
+function pcfRodada(k){
+  var st=PCF[k];if(!st)return;
+  st.estado='conf';pcfPintar();
+  blgApi('/pix/conferir',{method:'POST',body:{txids:st.txids,outros:true}}).then(function(r){
+    var este=((r&&r.itens)||[]).some(function(i){return i.pago;});
+    if(este||(r&&r.novos>0))blgCarregar(true);
+    if(este){st.estado='pago';var x=(BLG.dados||[]).filter(function(y){return blgChave(y)===k;})[0];BLG.pagMsg='✅ Pagamento '+(x?(x.tipo==='nota'?'da NF ':'do pedido ')+x.numero+' ('+x.cliente+')':'')+' confirmado no Sicoob e baixado no Bling.';blgDraw();setTimeout(function(){delete PCF[k];},60e3);return;}
+    if(!st.txids.length&&r&&r.novos>0){st.estado='fim';pcfPintar();return;}
+    if(Date.now()+30e3>st.fim){st.estado='fim';pcfPintar();return;}
+    st.estado='espera';st.prox=Date.now()+30e3;st.t=setTimeout(function(){pcfRodada(k);},30e3);pcfPintar();
+  }).catch(function(e){st.estado='erro';st.msg=String(e&&e.message||e).slice(0,40);pcfPintar();});
+}
 // ---- Aviso do certificado A1 (só Raul): faltando 5 dias ou menos, mostra onde e como atualizar ----
 var CERTV={ult:0,st:null};
 function certPode(){return /^raul/.test(String(STATE.usuarioLogado||'').toLowerCase());}
@@ -24079,7 +24115,8 @@ function blgDraw(){
            '<td class="hm"><span class="blg-tags">'+(x.tipo==='pedido'?'<span class="blg-tg p" title="P = Pedido de venda (ainda sem nota fiscal ligada)">P</span>':'<span class="blg-tg n" title="N = Nota fiscal com conta a receber em aberto">N</span>')+
              (x.formas||[]).map(function(f){return f==='pix'?'<span class="blg-pill pix" title="Forma de pagamento: PIX">PIX</span>':f==='boleto'?'<span class="blg-pill" style="background:#fef3c7;color:#92400e;border-color:#fde68a" title="Forma de pagamento: boleto Sicoob">Boleto</span>':'<span class="blg-pill cr" title="Forma de pagamento: link de cartão de crédito">Crédito</span>';}).join('')+
              blgPagoTag(x)+blgTefTag(x)+blgBaixaTag(x)+
-             ((pg&&pg.copia&&!pg.cancelado)||(x.pixAtivos&&x.pixAtivos.length)?'<span class="blg-pill" title="Já existe um PIX gerado e ainda valendo para este pedido/nota (QR Code / copia e cola)'+(x.pixAtivos&&x.pixAtivos.length>1?' — são '+x.pixAtivos.length+' PIX ativos':'')+'">PIX gerado'+(x.pixAtivos&&x.pixAtivos.length>1?' ('+x.pixAtivos.length+')':'')+'</span>':'')+'</span></td>'+
+             ((pg&&pg.copia&&!pg.cancelado)||(x.pixAtivos&&x.pixAtivos.length)?'<span class="blg-pill" title="Já existe um PIX gerado e ainda valendo para este pedido/nota (QR Code / copia e cola)'+(x.pixAtivos&&x.pixAtivos.length>1?' — são '+x.pixAtivos.length+' PIX ativos':'')+'">PIX gerado'+(x.pixAtivos&&x.pixAtivos.length>1?' ('+x.pixAtivos.length+')':'')+'</span>':'')+'</span>'+
+             (blgPag()&&BLG.pagAba==='aguardando'&&!pagoTot?'<button class="blg-btn sec" data-a="pixConf" data-k="'+blgEsc(k)+'" data-pcf="'+blgEsc(k)+'" style="padding:3px 9px;font-size:12px;margin-left:6px;white-space:nowrap" title="Confere no Sicoob este pagamento (e os outros) a cada 30 s por até 4 min; para assim que este for confirmado">'+pcfTexto(k)+'</button>':'')+'</td>'+
            '<td class="blg-kb">⋮</td></tr>';
       });
       h+='</tbody></table>';
@@ -24681,6 +24718,7 @@ function blgAcao(a){
   if(a==='rtVisto'){var idv=BLG._k;blgApi('/retornos/visto',{method:'POST',body:{id:idv,usuario:STATE.usuarioLogado||''}}).then(function(){retCarregar();retChecar(true);});return;}
   if(a==='rtAtualizar'){retCarregar();return;}
   if(a==='rtConferir'){var idc=BLG._k;blgApi('/retornos/conferir',{method:'POST',body:{id:idc}}).then(function(r){alert(r&&r.ok?('Conferido no Bling: '+r.baixadas+' baixada(s)'+(r.abertas?' · ⚠️ '+r.abertas+' ainda em aberto':' · tudo baixado ✅')):('Não consegui conferir: '+((r&&r.erro)||'erro')));retCarregar();});return;}
+  if(a==='pixConf'){pcfIniciar(BLG._k);return;}
   if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
   if(a==='retroativo'){BLG.retroCarr=true;blgDraw();blgApi('/pagamentos/retroativo',{method:'POST',body:{dias:10}}).then(function(r){BLG.retroCarr=false;BLG.retroMsg=r&&r.ok?('Últimos '+r.dias+' dias: '+r.novos+' pagamento(s) vinculado(s) sozinho(s), '+r.pendentes+' para você vincular.'):('Erro: '+((r&&r.erro)||'?'));blgCarregar(true);}).catch(function(e){BLG.retroCarr=false;BLG.retroMsg='Erro: '+e;blgDraw();});return;}
   if(a==='marcar'){var pp=(BLG.pend||[])[BLG._i];if(!pp)return;if(BLG.stage[pp.e2e]===BLG._k)delete BLG.stage[pp.e2e];else BLG.stage[pp.e2e]=BLG._k;blgDraw();return;}
