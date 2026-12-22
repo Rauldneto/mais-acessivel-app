@@ -32810,11 +32810,22 @@ function renderFirewall(){
   }
 
   var ABAS=[
-    ['pessoas','ti-users','Pessoas'],
-    ['perfis','ti-shield','Perfis de bloqueio'],
     ['aovivo','ti-broadcast','Ao vivo (agora)'],
+    ['perfis','ti-shield','Bloqueios'],
     ['logs','ti-history','Histórico']
   ];
+  // Colaboradores do cadastro do app (não-admin) + a máquina de cada um
+  function fwColaboradores(){
+    var users=STATE_FW.usuariosApp||{}, m=STATE_FW.dados.maquinas||{};
+    var out=[];
+    Object.keys(users).forEach(function(id){
+      var u=users[id]||{}; if(!u.usuario||u.role==='admin') return;
+      var key=(u.usuario||'').toLowerCase();
+      var maqs=Object.keys(m).filter(function(h){return (m[h].usuario||'').toLowerCase()===key;}).map(function(h){return Object.assign({host:h},m[h]);});
+      out.push({login:u.usuario, key:key, nome:u.nome||u.usuario, ativo:u.ativo!==false, maqs:maqs, online:maqs.some(function(x){return fwOnline(x);})});
+    });
+    return out.sort(function(a,b){ if(a.online!==b.online) return a.online?-1:1; return (a.nome||'').localeCompare(b.nome||''); });
+  }
 
   wrap.innerHTML=
     '<div style="background:linear-gradient(135deg,#5856d6,#4a3fa8);color:#fff;border-radius:0 0 14px 14px;padding:16px 20px;margin-bottom:18px">'
@@ -32827,7 +32838,7 @@ function renderFirewall(){
     +'</div>'
     +'<div id="fwConteudo"><p style="font-size:13px;color:#94a3b8">Carregando firewall...</p></div>';
 
-  var STATE_FW={aba:'pessoas',dados:{},liveLogin:'',liveInt:null,fLogin:'',fPeriodo:'hoje',fCat:''};
+  var STATE_FW={aba:'aovivo',dados:{},usuariosApp:null,liveLogin:'',bloqLogin:'',liveInt:null,fLogin:'',fPeriodo:'hoje',fCat:''};
 
   function pintarAbas(){
     wrap.querySelectorAll('.fwAba').forEach(function(bb){
@@ -32844,6 +32855,7 @@ function renderFirewall(){
       for(var pid in FW_PERFIS_PADRAO){ await fwSalvarPerfil(pid,FW_PERFIS_PADRAO[pid]); }
       STATE_FW.dados=await fwCarregarRegras();
     }
+    if(STATE_FW.usuariosApp==null){ try{ STATE_FW.usuariosApp=(typeof fbGetUsers==='function')?(await fbGetUsers()):{}; }catch(_){ STATE_FW.usuariosApp={}; } }
     desenhar();
     fwPrune30d();
   }
@@ -32863,8 +32875,7 @@ function renderFirewall(){
     pintarAbas();
     var cont=wrap.querySelector('#fwConteudo');
     pararLive();
-    if(STATE_FW.aba==='pessoas') cont.innerHTML=htmlPessoas();
-    else if(STATE_FW.aba==='perfis') cont.innerHTML=htmlPerfis();
+    if(STATE_FW.aba==='perfis') cont.innerHTML=htmlBloqueios();
     else if(STATE_FW.aba==='aovivo') cont.innerHTML=htmlAoVivo();
     else cont.innerHTML=htmlLogs();
     bindAcoes();
@@ -32977,54 +32988,108 @@ function renderFirewall(){
     if(/\.gov\.br$/.test(dom)) return dom;
     return dom||'—'; }
 
+  function fwNomeDe(key){ var u=STATE_FW.usuariosApp||{}; for(var id in u){ if(u[id]&&(u[id].usuario||'').toLowerCase()===key) return u[id].nome||u[id].usuario; } return key; }
+  function fwLivePessoas(){
+    var m=STATE_FW.dados.maquinas||{}, map={};
+    Object.keys(m).forEach(function(h){ var mq=m[h]||{}, login=mq.usuario||'desconhecido', key=login.toLowerCase();
+      if(!map[key]) map[key]={key:key,login:login,nome:fwNomeDe(key),online:false,lastSeen:''};
+      if(fwOnline(mq)) map[key].online=true;
+      if((mq.lastSeen||'')>map[key].lastSeen) map[key].lastSeen=mq.lastSeen||'';
+    });
+    return Object.keys(map).map(function(k){return map[k];}).sort(function(a,b){ if(a.online!==b.online)return a.online?-1:1; return (b.lastSeen||'').localeCompare(a.lastSeen||''); });
+  }
+
   function htmlAoVivo(){
-    var aviso='<div style="font-size:12px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px"><b>📡 Tempo real:</b> todos os sites <b>abertos agora</b> na tela de cada pessoa (👁️ = a que está na frente). Atualiza sozinho a cada 4s. O detalhe de tudo que já acessaram fica na aba <b>Histórico</b>.</div>';
-    return aviso+'<div id="fwLiveLista"><div style="color:#94a3b8;font-size:13px;padding:20px;text-align:center">Conectando…</div></div>';
+    var pessoas=fwLivePessoas();
+    if(STATE_FW.liveLogin && !pessoas.some(function(p){return p.key===STATE_FW.liveLogin;})) STATE_FW.liveLogin='';
+    if(!STATE_FW.liveLogin && pessoas.length){ var on=pessoas.filter(function(p){return p.online;}); STATE_FW.liveLogin=(on[0]||pessoas[0]).key; }
+    var aviso='<div style="font-size:12px;color:#3730a3;background:#eef2ff;border:1px solid #c7d2fe;border-radius:8px;padding:9px 12px;margin-bottom:12px"><b>📡 Tempo real:</b> escolha a pessoa e veja <b>todos os sites e programas abertos</b> na tela dela agora (👁️ = na frente). Atualiza a cada 4s. O histórico completo fica na aba <b>Histórico</b>.</div>';
+    var chips=pessoas.map(function(p){ var sel=STATE_FW.liveLogin===p.key;
+      return '<button class="fwLiveSel" data-login="'+esc(p.key)+'" style="border:1.5px solid '+(sel?'#5856d6':'#e2e8f0')+';background:'+(sel?'#5856d6':'#fff')+';color:'+(sel?'#fff':'#334155')+';border-radius:999px;padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:'+(p.online?'#22c55e':'#cbd5e1')+'"></span>'+esc(p.nome)+'</button>';
+    }).join('');
+    if(!chips) chips='<div style="font-size:12px;color:#94a3b8">Nenhuma pessoa com máquina registrada ainda.</div>';
+    return aviso+'<div style="margin-bottom:12px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:8px">Escolha a pessoa</div><div style="display:flex;gap:7px;flex-wrap:wrap">'+chips+'</div></div>'
+      +'<div id="fwLiveDet"><div style="color:#94a3b8;font-size:13px;padding:20px;text-align:center">Conectando…</div></div>';
   }
 
   function iniciarLive(){
-    pararLive(); atualizarLiveLista();
+    pararLive(); atualizarLiveDet();
     STATE_FW.liveInt=setInterval(function(){
       if(STATE.modulo!=='mod28'||STATE_FW.aba!=='aovivo'){pararLive();return;}
-      atualizarLiveLista();
+      atualizarLiveDet();
     },4000);
   }
 
-  async function atualizarLiveLista(){
-    var maqs=await fwCarregarMaquinas();
-    STATE_FW.dados.maquinas=maqs;
-    var map={};
-    Object.keys(maqs).forEach(function(h){
-      var mq=maqs[h]||{}, login=mq.usuario||'desconhecido', key=login.toLowerCase();
-      if(!map[key]) map[key]={login:login,online:false,lastSeen:'',ab:null,abs:null};
-      if(fwOnline(mq)) map[key].online=true;
-      if((mq.lastSeen||'')>map[key].lastSeen) map[key].lastSeen=mq.lastSeen||'';
-      var a=mq.abaAtual; if(a&&a.ts&&(!map[key].ab||a.ts>map[key].ab.ts)) map[key].ab=a;
-      var ab=mq.abas; if(ab&&ab.ts&&(!map[key].abs||ab.ts>map[key].abs.ts)) map[key].abs=ab;
+  function fwChipSite(nome,ativa){ return '<span style="display:inline-flex;align-items:center;gap:5px;border:1.5px solid '+(ativa?'#5856d6':'#e2e8f0')+';background:'+(ativa?'#eef2ff':'#f8fafc')+';color:'+(ativa?'#3730a3':'#475569')+';border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;white-space:nowrap">'+(ativa?'👁️ ':'🌐 ')+esc(nome)+(ativa?' <span style="font-size:9px;color:#6366f1">(na frente)</span>':'')+'</span>'; }
+
+  async function atualizarLiveDet(){
+    var login=STATE_FW.liveLogin, det=wrap.querySelector('#fwLiveDet'); if(!det) return;
+    if(!login){ det.innerHTML='<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:34px;text-align:center;color:#94a3b8;font-size:13px">Selecione uma pessoa acima.</div>'; return; }
+    var maqs=await fwCarregarMaquinas(); STATE_FW.dados.maquinas=maqs;
+    var minhas=Object.keys(maqs).filter(function(h){return (maqs[h].usuario||'').toLowerCase()===login;});
+    var online=minhas.some(function(h){return fwOnline(maqs[h]);});
+    var nOn=minhas.filter(function(h){return fwOnline(maqs[h]);}).length;
+    var abs=null,ab=null,progs=null;
+    minhas.forEach(function(h){ var m=maqs[h]||{};
+      if(m.abas&&m.abas.ts&&(!abs||m.abas.ts>abs.ts)) abs=m.abas;
+      if(m.abaAtual&&m.abaAtual.ts&&(!ab||m.abaAtual.ts>ab.ts)) ab=m.abaAtual;
+      if(m.programas&&m.programas.ts&&(!progs||m.programas.ts>progs.ts)) progs=m.programas;
     });
-    var pessoas=Object.keys(map).map(function(k){return map[k];}).sort(function(a,b){
-      if(a.online!==b.online) return a.online?-1:1; return (b.lastSeen||'').localeCompare(a.lastSeen||''); });
-    var lista=wrap.querySelector('#fwLiveLista'); if(!lista) return;
-    if(!pessoas.length){ lista.innerHTML='<div style="color:#94a3b8;font-size:13px;padding:20px;text-align:center">Nenhuma pessoa registrada ainda.</div>'; return; }
-    function chip(nome,ativa){ return '<span style="display:inline-flex;align-items:center;gap:5px;border:1.5px solid '+(ativa?'#5856d6':'#e2e8f0')+';background:'+(ativa?'#eef2ff':'#f8fafc')+';color:'+(ativa?'#3730a3':'#475569')+';border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600;white-space:nowrap">'+(ativa?'👁️ ':'🌐 ')+esc(nome)+(ativa?' <span style="font-size:9px;color:#6366f1">(na frente)</span>':'')+'</span>'; }
-    lista.innerHTML=pessoas.map(function(p){
-      var absRecente = p.abs && p.abs.ts && (Date.now()-new Date(p.abs.ts).getTime())<180000 && (p.abs.itens||[]).length;
-      var abRecente = p.ab && p.ab.ts && (Date.now()-new Date(p.ab.ts).getTime())<180000;
-      var dir;
-      if(p.online && absRecente){
-        var itens=(p.abs.itens||[]).slice().sort(function(a,b){return (b.ativa?1:0)-(a.ativa?1:0);});
-        dir='<div style="display:flex;gap:6px;flex-wrap:wrap">'+itens.map(function(it){return chip(fwNomeSite(it.dominio,''),it.ativa);}).join('')+'</div>'
-          +'<div style="font-size:11px;color:#94a3b8;margin-top:5px">'+itens.length+' site(s) aberto(s)'+(p.abs.itens.length>itens.length?'':'')+'</div>';
-      }
-      else if(p.online && abRecente){ dir='<div style="display:flex;gap:6px;flex-wrap:wrap">'+chip(fwNomeSite(p.ab.dominio,p.ab.url),true)+'</div>'; }
-      else if(p.online){ dir='<span style="font-size:12px;color:#94a3b8">online · abas abertas indisponíveis (precisa atualizar a extensão para 3.1.1+)</span>'; }
-      else { dir='<span style="font-size:12px;color:#94a3b8">offline · visto '+fwAtras(p.lastSeen)+'</span>'; }
-      return '<div style="background:#fff;border:1.5px solid '+(p.online?'#c7d2fe':'#e2e8f0')+';border-radius:12px;padding:13px 15px;margin-bottom:9px;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap">'
-        +'<span style="display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:#0f172a;min-width:150px;padding-top:3px"><span style="width:10px;height:10px;border-radius:50%;background:'+(p.online?'#22c55e':'#cbd5e1')+';box-shadow:'+(p.online?'0 0 0 4px #dcfce7':'none')+'"></span>'+esc(p.login)+'</span>'
-        +'<span style="flex:1;min-width:200px">'+dir+'</span>'
-        +(p.online?'<span style="display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:800;color:#ef4444;text-transform:uppercase;padding-top:5px"><span style="width:7px;height:7px;border-radius:50%;background:#ef4444;animation:fwPulse 1.2s infinite"></span>ao vivo</span>':'')
-        +'</div>';
-    }).join('');
+    var absRec = abs && abs.ts && (Date.now()-new Date(abs.ts).getTime())<180000 && (abs.itens||[]).length;
+    var abRec = ab && ab.ts && (Date.now()-new Date(ab.ts).getTime())<180000;
+    // SITES
+    var sitesHtml;
+    if(online && absRec){
+      var itens=(abs.itens||[]).slice().sort(function(a,b){return (b.ativa?1:0)-(a.ativa?1:0);});
+      sitesHtml='<div style="display:flex;gap:7px;flex-wrap:wrap">'+itens.map(function(it){return fwChipSite(fwNomeSite(it.dominio,''),it.ativa);}).join('')+'</div><div style="font-size:11px;color:#94a3b8;margin-top:7px">'+itens.length+' site(s) aberto(s)</div>';
+    } else if(online && abRec){ sitesHtml='<div style="display:flex;gap:7px;flex-wrap:wrap">'+fwChipSite(fwNomeSite(ab.dominio,ab.url),true)+'</div><div style="font-size:11px;color:#94a3b8;margin-top:7px">Só a aba da frente — atualize a extensão da máquina para 3.1.1+ para ver todas.</div>'; }
+    else if(online){ sitesHtml='<div style="font-size:12px;color:#94a3b8">Abas indisponíveis — precisa atualizar a extensão da máquina para 3.1.1+.</div>'; }
+    else { sitesHtml='<div style="font-size:12px;color:#94a3b8">Pessoa offline.</div>'; }
+    // PROGRAMAS (agente nativo - Parte 2)
+    var progsRec = progs && progs.ts && (Date.now()-new Date(progs.ts).getTime())<180000 && (progs.itens||[]).length;
+    var progsHtml;
+    if(progsRec){ progsHtml='<div style="display:flex;gap:7px;flex-wrap:wrap">'+(progs.itens||[]).map(function(it){return '<span style="display:inline-flex;align-items:center;gap:5px;border:1.5px solid #e2e8f0;background:#f8fafc;color:#475569;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600">🖥️ '+esc(it.nome||it)+'</span>';}).join('')+'</div>'; }
+    else { progsHtml='<div style="font-size:12px;color:#94a3b8;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 11px">🖥️ Programas abertos: <b>em breve</b> — precisa do agente nativo no Windows (Parte 2).</div>'; }
+
+    det.innerHTML='<div style="background:#fff;border:1.5px solid '+(online?'#c7d2fe':'#e2e8f0')+';border-radius:12px;padding:15px 17px">'
+      +'<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">'
+      +'<span style="display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:#0f172a"><span style="width:11px;height:11px;border-radius:50%;background:'+(online?'#22c55e':'#cbd5e1')+';box-shadow:'+(online?'0 0 0 4px #dcfce7':'none')+'"></span>'+esc(fwNomeDe(login))+'</span>'
+      +'<span style="font-size:11px;color:#94a3b8">'+minhas.length+' máquina(s)'+(nOn?' · '+nOn+' online':'')+'</span>'
+      +'<span style="font-size:12px;color:'+(online?'#16a34a':'#64748b')+';font-weight:600">'+(online?'online agora':'offline')+'</span>'
+      +(online?'<span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#ef4444;text-transform:uppercase"><span style="width:8px;height:8px;border-radius:50%;background:#ef4444;animation:fwPulse 1.2s infinite"></span>ao vivo</span>':'')
+      +'</div>'
+      +'<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:7px">🌐 Sites abertos agora</div>'+sitesHtml
+      +'<div style="font-size:12px;font-weight:700;color:#475569;margin:14px 0 7px">🖥️ Programas abertos agora</div>'+progsHtml
+      +'</div>';
+  }
+
+  // ---------- ABA BLOQUEIOS (por colaborador) ----------
+  function htmlBloqueios(){
+    var cols=fwColaboradores();
+    var sel=STATE_FW.bloqLogin;
+    if(sel && !cols.some(function(c){return c.key===sel;})) sel=STATE_FW.bloqLogin='';
+    var intro='<div style="background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:13px 15px;margin-bottom:14px;font-size:13px;color:#3730a3;line-height:1.55"><b>Como funciona:</b> escolha o <b>colaborador</b> e escreva os sites que ele <b>NÃO</b> pode acessar (um por linha, ex.: <code style="background:#fff;padding:1px 5px;border-radius:4px">youtube.com</code>). Cada colaborador tem a <b>sua própria lista</b> — um pode ter acesso que o outro não tem. Ao salvar, já passa a bloquear.</div>';
+    if(!cols.length) return intro+'<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:30px;text-align:center;color:#94a3b8;font-size:13px">Nenhum colaborador cadastrado no app.<br>Cadastre em Configurações › Cadastrar Usuários.</div>';
+    var optCol='<option value="">— escolha um colaborador —</option>'+cols.map(function(c){return '<option value="'+esc(c.key)+'"'+(sel===c.key?' selected':'')+'>'+esc(c.nome)+(c.online?' • online':'')+(c.ativo?'':' • inativo')+'</option>';}).join('');
+    var selHtml='<div style="margin-bottom:14px"><div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:6px">Colaborador</div><select id="fwBloqSel" style="width:100%;max-width:420px;border:1.5px solid #c7d2fe;border-radius:9px;padding:10px 12px;font-size:14px;font-weight:600;color:#334155;background:#fff">'+optCol+'</select></div>';
+    if(!sel) return intro+selHtml+'<div style="background:#fff;border:1.5px dashed #cbd5e1;border-radius:12px;padding:30px;text-align:center;color:#94a3b8;font-size:13px">👆 Escolha um colaborador para definir os sites bloqueados dele.</div>';
+    var col=cols.filter(function(c){return c.key===sel;})[0]||{maqs:[],nome:sel,login:sel};
+    var perfilId=(STATE_FW.dados.perfisPorLogin||{})[sel]||'';
+    var perf=(STATE_FW.dados.perfis||{})[perfilId]||{bloqueados:[],liberados:[]};
+    var bloq=(perf.bloqueados||[]).join('\n'), lib=(perf.liberados||[]).join('\n');
+    var maqHtml=col.maqs.length? col.maqs.sort(function(a,b){return (b.lastSeen||'').localeCompare(a.lastSeen||'');}).map(function(x){var on=fwOnline(x);return '<span style="display:inline-flex;align-items:center;gap:5px;border:1px solid #e2e8f0;background:#f8fafc;border-radius:999px;padding:4px 10px;font-size:11px;color:#64748b;font-family:monospace">'+(on?'🟢':'⚫')+' '+esc(x.host)+' · v'+esc(x.extVersion||'?')+'</span>';}).join(' ') : '<span style="color:#94a3b8;font-size:12px">Sem máquina detectada ainda — aparece quando ele fizer login no app pelo Chrome com a extensão.</span>';
+    return intro+selHtml
+      +'<div style="background:#fff;border:1.5px solid #e2e8f0;border-radius:12px;padding:16px">'
+      +'<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><span style="font-size:16px;font-weight:700;color:#5856d6">'+esc(col.nome)+'</span><span style="font-size:11px;color:#94a3b8">'+(col.online?'online agora':'offline')+'</span></div>'
+      +'<div style="margin-bottom:12px"><div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:5px">💻 Máquina(s)</div>'+maqHtml+'</div>'
+      +'<div style="margin-bottom:10px"><div style="font-size:12px;font-weight:700;color:#991b1b;margin-bottom:5px">🚫 Sites bloqueados para '+esc(col.nome)+' <span style="font-weight:400;color:#94a3b8">(um por linha)</span></div>'
+      +'<textarea id="fwBloqSites" rows="6" placeholder="youtube.com&#10;facebook.com&#10;instagram.com" style="width:100%;border:1.5px solid #fca5a5;border-radius:8px;padding:9px 11px;font-size:13px;font-family:monospace;resize:vertical;box-sizing:border-box;background:#fff5f5">'+esc(bloq)+'</textarea></div>'
+      +'<details style="margin-bottom:12px"><summary style="font-size:12px;font-weight:700;color:#166534;cursor:pointer;user-select:none">✅ Exceções liberadas (opcional)</summary>'
+      +'<div style="font-size:11px;color:#64748b;margin:6px 0 5px">Sites aqui <b>nunca</b> são bloqueados (ex.: Bling, banco, WhatsApp), mesmo que batam com a lista de cima.</div>'
+      +'<textarea id="fwBloqLib" rows="3" style="width:100%;border:1.5px solid #86efac;border-radius:8px;padding:9px 11px;font-size:13px;font-family:monospace;resize:vertical;box-sizing:border-box;background:#f0fdf4">'+esc(lib)+'</textarea></details>'
+      +'<button id="fwBloqSalvar" data-login="'+esc(sel)+'" style="background:#5856d6;color:#fff;border:none;border-radius:8px;padding:11px 20px;font-size:14px;font-weight:700;cursor:pointer">💾 Salvar bloqueios de '+esc(col.nome)+'</button>'
+      +'<span id="fwBloqMsg" style="margin-left:10px;font-size:12px;font-weight:600"></span>'
+      +'</div>';
   }
 
   // ---------- ABA HISTÓRICO ----------
@@ -33161,6 +33226,25 @@ function renderFirewall(){
     wrap.querySelectorAll('.fwLiveSel').forEach(function(b){
       b.onclick=function(){ STATE_FW.liveLogin=b.getAttribute('data-login'); desenhar(); };
     });
+    // Bloqueios por colaborador
+    var bs=wrap.querySelector('#fwBloqSel'); if(bs) bs.onchange=function(){ STATE_FW.bloqLogin=bs.value; desenhar(); };
+    var bSalv=wrap.querySelector('#fwBloqSalvar');
+    if(bSalv) bSalv.onclick=async function(){
+      var login=bSalv.getAttribute('data-login'); if(!login) return;
+      var tB=wrap.querySelector('#fwBloqSites'), tL=wrap.querySelector('#fwBloqLib');
+      var bloqueados=(tB?tB.value:'').split('\n').map(function(x){return x.trim();}).filter(Boolean);
+      var liberados=(tL?tL.value:'').split('\n').map(function(x){return x.trim();}).filter(Boolean);
+      var nome=fwNomeDe(login);
+      var pid='u_'+login;
+      var msg=wrap.querySelector('#fwBloqMsg');
+      bSalv.disabled=true; if(msg){msg.style.color='#64748b';msg.textContent='Salvando…';}
+      await fwSalvarPerfil(pid,{nome:'Bloqueios de '+nome,bloqueados:bloqueados,liberados:liberados});
+      if(!STATE_FW.dados.perfis) STATE_FW.dados.perfis={};
+      STATE_FW.dados.perfis[pid]={nome:'Bloqueios de '+nome,bloqueados:bloqueados,liberados:liberados};
+      await fwAtribuirPerfilLogin(login,pid);
+      bSalv.disabled=false;
+      if(msg){ msg.style.color='#16a34a'; msg.textContent='✅ Salvo! '+bloqueados.length+' site(s) bloqueado(s) para '+nome+'.'; }
+    };
     var bL=wrap.querySelector('#fwLimparLogs');
     if(bL) bL.onclick=async function(){
       if(!confirm('Apagar TODOS os logs de navegação? (não afeta os bloqueios)')) return;
