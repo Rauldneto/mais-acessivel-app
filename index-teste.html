@@ -20268,6 +20268,15 @@ function impComValoresBling(dd){
     if(wi.length!==(dd.itens||[]).length){dd.fonteValores='extensão';dd.avisoValores='A proposta tem '+wi.length+' itens no Bling e a extensão leu '+(dd.itens||[]).length+'. Salve a proposta e calcule de novo.';return dd;}
     dd.itens.forEach(function(it,k){var x=wi[k];it.qtd=+x.quantidade||0;it.valor=+x.valor||0;it.descPct=+x.desconto||0;if(!it.codigo)it.codigo=x.codigo||'';if(!it.descricao)it.descricao=x.descricao||'';});
     dd.total=+p.total||0;dd.totalProdutos=+p.totalProdutos||0;dd.frete=+p.frete||0;dd.fonteValores='bling';
+    // cliente: se a extensão não trouxe (cadastro novo, leitura falhou), usa nome/CNPJ/UF do servidor
+    var pc=p.cliente||{},cl=dd.cliente=dd.cliente||{};
+    if(pc.uf&&!cl.uf){cl.uf=String(pc.uf).toUpperCase();dd.clienteServidor=true;}
+    if(!cl.nome&&pc.nome)cl.nome=pc.nome;
+    if(!cl.doc&&pc.doc)cl.doc=String(pc.doc).replace(/\D/g,'');
+    if(!cl.municipio&&pc.cidade)cl.municipio=pc.cidade;
+    if(!cl.id&&pc.id)cl.id=String(pc.id);
+    if(!cl.tipo&&cl.doc)cl.tipo=cl.doc.length===11?'F':cl.doc.length===14?'J':'';
+    if(dd.clienteServidor&&!cl.indIe&&!cl.ie)dd.avisoCliente='A extensão não conseguiu ler o cadastro deste cliente no Bling. Nome, CNPJ e estado vieram do servidor, mas não consegui ver se ele é contribuinte do ICMS: confira no cadastro do Bling antes de repassar.';
     return dd;
   }).catch(function(){dd.fonteValores='extensão';return dd;});
 }
@@ -20362,6 +20371,7 @@ function impHtmlResultado(c,d){
     h+='<div class="imp-ban bad"><div class="t">✖ Não sei para qual estado vai</div><div class="s">O cadastro do cliente está sem UF. Corrija o endereço no Bling, salve e calcule de novo.</div></div>';
   }
   (r.avisos||[]).forEach(function(a){h+='<div class="imp-av">⚠️ '+impEsc(a)+'</div>';});
+  if(d.avisoCliente)h+='<div class="imp-av">⚠️ '+impEsc(d.avisoCliente)+'</div>';
   if(d.avisoValores)h+='<div class="imp-av">⚠️ '+impEsc(d.avisoValores)+'</div>';
   if(c.totalAjust)h+='<div class="imp-av">⚠️ O total que veio do Bling ('+impR(c.totalLido)+') não bate com a soma dos itens. Usei a soma dos itens: '+impR(c.total)+'. Confira o total da proposta no Bling.</div>';
   if(c.impN){
@@ -23412,7 +23422,8 @@ function blgPagBuscar(q,selecionar){
     BLG.pagBuscando='';
     if(!r||!r.ok){BLG.pagMsg='❌ '+((r&&r.erro)||'Não consegui buscar no Bling.');blgDraw();return;}
     var L=r.itens||[];
-    if(!L.length){BLG.pagMsg='Nada encontrado para "'+blgEsc(q)+'". Confira o número (pedido de venda ou NF) ou o nome do cliente.';blgDraw();return;}
+    if(!L.length){BLG.pagNada=q;BLG.pagMsg='Nada encontrado para "'+blgEsc(q)+'" na busca rápida. <button class="blg-btn" data-a="abTodosAgora" style="padding:3px 10px;font-size:12px;margin-left:6px">📋 Buscar todos os pedidos e NF em aberto agora</button>';blgDraw();return;}
+    BLG.pagNada='';
     L.forEach(function(x){x.grupo='buscado';});BLG.pagRes=L;BLG.pagAba='busca';BLG.dados=blgPagJuntar(BLG.pagBase||[]);
     BLG.f.busca='';BLG.f.sit='todos';
     if(L.length===1||selecionar)BLG.sel=blgChave(L[0]);
@@ -23424,7 +23435,7 @@ function blgFmtDoc(d){d=String(d||'').replace(/\D/g,'');return d.length===14?d.r
 function blgPagCartoes(lista){
   var h='';
   if(BLG.pagBuscando)return '<div class="blg-vazio"><span class="blg-spin"></span>&nbsp; Buscando "'+blgEsc(BLG.pagBuscando)+'" no Bling…</div>';
-  if(!(BLG.pagRes||[]).length)return '<div class="blg-vazio" style="line-height:1.6">Digite acima o <b>nº do pedido de venda ou da NF</b> (ou o nome/CNPJ do cliente) e aperte <b>Enter</b>.<br><span style="font-size:11px">O app busca só esse no Bling e mostra aqui os dados e o botão para gerar o PIX.</span></div>';
+  if(!(BLG.pagRes||[]).length)return abLista()+'<div class="blg-vazio" style="line-height:1.6">Digite acima o <b>nº do pedido de venda ou da NF</b> (ou o nome/CNPJ do cliente) e aperte <b>Enter</b>.<br><span style="font-size:11px">O app busca só esse no Bling e mostra aqui os dados e o botão para gerar o PIX.</span></div>';
   lista.forEach(function(x){
     var k=blgChave(x),st=blgSit(x),pago=Number(x.pago||0),falta=x.parcelasOk?Number(x.aReceber||0):Math.max(0,Number(x.aReceber||0)-pago),on=BLG.sel===k;
     var parcs=x.parcelasOk?blgParcelas(x):(x.parcelas&&x.parcelas.length?x.parcelas:(x.contas||[]).map(function(c){return {valor:c.valor,venc:c.venc,forma:c.forma};}));
@@ -23674,6 +23685,74 @@ function retDesenhar(){
     if(b.dataset.t==='ver'){BLG.view='ret';RTB.aberto=id;irParaModulo('mod17');retCarregar();}};
 }
 setInterval(retChecar,60e3);setTimeout(retChecar,9000);
+// ---- Buscar e cobrar: lista de pedidos/NF em aberto que o servidor já montou (9h40, 13h55, 19h55) — abrir a aba não consulta o Bling ----
+var ABL={lista:null,ts:0,carr:false,lido:0,filtro:''};
+function abCarregar(forcar){
+  if(ABL.carr||(!forcar&&Date.now()-ABL.lido<5*60e3&&ABL.lista))return;
+  ABL.carr=true;if(forcar){BLG.pagMsg='<span class="blg-spin"></span> Lendo no Bling <b>todos</b> os pedidos e NF em aberto (pode levar até 1 min)…';blgDraw();}
+  blgApi('/abertos'+(forcar?'?forcar=1':'?soCache=1')).then(function(j){
+    ABL.carr=false;ABL.lido=Date.now();ABL.lista=(j&&j.itens)||[];ABL.ts=Number(j&&j.ts||0);
+    if(forcar){var q=BLG.pagNada||'';BLG.pagNada='';BLG.pagMsg=q&&!abFiltrar(q).length?'Também não está entre os '+ABL.lista.length+' pedidos/NF em aberto no Bling: "'+blgEsc(q)+'". Pode já estar pago, cancelado ou com outro número.':'';ABL.filtro=q;}
+    blgDraw();
+  }).catch(function(e){ABL.carr=false;BLG.pagMsg='❌ Não consegui ler a lista de abertos: '+blgEsc(e&&e.message||e);blgDraw();});
+}
+function abFiltrar(q){
+  q=String(q||'').toLowerCase().trim();var qd=q.replace(/\D/g,'');
+  return (ABL.lista||[]).filter(function(x){if(!q)return true;var n=String(x.numero||'').replace(/^0+/,'');
+    return (qd&&(n===qd.replace(/^0+/,'')||String(x.doc||'').replace(/\D/g,'').indexOf(qd)>=0))||String(x.cliente||'').toLowerCase().indexOf(q)>=0;});
+}
+function abLista(){
+  if(!ABL.lista){abCarregar();return '';}
+  var L=abFiltrar(ABL.filtro).filter(function(x){return blgSit(x)!=='pago';}).slice(0,200),tot=(ABL.lista||[]).filter(function(x){return blgSit(x)!=='pago';}).length;
+  var hora=ABL.ts?new Date(ABL.ts).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+  var h='<div style="display:flex;align-items:center;gap:8px;margin:2px 0 8px;flex-wrap:wrap"><b style="font-size:14px">📋 Em aberto no Bling</b><span style="font-size:12px;color:#64748b">'+tot+' pedidos/NF · lista de '+hora+' (atualiza sozinha às 9h40, 13h55 e 19h55)</span>'+
+    '<input id="abFiltro" placeholder="Filtrar esta lista (nº, cliente ou CNPJ)" value="'+blgEsc(ABL.filtro)+'" style="flex:1;min-width:200px;height:30px;border:1px solid #cbd5e1;border-radius:8px;padding:0 10px;font-size:12.5px">'+
+    '<button class="blg-btn sec" data-a="abTodosAgora" style="padding:3px 10px;font-size:12px"'+(ABL.carr?' disabled':'')+'>'+(ABL.carr?'<span class="blg-spin"></span> Lendo…':'🔄 Atualizar do Bling agora')+'</button></div>';
+  if(!L.length)return h+'<div class="blg-vazio" style="padding:14px">'+(ABL.filtro?'Nada com "'+blgEsc(ABL.filtro)+'" nesta lista.':'Nenhum pedido/NF em aberto na lista.')+'</div>';
+  h+='<table class="blg-tb blg-tb2" style="margin-bottom:14px"><thead><tr><th>Documento</th><th>Data</th><th>Cliente</th><th>Forma</th><th class="r">A receber (R$)</th><th>Vencimento</th><th></th></tr></thead><tbody>';
+  L.forEach(function(x){var nota=x.tipo==='nota';
+    h+='<tr><td><span class="blg-doc '+(nota?'n':'p')+'">'+(nota?'NF':'Pedido')+'</span>'+blgEsc(x.numero)+'</td><td>'+blgData(x.data)+'</td><td title="'+blgEsc(x.cliente)+'">'+blgEsc(x.cliente)+'</td>'+
+      '<td><span class="blg-tags2">'+(x.formas||[]).map(function(f){return '<span class="blg-pill2 '+(f==='pix'?'pix':f==='boleto'?'bol':'cr')+'">'+(f==='pix'?'PIX':f==='boleto'?'Boleto':'Crédito')+'</span>';}).join('')+'</span></td>'+
+      '<td class="r">'+blgMoeda(x.aReceber)+'</td><td>'+(x.venc?blgData(x.venc):'—')+'</td>'+
+      '<td><button class="blg-btn" data-a="abAbrir" data-k="'+blgEsc(x.tipo+':'+x.id)+'" style="padding:3px 10px;font-size:12px" title="Lê este pedido/NF no Bling agora e abre para cobrar">Abrir e cobrar</button></td></tr>';});
+  return h+'</tbody></table>';
+}
+// ---- Botão "🔄 Conferir pagamento" (Aguardando pagamento): confere este PIX e os outros a cada 30 s por até 4 min ----
+var PCF={};
+function pcfTexto(k){
+  var st=PCF[k];if(!st)return '🔄 Conferir pagamento';
+  if(st.estado==='pago')return '✅ Pago — baixado';
+  if(st.estado==='fim')return '⏱ Não pago ainda · conferir de novo';
+  if(st.estado==='erro')return '⚠️ '+(st.msg||'Erro')+' · tentar de novo';
+  var rest=Math.max(0,Math.round((st.fim-Date.now())/1000));
+  return (st.estado==='conf'?'🔄 Conferindo…':'⏳ Próxima em '+Math.max(0,Math.round((st.prox-Date.now())/1000))+'s')+' · '+Math.floor(rest/60)+':'+('0'+rest%60).slice(-2);
+}
+function pcfPintar(){Object.keys(PCF).forEach(function(k){document.querySelectorAll('[data-pcf="'+k.replace(/"/g,'')+'"]').forEach(function(b){b.textContent=pcfTexto(k);b.disabled=PCF[k].estado==='conf';});});}
+setInterval(function(){if(Object.keys(PCF).length)pcfPintar();},1000);
+function pcfTxids(k){
+  var x=(BLG.dados||[]).filter(function(y){return blgChave(y)===k;})[0]||{},L=(x.pixAtivos||[]).map(function(p){return p.txid;});
+  var pg=BLG.pix[k];if(pg&&pg.txid)L.push(pg.txid);
+  return L.filter(function(t,i){return t&&L.indexOf(t)===i;});
+}
+function pcfIniciar(k){
+  var st=PCF[k];
+  if(st&&(st.estado==='conf'||st.estado==='espera'))return;   // já está conferindo
+  if(st&&st.t)clearTimeout(st.t);
+  PCF[k]={inicio:Date.now(),fim:Date.now()+4*60e3,estado:'conf',txids:pcfTxids(k)};
+  pcfRodada(k);
+}
+function pcfRodada(k){
+  var st=PCF[k];if(!st)return;
+  st.estado='conf';pcfPintar();
+  blgApi('/pix/conferir',{method:'POST',body:{txids:st.txids,outros:true}}).then(function(r){
+    var este=((r&&r.itens)||[]).some(function(i){return i.pago;});
+    if(este||(r&&r.novos>0))blgCarregar(true);
+    if(este){st.estado='pago';var x=(BLG.dados||[]).filter(function(y){return blgChave(y)===k;})[0];BLG.pagMsg='✅ Pagamento '+(x?(x.tipo==='nota'?'da NF ':'do pedido ')+x.numero+' ('+x.cliente+')':'')+' confirmado no Sicoob e baixado no Bling.';blgDraw();setTimeout(function(){delete PCF[k];},60e3);return;}
+    if(!st.txids.length&&r&&r.novos>0){st.estado='fim';pcfPintar();return;}
+    if(Date.now()+30e3>st.fim){st.estado='fim';pcfPintar();return;}
+    st.estado='espera';st.prox=Date.now()+30e3;st.t=setTimeout(function(){pcfRodada(k);},30e3);pcfPintar();
+  }).catch(function(e){st.estado='erro';st.msg=String(e&&e.message||e).slice(0,40);pcfPintar();});
+}
 // ---- Aviso do certificado A1 (só Raul): faltando 5 dias ou menos, mostra onde e como atualizar ----
 var CERTV={ult:0,st:null};
 function certPode(){return /^raul/.test(String(STATE.usuarioLogado||'').toLowerCase());}
@@ -23697,6 +23776,55 @@ function certDesenhar(){
   el.onclick=function(e){if(!e.target.closest('button'))return;try{localStorage.setItem('certVisto:'+dia,'1');}catch(x){}el.remove();};
 }
 setInterval(certChecar,5*60e3);setTimeout(certChecar,15000);
+// ---- Sub-aba "📤 Remessa": boletos do Bling registrados no Sicoob direto pela API (sem arquivo), e se já foram pagos ----
+var REMB={lista:null,job:null,carr:false,rod:false,erro:'',ruins:0,filtro:''};
+function remCarregar(){REMB.carr=true;if(BLG.view==='rem')blgDraw();
+  blgApi('/remessa/api').then(function(j){REMB.lista=(j&&j.lista)||[];REMB.job=(j&&j.job)||null;REMB.hora=(j&&j.hora)||17;REMB.carr=false;REMB.erro='';
+    REMB.ruins=REMB.lista.filter(function(r){return r.status==='erro'||r.status==='semNN'||r.linhaOk===false;}).length;blgDraw();})
+  .catch(function(e){REMB.carr=false;REMB.erro=String(e&&e.message||e);blgDraw();});}
+function remRodar(){if(REMB.rod)return;REMB.rod=true;REMB.erro='';blgDraw();var n=0;
+  (function passo(novo){blgApi('/remessa/api',{method:'POST',body:{novo:novo}}).then(function(j){REMB.job=j;n++;
+    if(!j.fim&&!j.pausa&&n<40){blgDraw();setTimeout(function(){passo(false);},800);return;}
+    REMB.rod=false;if(j.pausa)REMB.erro='Parou por acesso ao Sicoob: '+j.pausa+' — tenta de novo sozinho às '+(REMB.hora||17)+'h ou clique outra vez mais tarde.';remCarregar();})
+  .catch(function(e){REMB.rod=false;REMB.erro=String(e&&e.message||e);remCarregar();});})(true);}
+function remTela(){
+  var m=function(v){return 'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});};
+  var d=function(i){i=String(i||'').slice(0,10);return i?i.split('-').reverse().join('/'):'—';};
+  var dh=function(t){return t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';};
+  var pode=raPode()||blgAdmin();
+  var h='<div style="display:flex;align-items:center;gap:10px;margin:4px 0 10px;flex-wrap:wrap"><h3 style="margin:0;font-size:17px">📤 Remessa · boletos registrados no Sicoob</h3><span style="flex:1"></span>'+
+    '<button class="blg-btn sec" data-a="remAtualizar">🔄 Atualizar</button>'+(pode?'<button class="blg-btn" data-a="remRodar"'+(REMB.rod?' disabled':'')+'>'+(REMB.rod?'<span class="blg-spin"></span> Registrando…':'📤 Registrar agora no Sicoob')+'</button>':'')+'</div>'+
+    '<div style="font-size:12.5px;color:#475569;margin-bottom:8px">O boleto continua sendo criado no Bling (o PDF vai por e-mail ao cliente). O app registra esse <b>mesmo boleto</b> no Sicoob direto pela <b>API</b>, sem arquivo — '+
+    'todo dia útil às <b>'+(REMB.hora||17)+'h</b>, pegando tudo que ainda não foi comunicado. Quando o cliente paga, o retorno marca aqui como <b>Pago</b>. <b style="color:#b91c1c">Em vermelho</b>: deu problema.</div>'+
+    '<div class="blg-msg" style="background:#fffbeb;border:1px solid #fde68a;color:#92400e">⚠️ <b>Não envie remessa do Bling ao Sicoobnet</b> para esses boletos: eles já estão registrados pela API (registraria em dobro).</div>';
+  if(REMB.erro)h+='<div class="blg-msg" style="background:#fef2f2;color:#991b1b">❌ '+blgEsc(REMB.erro)+'</div>';
+  var J=REMB.job;
+  if(J){var c=J.cont||{};h+='<div class="blg-msg" style="background:'+((J.erros||[]).length?'#fef2f2':'#f0fdf4')+';border:1px solid '+((J.erros||[]).length?'#fca5a5':'#bbf7d0')+';color:#334155">'+
+    '<b>Última rodada:</b> '+dh(J.inicio)+' · por '+blgEsc(J.por||'—')+' · '+(J.fim?'terminou '+dh(J.fim):'<span class="blg-spin"></span> em andamento ('+(J.faltam!=null?J.faltam:(J.fila||[]).length)+' faltando)')+
+    ' · conferidos '+(J.total||0)+': ✅ '+(c.registrado||0)+' registrado(s) agora · ✔ '+(c.ja||0)+' já estavam no Sicoob'+(c.erro?' · <b style="color:#b91c1c">❌ '+c.erro+' com erro</b>':'')+(c.semNN?' · ⚠️ '+c.semNN+' sem nosso número':'')+
+    ((J.erros||[]).length?'<ul style="margin:6px 0 0 18px;color:#991b1b">'+J.erros.slice(0,10).map(function(e){return '<li>'+blgEsc(e.seu+' · '+e.cliente+' — '+e.erro)+'</li>';}).join('')+'</ul>':'')+'</div>';}
+  if(REMB.carr&&!REMB.lista)return h+'<div class="blg-vazio"><span class="blg-spin"></span> Carregando…</div>';
+  var L=REMB.lista||[];
+  if(!L.length)return h+'<div class="blg-vazio">Nenhum boleto registrado pela API ainda.'+(pode?' Clique em <b>📤 Registrar agora no Sicoob</b> para conferir os que estão sem registro.':'')+'</div>';
+  var F=REMB.filtro,cnt={api:0,arq:0,pago:0,ruim:0};
+  L.forEach(function(r){if(r.canal==='API')cnt.api++;else if(r.canal)cnt.arq++;if(r.pago)cnt.pago++;if(r.status==='erro'||r.status==='semNN'||r.linhaOk===false)cnt.ruim++;});
+  var fb=function(k,t){return '<button class="blg-btn'+(F===k?'':' sec')+'" data-a="remFiltro" data-k="'+k+'" style="padding:4px 10px">'+t+'</button>';};
+  h+='<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px">'+fb('','Todos ('+L.length+')')+fb('api','📡 Pela API ('+cnt.api+')')+fb('arq','📄 Pela remessa ('+cnt.arq+')')+fb('aberto','Em aberto ('+(L.length-cnt.pago)+')')+fb('pago','✅ Pagos ('+cnt.pago+')')+(cnt.ruim?fb('ruim','❌ Com problema ('+cnt.ruim+')'):'')+'</div>';
+  L=L.filter(function(r){var ruim=r.status==='erro'||r.status==='semNN'||r.linhaOk===false;return !F||(F==='api'&&r.canal==='API')||(F==='arq'&&r.canal&&r.canal!=='API')||(F==='pago'&&r.pago)||(F==='aberto'&&!r.pago)||(F==='ruim'&&ruim);});
+  h+='<div style="overflow-x:auto"><table class="blg-tab" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;background:#f1f5f9">'+
+    '<th style="padding:8px">Documento</th><th>Cliente</th><th style="text-align:right">Valor</th><th>Vencimento</th><th>Nosso nº</th><th>Comunicado ao Sicoob</th><th>Registro</th><th>Boleto = PDF do Bling</th><th>Pagamento</th></tr></thead><tbody>';
+  L.forEach(function(r){
+    var ruim=r.status==='erro'||r.status==='semNN'||r.linhaOk===false;
+    var reg=r.status==='registrado'?'<span style="color:#15803d;font-weight:700">✅ Registrado</span> <span style="font-size:11px;color:#64748b">'+dh(r.registrado||r.quando)+'</span>':
+      r.status==='ja'?'<span style="color:#334155">✔ Já estava registrado</span>':r.status==='semNN'?'<b style="color:#b91c1c">⚠️ Sem nosso número</b><div style="font-size:11px;color:#991b1b">'+blgEsc(r.erro||'')+'</div>':
+      '<b style="color:#b91c1c">❌ Erro</b><div style="font-size:11px;color:#991b1b;max-width:260px">'+blgEsc(r.erro||'')+'</div>';
+    var can=r.canal==='API'?'<span class="blg-pill2 pix">📡 API</span>':r.canal?'<span class="blg-pill2 bol">📄 '+blgEsc(r.canal)+'</span>':'—';
+    var lin=r.linhaOk===true?'<span style="color:#15803d">✅ Igual</span>':r.linhaOk===false?'<b style="color:#b91c1c">⚠️ Diferente</b>':'—';
+    var pg=r.pago?'<span style="color:#15803d;font-weight:700">✅ Pago</span>'+(r.pago.liq?' <span style="font-size:11px;color:#64748b">'+d(r.pago.liq)+(r.pago.valor?' · '+m(r.pago.valor):'')+'</span>':''):'<span style="color:#64748b">Em aberto</span>';
+    h+='<tr style="border-top:1px solid #e2e8f0;'+(ruim?'background:#fef2f2;':'')+'"><td style="padding:8px;white-space:nowrap"><span class="blg-doc '+(r.tipo==='Pedido'?'p':'n')+'">'+blgEsc(r.tipo||'NF')+'</span> <b>'+blgEsc(r.seu||r.numero||'')+'</b></td>'+
+      '<td>'+blgEsc(r.cliente||'')+'</td><td style="text-align:right;font-weight:700">'+m(r.valor)+'</td><td>'+d(r.venc)+'</td><td>'+(r.nn||'—')+'</td><td>'+can+'</td><td>'+reg+'</td><td>'+lin+'</td><td>'+pg+'</td></tr>';});
+  return h+'</tbody></table></div>';
+}
 // ---- Sub-aba "📥 Retorno": histórico de todos os retornos de boletos Sicoob, com tudo que cada um trouxe ----
 function retCarregar(){RTB.carr=true;if(BLG.view==='ret')blgDraw();
   blgApi('/retornos').then(function(j){RTB.lista=(j&&j.retornos)||[];RTB.lote=(j&&j.aberto)||null;RTB.carr=false;RTB.erro='';
@@ -24203,6 +24331,14 @@ function blgCss(){
   '.blg-tg.p{background:#c62828}.blg-tg.e{background:#1e88e5}.blg-tg.n{background:#7b1fa2}'+
   '.blg-pill{background:#7a7a7a;color:#fff;font-size:9px;border-radius:9999px;padding:1px 7px;line-height:13px}'+
   '.blg-pill.pix{background:#0f766e}.blg-pill.cr{background:#6d28d9}'+
+  '.blg-tb2 td{vertical-align:middle}.blg-tb2 td.hm{width:auto;max-width:300px;white-space:nowrap}.blg-sub{font-size:10px;color:#969696;margin-top:-1px;line-height:12px}'+
+  '.blg-doc{display:inline-block;min-width:40px;text-align:center;font-size:10px;font-weight:700;border-radius:4px;padding:2px 5px;margin-right:6px;letter-spacing:.2px;vertical-align:1px}.blg-doc.p{background:#fee2e2;color:#b91c1c}.blg-doc.n{background:#ede9fe;color:#6d28d9}'+
+  '.blg-tags2{display:inline-flex;gap:5px;align-items:center;flex-wrap:nowrap}'+
+  '.blg-pill2{display:inline-flex;align-items:center;height:20px;padding:0 9px;border-radius:9999px;font-size:11px;font-weight:600;line-height:1;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;white-space:nowrap}'+
+  '.blg-pill2.pix{background:#ccfbf1;color:#0f766e;border-color:#99f6e4}.blg-pill2.bol{background:#fef3c7;color:#92400e;border-color:#fde68a}.blg-pill2.cr{background:#ede9fe;color:#6d28d9;border-color:#ddd6fe}'+
+  '.blg-pill2.ger{background:#f1f5f9;color:#475569}.blg-pill2.auto{background:#dbeafe;color:#1d4ed8;border-color:#bfdbfe}'+
+  '.blg-pill2.tef.ok{background:#dcfce7;color:#15803d;border-color:#bbf7d0}.blg-pill2.tef.err{background:#fee2e2;color:#b91c1c;border-color:#fecaca}.blg-pill2.tef.pend{background:#ffedd5;color:#c2410c;border-color:#fed7aa}.blg-tags2 [title]{cursor:help}'+
+  '.blg-conf{padding:0 10px!important;height:24px;font-size:11.5px!important;white-space:nowrap}'+
   '.blg-pill.pagook{background:#16a34a}.blg-pill.pagoparc{background:#2563eb}.blg-pill.tef.ok{background:#15803d}.blg-pill.tef.pend{background:#d97706}.blg-pill.tef.err{background:#dc2626}.blg-tags [title]{cursor:help}'+
   '.blg-kb{color:#fff;font-size:16px;font-weight:700;text-align:center;width:28px;letter-spacing:-1px}'+
   '.blg-act{width:190px;flex-shrink:0;background:var(--card2);padding:12px 10px 20px 14px}'+
@@ -24355,7 +24491,7 @@ function blgDraw(){
     'PIX recebidos neste período <b>não estão sendo reconhecidos nem baixados</b> pelo app. Antes de liberar pedido, <b>confira o pagamento no app do Sicoob</b>.'+
     '<br><small style="color:#991b1b">Motivo informado pelo Sicoob: '+blgEsc(BLG.saude.motivo)+'</small></div>';
   var aba=function(v,t){return '<button class="blg-aba'+((BLG.view||'')===v?' on':'')+'" data-a="aba" data-k="'+v+'">'+t+'</button>';};
-  if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+aba('ret','📥 Retorno'+(RTB.pend?' <i style="background:#dc2626">'+RTB.pend+'</i>':''))+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
+  if(!BLG.demo&&!blgPag())h+='<div class="blg-abas">'+aba('sit','📊 Situação dos pagamentos')+aba('','📋 Vendas a receber')+aba('cruz','🔀 Sicoob × Bling (dia a dia)')+aba('rem','📤 Remessa'+(REMB.ruins?' <i style="background:#dc2626">'+REMB.ruins+'</i>':''))+aba('ret','📥 Retorno'+(RTB.pend?' <i style="background:#dc2626">'+RTB.pend+'</i>':''))+(blgAdmin()?aba('bol','📄 Boletos sem vínculo'+(nBol?' <i>'+nBol+'</i>':''))+aba('sim','🧪 Simulação boletos'):'')+'</div>';
   h+='<div class="blg-body">';
   // filtros (coluna esquerda)
   var FD=BLG.fd||BLG.f;
@@ -24376,14 +24512,14 @@ function blgDraw(){
     (BLG.pagBuscando?'<br><span class="blg-spin"></span> Buscando "'+blgEsc(BLG.pagBuscando)+'" no Bling…':'')+(BLG.pagMsg?'<br>'+BLG.pagMsg:'')+'</div>';
   if(blgPagBusca()){var pa=BLG.pagAba||'busca',nAg=(BLG.pagBase||[]).filter(function(x){return x.grupo==='aguardando';}).length,nRec=(BLG.pagBase||[]).filter(function(x){return x.grupo==='pagos';}).length,
       sb=function(k,t){return '<button class="blg-aba'+(pa===k?' on':'')+'" data-a="pagAba" data-k="'+k+'">'+t+'</button>';};
-    h+='<div class="blg-abas" style="margin:0 0 8px">'+sb('busca','🔎 Buscar e cobrar')+sb('aguardando','⏳ Aguardando pagamento'+(nAg?' <i>'+nAg+'</i>':''))+sb('recebidos','✅ Recebidos'+(nRec?' <i>'+nRec+'</i>':''))+'</div>';}
+    h+='<div class="blg-abas" style="margin:0 0 8px">'+sb('busca','🔎 Buscar e cobrar')+sb('aguardando','⏳ Aguardando pagamento'+(nAg?' <i>'+nAg+'</i>':''))+sb('recebidos','✅ Pagos'+(nRec?' <i>'+nRec+'</i>':''))+'</div>';}
   h+='<div class="blg-bar"><div class="blg-srch"><input id="blgBusca" placeholder="'+(blgPagBusca()?((BLG.pagAba||'busca')==='busca'?'Nº do pedido ou NF (ou nome/CNPJ do cliente) + Enter':'Filtrar esta lista por nome ou número'):'Pesquisar por nome, CPF/CNPJ ou nº do pedido/nota')+'" value="'+blgEsc(BLG.f.busca)+'">'+BLG_IC.busca+'</div>'+
      blgPeriodoTopo()+
-     '<button class="blg-date" data-a="soAbertos" style="cursor:pointer;'+(BLG.f.sit==='aberto'?'background:#34ad61;color:#fff;border-color:#34ad61':'')+'" title="Mostrar só o que ainda não foi pago">'+(BLG.f.sit==='aberto'?'✓ ':'')+'Somente em aberto</button>'+
+     (blgPagBusca()?'':'<button class="blg-date" data-a="soAbertos" style="cursor:pointer;'+(BLG.f.sit==='aberto'?'background:#34ad61;color:#fff;border-color:#34ad61':'')+'" title="Mostrar só o que ainda não foi pago">'+(BLG.f.sit==='aberto'?'✓ ':'')+'Somente em aberto</button>')+
      '<span style="font-size:11px;color:#969696">'+(BLG.demo?'dados de exemplo':(BLG.ts?'atualizado '+new Date(BLG.ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+(BLG.atualizando||BLG.carr?' · atualizando…':''):''))+'</span>'+
      '<span style="flex:1"></span><button class="blg-ib" data-a="recarregar" title="Atualizar: confere pagamentos no Sicoob e recarrega do Bling">'+BLG_IC.rec+'</button><button class="blg-ib gray" data-a="imprimir" title="Imprimir">'+BLG_IC.imp+'</button></div>';
-  var nomeSit={aberto:'Em aberto',parcial:'Parcialmente pagos',pago:'Pagos',todos:'Todos'}[BLG.f.sit||'todos'];
-  if(!BLG.view)h+='<div class="blg-fsit">Situação: '+nomeSit+(BLG.f.baixa==='auto'?' · com baixa automática':'')+(BLG.per&&(BLG.per.de||BLG.per.ate)?' · '+blgPerTexto(BLG.per):'')+(BLG.f.sit!=='todos'||BLG.f.tipo!=='todos'||BLG.f.forma!=='todos'||BLG.f.vendedor||BLG.f.busca||(BLG.f.tef&&BLG.f.tef!=='todos')||(BLG.f.baixa&&BLG.f.baixa!=='todos')||(BLG.per&&(BLG.per.de||BLG.per.ate))?'<a data-a="limpar">Limpar</a>':'')+'</div>';
+  var nomeSit=blgPagBusca()?{busca:'Em aberto',aguardando:'Aguardando pagamento (PIX gerado, ainda não pago)',recebidos:'Pagos (últimos 15 dias)'}[BLG.pagAba||'busca']:{aberto:'Em aberto',parcial:'Parcialmente pagos',pago:'Pagos',todos:'Todos'}[BLG.f.sit||'todos'];
+  if(!BLG.view)h+='<div class="blg-fsit">Situação: '+nomeSit+(BLG.f.baixa==='auto'?' · com baixa automática':'')+(BLG.per&&(BLG.per.de||BLG.per.ate)?' · '+blgPerTexto(BLG.per):'')+(!blgPagBusca()&&(BLG.f.sit!=='todos'||BLG.f.tipo!=='todos'||BLG.f.forma!=='todos'||BLG.f.vendedor||BLG.f.busca||(BLG.f.tef&&BLG.f.tef!=='todos')||(BLG.f.baixa&&BLG.f.baixa!=='todos')||(BLG.per&&(BLG.per.de||BLG.per.ate)))?'<a data-a="limpar">Limpar</a>':'')+'</div>';
   h+=blgAvisos();
   if(BLG.view==='conc'){h+=blgTelaConc()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='cart'){h+=blgTelaCart()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
@@ -24392,6 +24528,7 @@ function blgDraw(){
   w.classList.toggle('blg-sit',BLG.view==='sit');
   if(BLG.view==='sit'){h+=sitTela()+'</section></div>';w.innerHTML=h;blgLigar(w);sitLigar(w);return;}
   if(BLG.view==='cruz'){h+=crzTela()+'</section><aside class="blg-act">'+crzLateral()+'</aside></div>';w.innerHTML=h;blgLigar(w);crzLigar(w);return;}
+  if(BLG.view==='rem'){h+=remTela()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='ret'){h+=retTela()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='pag'){h+=blgTelaPag()+'</section><aside class="blg-act">'+blgAcoes()+'</aside></div>';w.innerHTML=h;blgLigar(w);return;}
   if(BLG.view==='bol'||BLG.view==='sim'){
@@ -24403,18 +24540,25 @@ function blgDraw(){
   if(BLG.dados){
     if(!lista.length)h+='<div class="blg-vazio">'+(BLG.dados.length?'Nada encontrado com esses filtros.':'Nenhum pedido ou nota em aberto. 🎉')+'</div>';
     else{
-      h+='<table class="blg-tb"><thead><tr><th style="width:26px"></th><th>Número</th><th>Data</th><th>Cliente</th><th class="r">A receber (R$)</th><th>Situação</th><th class="hm"></th><th style="width:28px"></th></tr></thead><tbody>';
+      var PAv=blgPagBusca()?(BLG.pagAba||'busca'):'';
+      h+='<table class="blg-tb blg-tb2"><thead><tr><th style="width:26px"></th><th>Documento</th><th>Data</th><th>Cliente</th><th>Forma</th><th class="r">'+(PAv==='recebidos'?'Valor (R$)':'A receber (R$)')+'</th><th>Situação</th><th class="hm">Detalhes</th><th style="width:28px"></th></tr></thead><tbody>';
       lista.forEach(function(x){
-        var k=blgChave(x),pg=BLG.pix[k],pagoTot=x.pago>=x.aReceber-0.009&&x.pago>0,parcial=!pagoTot&&(x.parcial||x.pago>0);
-        var dt=blgData(x.data)+(blgData(x.prevista)&&x.prevista!==x.data&&x.tipo==='pedido'?' (prevista até: '+blgData(x.prevista)+')':'');
+        var k=blgChave(x),pg=BLG.pix[k],st=blgSit(x),pagoTot=st==='pago'||(x.pago>=x.aReceber-0.009&&x.pago>0),parcial=!pagoTot&&(x.parcial||x.pago>0);
+        var dt=blgData(x.data)+(blgData(x.prevista)&&x.prevista!==x.data&&x.tipo==='pedido'?'<div class="blg-sub">prevista '+blgData(x.prevista)+'</div>':'');
+        var nota=x.tipo==='nota',num=String(x.numero||''),numOk=num&&!(num.length>=9&&/^\d+$/.test(num)&&num===String(x.id));
+        var tPago=(blgPagoTag(x).match(/title="([^"]*)"/)||[])[1]||'';
+        var formas=(x.formas||[]).map(function(f){return f==='pix'?'<span class="blg-pill2 pix" title="Forma de pagamento: PIX">PIX</span>':f==='boleto'?'<span class="blg-pill2 bol" title="Forma de pagamento: boleto Sicoob">Boleto</span>':f==='credito'?'<span class="blg-pill2 cr" title="Forma de pagamento: cartão de crédito">Crédito</span>':'<span class="blg-pill2" title="Forma de pagamento">'+blgEsc(f)+'</span>';}).join('');
+        var pixAt=!pagoTot&&((pg&&pg.copia&&!pg.cancelado)||(x.pixAtivos&&x.pixAtivos.length));
+        var det=blgTefTag(x).replace('blg-pill tef','blg-pill2 tef')+blgBaixaTag(x).replace('class="blg-pill"','class="blg-pill2 auto"').replace(/ style="[^"]*"/,'')+
+          (pixAt?'<span class="blg-pill2 ger" title="Já existe um PIX gerado e ainda valendo (QR Code / copia e cola)'+(x.pixAtivos&&x.pixAtivos.length>1?' — são '+x.pixAtivos.length+' PIX ativos':'')+'">PIX gerado'+(x.pixAtivos&&x.pixAtivos.length>1?' ('+x.pixAtivos.length+')':'')+'</span>':'')+
+          (PAv==='aguardando'&&!pagoTot?'<button class="blg-btn sec blg-conf" data-a="pixConf" data-k="'+blgEsc(k)+'" data-pcf="'+blgEsc(k)+'" title="Confere no Sicoob este pagamento (e os outros) a cada 30 s por até 4 min; para assim que este for confirmado">'+pcfTexto(k)+'</button>':'');
         h+='<tr data-k="'+blgEsc(k)+'" class="'+(BLG.sel===k?'on':'')+'"><td><span class="blg-ck"></span></td>'+
-           '<td>'+(x.tipo==='nota'?'NF ':'')+blgEsc(x.numero)+'</td><td>'+dt+'</td><td title="'+blgEsc(x.cliente)+'">'+blgEsc(x.cliente)+'</td>'+
-           '<td class="r">'+blgMoeda(x.aReceber)+(x.aReceber<x.total-0.009?'<div style="font-size:10px;color:#969696;margin-top:-2px">de '+blgMoeda(x.total)+'</div>':'')+'</td>'+
-           '<td><span class="blg-sit"><span class="clk"></span><span class="blg-bd'+(pagoTot?' pago':parcial?' parc':'')+'">'+(pagoTot?'Pago':parcial?'Parcialmente pago':'Em aberto')+'</span></span></td>'+
-           '<td class="hm"><span class="blg-tags">'+(x.tipo==='pedido'?'<span class="blg-tg p" title="P = Pedido de venda (ainda sem nota fiscal ligada)">P</span>':'<span class="blg-tg n" title="N = Nota fiscal com conta a receber em aberto">N</span>')+
-             (x.formas||[]).map(function(f){return f==='pix'?'<span class="blg-pill pix" title="Forma de pagamento: PIX">PIX</span>':f==='boleto'?'<span class="blg-pill" style="background:#fef3c7;color:#92400e;border-color:#fde68a" title="Forma de pagamento: boleto Sicoob">Boleto</span>':'<span class="blg-pill cr" title="Forma de pagamento: link de cartão de crédito">Crédito</span>';}).join('')+
-             blgPagoTag(x)+blgTefTag(x)+blgBaixaTag(x)+
-             ((pg&&pg.copia&&!pg.cancelado)||(x.pixAtivos&&x.pixAtivos.length)?'<span class="blg-pill" title="Já existe um PIX gerado e ainda valendo para este pedido/nota (QR Code / copia e cola)'+(x.pixAtivos&&x.pixAtivos.length>1?' — são '+x.pixAtivos.length+' PIX ativos':'')+'">PIX gerado'+(x.pixAtivos&&x.pixAtivos.length>1?' ('+x.pixAtivos.length+')':'')+'</span>':'')+'</span></td>'+
+           '<td><span class="blg-doc '+(nota?'n':'p')+'" title="'+(nota?'Nota fiscal':'Pedido de venda (ainda sem nota fiscal ligada)')+'">'+(nota?'NF':'Pedido')+'</span>'+(numOk?blgEsc(num):'<span style="color:#94a3b8" title="Número ainda não lido do Bling">—</span>')+'</td>'+
+           '<td>'+dt+'</td><td title="'+blgEsc(x.cliente)+'">'+blgEsc(x.cliente)+'</td>'+
+           '<td><span class="blg-tags2">'+formas+'</span></td>'+
+           '<td class="r">'+blgMoeda(PAv==='recebidos'&&x.pago?Math.max(x.pago,x.aReceber):x.aReceber)+(x.aReceber<x.total-0.009?'<div class="blg-sub">de '+blgMoeda(x.total)+'</div>':'')+'</td>'+
+           '<td><span class="blg-bd'+(pagoTot?' pago':parcial?' parc':'')+'"'+(tPago?' title="'+tPago+'"':'')+'>'+(pagoTot?'✓ Pago':parcial?'Pago em parte':'Em aberto')+'</span></td>'+
+           '<td class="hm"><span class="blg-tags2">'+det+'</span></td>'+
            '<td class="blg-kb">⋮</td></tr>';
       });
       h+='</tbody></table>';
@@ -24959,6 +25103,7 @@ function blgLigar(w){
   w.querySelectorAll('select[data-sel]').forEach(function(s){s.onchange=function(){var pp=(BLG.pend||[])[s.getAttribute('data-sel')];if(!pp)return;if(s.value)BLG.stage[pp.e2e]=s.value;else delete BLG.stage[pp.e2e];blgDraw();};});
   w.querySelectorAll('tbody tr[data-k]').forEach(function(tr){tr.onclick=function(){var k=tr.getAttribute('data-k');BLG.sel=BLG.sel===k?null:k;
     blgDraw();};});
+  var abf=w.querySelector('#abFiltro');if(abf){abf.oninput=function(){ABL.filtro=abf.value;var pos=abf.selectionStart;blgDraw();var nf=BLG.root.querySelector('#abFiltro');if(nf){nf.focus();try{nf.setSelectionRange(pos,pos);}catch(e){}}};}
   var tmsg=w.querySelector('#blgMsg');if(tmsg)tmsg.oninput=function(){var pp=BLG.pix[BLG.sel];if(pp)pp.msg=tmsg.value;};
   var vi=w.querySelector('#blgValor');if(vi)vi.oninput=function(){BLG.valorEdit[BLG.sel]=vi.value;};
   var qr=w.querySelector('#blgQr');if(qr&&BLG.sel&&BLG.pix[BLG.sel]){blgQr(qr,BLG.pix[BLG.sel].copia);var xs=blgSelecionado();if(xs)blgPreparaImg(xs,BLG.pix[BLG.sel]).catch(function(){});}   // imagem pronta antes do clique (o celular exige)
@@ -25015,8 +25160,14 @@ function blgAcao(a){
   if(a==='rtAbrir'){RTB.aberto=RTB.aberto===BLG._k?null:BLG._k;blgDraw();return;}
   if(a==='rtVisto'){var idv=BLG._k;blgApi('/retornos/visto',{method:'POST',body:{id:idv,usuario:STATE.usuarioLogado||''}}).then(function(){retCarregar();retChecar(true);});return;}
   if(a==='rtAtualizar'){retCarregar();return;}
+  if(a==='remAtualizar'){remCarregar();return;}
+  if(a==='remRodar'){remRodar();return;}
+  if(a==='remFiltro'){REMB.filtro=BLG._k||'';blgDraw();return;}
   if(a==='rtConferir'){var idc=BLG._k;blgApi('/retornos/conferir',{method:'POST',body:{id:idc}}).then(function(r){alert(r&&r.ok?('Conferido no Bling: '+r.baixadas+' baixada(s)'+(r.abertas?' · ⚠️ '+r.abertas+' ainda em aberto':' · tudo baixado ✅')):('Não consegui conferir: '+((r&&r.erro)||'erro')));retCarregar();});return;}
-  if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
+  if(a==='pixConf'){pcfIniciar(BLG._k);return;}
+  if(a==='abTodosAgora'){abCarregar(true);return;}
+  if(a==='abAbrir'){blgPagBuscar(BLG._k,true);return;}
+  if(a==='aba'){BLG.view=BLG._k||'';BLG.sel=null;if(BLG.view==='ret')retCarregar();if(BLG.view==='rem')remCarregar();if(BLG.view==='conc')blgCarregarPend();if(BLG.view==='pag')blgCarregarPag();if(BLG.view==='econf')blgCarregarEconf();if(BLG.view==='bol')ccrCarregarPain();if(BLG.view==='cruz')crzIniciar();if(BLG.view==='sit')sitIniciar();blgDraw();return;}
   if(a==='retroativo'){BLG.retroCarr=true;blgDraw();blgApi('/pagamentos/retroativo',{method:'POST',body:{dias:10}}).then(function(r){BLG.retroCarr=false;BLG.retroMsg=r&&r.ok?('Últimos '+r.dias+' dias: '+r.novos+' pagamento(s) vinculado(s) sozinho(s), '+r.pendentes+' para você vincular.'):('Erro: '+((r&&r.erro)||'?'));blgCarregar(true);}).catch(function(e){BLG.retroCarr=false;BLG.retroMsg='Erro: '+e;blgDraw();});return;}
   if(a==='marcar'){var pp=(BLG.pend||[])[BLG._i];if(!pp)return;if(BLG.stage[pp.e2e]===BLG._k)delete BLG.stage[pp.e2e];else BLG.stage[pp.e2e]=BLG._k;blgDraw();return;}
   if(a==='limparMarc'){BLG.stage={};blgDraw();return;}

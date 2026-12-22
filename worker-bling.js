@@ -2859,7 +2859,7 @@ async function remapiRodar(env, quem, forcar) {
   if (!job || (job.fim && (forcar || job.dia !== dia))) {
     const fila = await remapiCandidatos(env);
     job = { id: 'rem' + Date.now(), dia, inicio: Date.now(), por: quem || 'automático', total: fila.length, fila, cont: { registrado: 0, ja: 0, erro: 0, semNN: 0 }, erros: [] };
-    if (!fila.length) { job.fim = Date.now(); await env.BLING_KV.put('remapi:job', JSON.stringify(job)); return job; }
+    if (!fila.length) { job.fim = Date.now(); await env.BLING_KV.put('remapi:job', JSON.stringify(job)); await remapiAvisar(env, job); return job; }
   }
   if (job.fim) return job;
   const mod = await remapiModelo(env);
@@ -2897,17 +2897,25 @@ async function remapiRodar(env, quem, forcar) {
   await remapiGuardar(env, regs);
   if (!job.fila.length) {
     job.fim = Date.now();
-    const c = job.cont, ruim = c.erro || job.erros.length;
-    if (c.registrado || ruim) {
-      const para = String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(v => v.trim()).filter(Boolean);
-      const txt = c.registrado + ' boleto(s) registrado(s) no Sicoob pela API' + (c.ja ? ' · ' + c.ja + ' já estavam registrados' : '') + (ruim ? ' · ⚠️ ' + job.erros.length + ' com problema: ' + job.erros.slice(0, 3).map(e => e.seu + ' ' + e.cliente + ' — ' + e.erro).join(' | ') : '') + '. Veja em Pagamentos › 📤 Remessa.';
-      try { await pushAvisar(env, { uso: true, titulo: (ruim ? '⚠️ ' : '📤 ') + 'Registro de boletos no Sicoob', cliente: txt, numero: '', valor: 0, forma: '' }, para); } catch (e) {}
-    }
+    await remapiAvisar(env, job);
     await logAcao(env, { origem: 'boleto', acao: 'boletos_registrados_api', detalhe: 'Registro pela API: ' + JSON.stringify(job.cont) + ' (por ' + job.por + ')' }).catch(() => {});
   }
   delete job.cacheCt;
   await env.BLING_KV.put('remapi:job', JSON.stringify(job));
   return job;
+}
+// aviso de TODO dia (Raul, 22/12/2026): Raul e Renata sabem que a remessa do dia foi feita — mesmo sem boleto novo
+async function remapiAvisar(env, job) {
+  const c = job.cont || {}, ruim = (c.erro || 0) + (c.semNN || 0) + (job.erros || []).length;
+  const lista = await remapiLista(env), dessa = lista.filter(r => r.rodada === job.id && r.status === 'registrado');
+  const total = r2(dessa.reduce((s, r) => s + Number(r.valor || 0), 0));
+  const para = String(env.AVISO_RETORNO || 'raul,renatasimao').toLowerCase().split(',').map(v => v.trim()).filter(Boolean);
+  const titulo = ruim ? '🚨 IMPORTANTE — Remessa de boletos COM PROBLEMA' : '‼️ IMPORTANTE — Remessa de boletos do dia feita';
+  const txt = (c.registrado ? c.registrado + ' boleto(s) registrado(s) no Sicoob pela API (R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + ')' : 'Nenhum boleto novo para registrar hoje — todos os boletos do Bling já estão no Sicoob')
+    + (c.ja ? ' · ' + c.ja + ' já estavam registrados' : '')
+    + (ruim ? ' · ⚠️ ' + ruim + ' com problema: ' + (job.erros || []).slice(0, 3).map(e => e.seu + ' ' + e.cliente + ' — ' + e.erro).join(' | ') + (c.semNN ? ' (' + c.semNN + ' sem nosso número no Bling)' : '') : ' · tudo certo ✅')
+    + '. Veja em Pagamentos › 📤 Remessa.';
+  try { await pushAvisar(env, { uso: true, titulo, cliente: txt, numero: '', valor: total, forma: '' }, para); } catch (e) {}
 }
 // retorno: boleto registrado pela API foi pago → marca na lista da tela Remessa
 async function remapiPago(env, x) {
