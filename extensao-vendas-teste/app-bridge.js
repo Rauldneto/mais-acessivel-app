@@ -151,7 +151,7 @@
       } catch (err) { window.postMessage({ source: 'ma-ext', type: 'waRespostasResp', reqId: req.reqId, ok: false, msg: 'Extensão foi atualizada: recarregue o app.' }, '*'); }
       return;
     }
-    if (req.type === 'nfEntradaXml') { // Entrada de NF: abre a importação de XML do Bling com o arquivo já anexado (v3.1.2)
+    if (req.type === 'nfEntradaXml') { // Entrada de NF: importa o XML na tela do Bling (v3.1.3)
       try {
         chrome.runtime.sendMessage({ action: 'nfEntradaXml', nome: req.nome || '', xml: req.xml || '' }, function(resp) {
           var erro = chrome.runtime.lastError ? chrome.runtime.lastError.message : null;

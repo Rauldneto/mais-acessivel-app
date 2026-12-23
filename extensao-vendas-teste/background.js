@@ -2000,22 +2000,46 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   return true;
 });
 
-// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.2) ======================
-// Abre Estoque › Notas fiscais de entrada › Importar XML NF-e numa aba nova e anexa o XML. NÃO clica em Importar:
-// a pessoa escolhe a loja e importa. "Lançar contas" e "Lançar estoque" ficam desmarcados (o Bling não deixa conciliar depois de lançar).
-async function nfAnexarMAIN(nome, xml) {
+// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.3) ======================
+// Abre Estoque › Notas fiscais de entrada › Importar XML NF-e numa aba nova, anexa o XML, escolhe a loja e clica em Importar
+// (Raul, 23/12/2026). "Lançar contas" e "Lançar estoque" ficam SEMPRE desmarcados: o Bling não deixa conciliar depois de lançar.
+// Espera o Bling terminar as buscas dele: agir antes deixa a janela quebrada (mostra "importada com sucesso" sem ter importado).
+async function nfImportarMAIN(nome, xml) {
   var esp = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
-  var ate = async function(f, n) { for (var i = 0; i < n; i++) { var v = f(); if (v) return v; await esp(250); } return null; };
-  if (!(await ate(function() { return typeof window.buscarXMLNFe === 'function' && document.readyState === 'complete'; }, 100))) return { ok: false, erro: 'A tela de notas de entrada do Bling não abriu.' };
-  await esp(800);
-  if (!document.querySelector('#formPedidoXML .qq-file-input')) window.buscarXMLNFe();
-  if (!(await ate(function() { return document.querySelector('#formPedidoXML .qq-file-input'); }, 80))) return { ok: false, erro: 'A janela de importação do Bling não abriu.' };
-  await esp(400);
-  ['lancar_contas_xml', 'lancar_estoque_xml'].forEach(function(id) { var c = document.getElementById(id); if (c && c.checked) c.click(); });
+  var ate = async function(f, n) { for (var i = 0; i < n; i++) { var v = null; try { v = f(); } catch (e) {} if (v) return v; await esp(250); } return null; };
+  var visivel = function(e) { return !!(e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'); };
+  var falha = function(m) { return { ok: false, repetir: true, erro: m }; };
+  if (!(await ate(function() { return document.readyState === 'complete' && typeof window.buscarXMLNFe === 'function' && window.jQuery; }, 120))) return falha('A tela de notas de entrada do Bling não abriu.');
+  // pronto = botão "XML NF-e" na tela e nenhuma busca do Bling em andamento por 2 segundos seguidos
+  var calmo = 0;
+  for (var i = 0; i < 160 && calmo < 8; i++) {
+    var li = [].slice.call(document.querySelectorAll('li.action-item')).some(function(e) { return e.textContent.trim() === 'XML NF-e' && visivel(e); });
+    calmo = li && window.jQuery.active === 0 ? calmo + 1 : 0; await esp(250);
+  }
+  if (calmo < 8) return falha('O Bling demorou demais para carregar.');
+  if (document.querySelector('[id=formPedidoXML]')) return falha('A janela de importação já estava aberta.');
+  window.buscarXMLNFe();
+  if (!(await ate(function() { return document.querySelector('#formPedidoXML .qq-file-input') && document.querySelector('#container_opcoes_loja_xml *') && window.jQuery.active === 0; }, 80))) return falha('A janela de importação do Bling não abriu.');
+  await esp(700);
+  var um = function(id) { var l = document.querySelectorAll('[id="' + id + '"]'); return l.length === 1 ? l[0] : null; };
+  if (!um('formPedidoXML') || !um('btnImportXML') || visivel(document.getElementById('formPedidoXMLVinculacao'))) return falha('A janela de importação do Bling abriu com defeito.');
+  // loja: a única cadastrada (se houver mais de uma, a pessoa escolhe e clica em Importar)
+  var lojas = Object.keys(JSON.parse(document.getElementById('data_lojas_xml').value || '{}')).filter(function(k) { return k !== '0'; });
+  if (lojas.length === 1) { window.selectLojaXML.setValue(lojas[0]); await esp(500); if (String(window.selectLojaXML.value) !== lojas[0]) window.selectLojaXML.value = lojas[0]; await ate(function() { return window.jQuery.active === 0; }, 20); }
   var dt = new DataTransfer(); dt.items.add(new File([xml], nome, { type: 'text/xml' }));
   var inp = document.querySelector('#formPedidoXML .qq-file-input'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
-  var b = await ate(function() { var x = document.getElementById('btnImportXML'); return x && x.offsetParent && !x.disabled; }, 100);
-  return b ? { ok: true } : { ok: false, erro: 'O Bling não aceitou o arquivo.' };
+  var b = await ate(function() { var x = um('btnImportXML'); return visivel(x) && !x.disabled && x; }, 100);
+  if (!b) return falha('O Bling não aceitou o arquivo.');
+  if (lojas.length !== 1) return { ok: true, escolherLoja: true };
+  ['lancar_contas_xml', 'lancar_estoque_xml'].forEach(function(id) { var c = document.getElementById(id); if (c && c.checked) c.click(); });
+  if (['lancar_contas_xml', 'lancar_estoque_xml'].some(function(id) { var c = document.getElementById(id); return !c || c.checked; })) return { ok: true, escolherLoja: true };
+  b.click();   // daqui em diante NUNCA repetir sozinho: a nota pode já ter entrado
+  var fim = await ate(function() {
+    if (visivel(document.getElementById('formPedidoXMLVinculacao'))) return { ok: true, importou: true };
+    var e = document.getElementById('errosXMLNFe'), t = visivel(e) ? e.textContent.trim() : '';
+    return t ? { ok: false, erro: 'O Bling respondeu: ' + t.slice(0, 200) } : null;
+  }, 160);
+  return fim || { ok: true, semResposta: true };
 }
 chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   if (!msg || msg.action !== 'nfEntradaXml') return;
@@ -2023,11 +2047,16 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   (async function() {
     try {
       if (!/<(\w+:)?nfeProc[\s>]/.test(String(msg.xml))) throw new Error('XML inválido.');
-      var t = await chrome.tabs.create({ url: 'https://www.bling.com.br/notas.entrada.php#list', active: true });
-      t = await aguardarCarregar(t.id);
-      if (!/notas\.entrada\.php/.test(t.url || '')) throw new Error('Entre no Bling nessa aba que abriu e clique em Lançar de novo.');
-      var res = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: nfAnexarMAIN, args: [String(msg.nome || 'nota.xml'), String(msg.xml)] });
-      responder((res && res[0] && res[0].result) || { ok: false, erro: 'O Bling não respondeu.' });
+      var t = await chrome.tabs.create({ url: 'https://www.bling.com.br/notas.entrada.php#list', active: true }), r = null;
+      for (var tent = 0; tent < 2; tent++) {
+        if (tent) { await chrome.tabs.reload(t.id); await esperar(1500); }
+        t = await aguardarCarregar(t.id);
+        if (!/notas\.entrada\.php/.test(t.url || '')) throw new Error('Entre no Bling nessa aba que abriu e clique em Lançar de novo.');
+        var res = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: nfImportarMAIN, args: [String(msg.nome || 'nota.xml'), String(msg.xml)] });
+        r = (res && res[0] && res[0].result) || { ok: false, erro: 'O Bling não respondeu.' };
+        if (r.ok || !r.repetir) break;
+      }
+      responder(r);
     } catch (e) { responder({ ok: false, erro: String(e.message || e) }); }
   })();
   return true;
