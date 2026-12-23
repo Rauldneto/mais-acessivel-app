@@ -1999,3 +1999,36 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   });
   return true;
 });
+
+// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.2) ======================
+// Abre Estoque › Notas fiscais de entrada › Importar XML NF-e numa aba nova e anexa o XML. NÃO clica em Importar:
+// a pessoa escolhe a loja e importa. "Lançar contas" e "Lançar estoque" ficam desmarcados (o Bling não deixa conciliar depois de lançar).
+async function nfAnexarMAIN(nome, xml) {
+  var esp = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+  var ate = async function(f, n) { for (var i = 0; i < n; i++) { var v = f(); if (v) return v; await esp(250); } return null; };
+  if (!(await ate(function() { return typeof window.buscarXMLNFe === 'function' && document.readyState === 'complete'; }, 100))) return { ok: false, erro: 'A tela de notas de entrada do Bling não abriu.' };
+  await esp(800);
+  if (!document.querySelector('#formPedidoXML .qq-file-input')) window.buscarXMLNFe();
+  if (!(await ate(function() { return document.querySelector('#formPedidoXML .qq-file-input'); }, 80))) return { ok: false, erro: 'A janela de importação do Bling não abriu.' };
+  await esp(400);
+  ['lancar_contas_xml', 'lancar_estoque_xml'].forEach(function(id) { var c = document.getElementById(id); if (c && c.checked) c.click(); });
+  var dt = new DataTransfer(); dt.items.add(new File([xml], nome, { type: 'text/xml' }));
+  var inp = document.querySelector('#formPedidoXML .qq-file-input'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
+  var b = await ate(function() { var x = document.getElementById('btnImportXML'); return x && x.offsetParent && !x.disabled; }, 100);
+  return b ? { ok: true } : { ok: false, erro: 'O Bling não aceitou o arquivo.' };
+}
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.action !== 'nfEntradaXml') return;
+  if (!sender || !sender.url || sender.url.indexOf(APP_URL) !== 0) { responder({ ok: false, erro: 'Origem não autorizada' }); return; }
+  (async function() {
+    try {
+      if (!/<(\w+:)?nfeProc[\s>]/.test(String(msg.xml))) throw new Error('XML inválido.');
+      var t = await chrome.tabs.create({ url: 'https://www.bling.com.br/notas.entrada.php#list', active: true });
+      t = await aguardarCarregar(t.id);
+      if (!/notas\.entrada\.php/.test(t.url || '')) throw new Error('Entre no Bling nessa aba que abriu e clique em Lançar de novo.');
+      var res = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: nfAnexarMAIN, args: [String(msg.nome || 'nota.xml'), String(msg.xml)] });
+      responder((res && res[0] && res[0].result) || { ok: false, erro: 'O Bling não respondeu.' });
+    } catch (e) { responder({ ok: false, erro: String(e.message || e) }); }
+  })();
+  return true;
+});

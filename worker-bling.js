@@ -42,7 +42,7 @@
 //     Precisa: escopo cco_extrato liberado no app do portal Sicoob (ou num 2º app: SICOOB_CLIENT_ID_CCO; o nº da conta é descoberto num boleto Sicoob; SICOOB_CONTA opcional) e permissão Contas a pagar (ler/gravar) no app do Bling.
 //   Chat: POST /push/chat {para,de,nome,conv,txt,av} → notificação no Chrome só dos navegadores do destinatário (GET /push/ultimos?u= devolve as dele)
 //   ECONF: GET /econf/pendentes|painel|diag|xml?k=, POST /econf/enviar|auto|certificado|registrar → evento de conciliação à Sefaz
-//   Entrada de NF: GET /nfe-entrada/lista|chave?c=|xml?c=, POST /nfe-entrada/atualizar → notas emitidas contra o CNPJ (SEFAZ, 1x por dia às 17h35) × entradas no Bling
+//   Entrada de NF: GET /nfe-entrada/lista|chave?c=|xml?c=, POST /nfe-entrada/atualizar|preparar → notas emitidas contra o CNPJ (SEFAZ, 1x por dia às 17h35) × entradas no Bling
 // Gatilho (Settings → Trigger Events → Cron): */5 * * * *  (PIX a cada 5 min; boletos a cada 30 min)
 // Modo: KV "modo" = "simulacao" (padrão: só anota o que faria) ou "real" (executa no Bling).
 //
@@ -61,9 +61,9 @@ const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 // Rotas que só o administrador pode chamar
 // Rota de admin que também vale para quem tem a aba liberada no cadastro (Raul, 17/12/2026: liberou a aba = pode usar).
-const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16', '/nfe-entrada/lista': 'mod36', '/nfe-entrada/atualizar': 'mod36', '/nfe-entrada/chave': 'mod36', '/nfe-entrada/xml': 'mod36' };
+const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16', '/nfe-entrada/lista': 'mod36', '/nfe-entrada/atualizar': 'mod36', '/nfe-entrada/chave': 'mod36', '/nfe-entrada/xml': 'mod36', '/nfe-entrada/preparar': 'mod36' };
 const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar',
-  '/nfe-entrada/lista', '/nfe-entrada/atualizar', '/nfe-entrada/chave', '/nfe-entrada/xml'];
+  '/nfe-entrada/lista', '/nfe-entrada/atualizar', '/nfe-entrada/chave', '/nfe-entrada/xml', '/nfe-entrada/preparar'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
 function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
@@ -753,7 +753,8 @@ export default {
         return resp({ ok: true });
       }
       if (url.pathname === '/nfe-entrada/lista') return resp(await nfentLista(env));
-      if (url.pathname === '/nfe-entrada/atualizar' && req.method === 'POST') { const a = await nfentAtualizar(env, 'botão (' + (quemLogin || '?') + ')', true); return resp(a.ok ? Object.assign(await nfentLista(env), { esperar: a.esperar }) : a); }
+      if (url.pathname === '/nfe-entrada/atualizar' && req.method === 'POST') { const soBling = !!((await req.json().catch(() => ({}))) || {}).soBling, a = await nfentAtualizar(env, 'botão (' + (quemLogin || '?') + ')', !soBling); return resp(a.ok ? Object.assign(await nfentLista(env), { esperar: a.esperar }) : a); }
+      if (url.pathname === '/nfe-entrada/preparar' && req.method === 'POST') return resp(await nfentPreparar(env, ((await req.json().catch(() => ({}))) || {}).chave, quemLogin));
       if (url.pathname === '/nfe-entrada/chave') return resp(await nfentChave(env, url.searchParams.get('c')));
       if (url.pathname === '/nfe-entrada/xml') {
         const c = String(url.searchParams.get('c') || '').replace(/\D/g, ''), x = c.length === 44 ? await env.BLING_KV.get('nfent:xml:' + c) : null;
@@ -5745,7 +5746,8 @@ async function cartaoBaixar(env, b, quem) {
 // ---------------- Notas contra o nosso CNPJ (Compras › Entrada de NF, mod36) — Raul, 23/12/2026 ----------------
 // Uma vez por dia, às 17h35, pergunta à SEFAZ (NFeDistribuicaoDFe, Ambiente Nacional) o que saiu contra o CNPJ da JDFER
 // e guarda. A SEFAZ entrega por número de sequência (NSU): o Worker guarda o último e só pede o que veio depois.
-// SÓ LEITURA: não manifesta nada na SEFAZ e não grava nada no Bling. Nota sem manifestação vem só como resumo
+// A busca é SÓ LEITURA. A única coisa que registra algo na SEFAZ é o botão Lançar (ciência da operação, nfentPreparar), nota por nota.
+// Nada aqui grava no Bling. Nota sem manifestação vem só como resumo
 // (fornecedor, valor, data, chave); o XML completo é guardado quando a SEFAZ já o entrega.
 // KV: nfent:estado {ultNSU, maxNSU, ...} · nfent:m:AAAA-MM {chave: item} (mês tirado da própria chave) · nfent:xml:<chave>
 // Conexão: mesmo certificado do ECONF (binding SICOOB_MTLS).
@@ -5918,6 +5920,69 @@ async function nfentLista(env) {
   return { ok: true, itens, estado: { rodou: st.rodou || 0, consulta: st.consulta || 0, erroSefaz: st.erroSefaz || '', erroBling: st.erroBling || '', emDia: !!st.emDia, falta: st.falta || 0, liberaEm: st.liberaEm || 0 } };
 }
 
+// Limite da SEFAZ: 20 consultas por chave a cada hora. Paramos em 16 para sobrar para o Bling.
+const NFENT_SEM_COTA = 'Muitas notas consultadas nesta hora (limite da SEFAZ). Tente de novo na próxima hora.';
+async function nfentCota(env) {
+  const k = 'nfent:hora:' + new Date().toISOString().slice(0, 13), usadas = Number(await env.BLING_KV.get(k)) || 0;
+  if (usadas >= 16) return false;
+  await env.BLING_KV.put(k, String(usadas + 1), { expirationTtl: 7200 });
+  return true;
+}
+// A nota já está no Bling AGORA? (consulta ao vivo, para nunca lançar duas vezes). Erro do Bling sobe: sem certeza, não lança.
+async function nfentNoBling(env, chave) {
+  const m = nfentMes(chave), fim = somaDias(somaDias(m + '-28', 5).slice(0, 7) + '-01', 1);
+  const l = ((await bling(env, '/nfe?tipo=0&limite=100&chaveAcesso=' + chave + '&dataEmissaoInicial=' + encodeURIComponent(somaDias(m + '-01', -1) + ' 00:00:00') + '&dataEmissaoFinal=' + encodeURIComponent(fim + ' 23:59:59'))) || {}).data || [];
+  return l.find(x => String(x.chaveAcesso || '').replace(/\D/g, '') === chave) || null;
+}
+// Ciência da Operação (evento 210210) no Ambiente Nacional: diz à SEFAZ que sabemos da nota (não confirma a compra) e libera o XML.
+const NFENT_EVT_URL = 'https://www.nfe.fazenda.gov.br/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx';
+async function nfentCiencia(env, chave) {
+  const a1 = await econfCarregarA1(env); if (!a1) throw new Error('O certificado de assinatura não está no servidor.');
+  const id = 'ID210210' + chave + '01', enc = new TextEncoder();
+  const corpo = '<cOrgao>91</cOrgao><tpAmb>1</tpAmb><CNPJ>' + ECONF_CNPJ + '</CNPJ><chNFe>' + chave + '</chNFe><dhEvento>' + horaBrasilia(Date.now() - 30000) + '</dhEvento><tpEvento>210210</tpEvento>' +
+    '<nSeqEvento>1</nSeqEvento><verEvento>1.00</verEvento><detEvento versao="1.00"><descEvento>Ciencia da Operacao</descEvento></detEvento>';
+  const digest = b64em(await crypto.subtle.digest('SHA-1', enc.encode('<infEvento xmlns="' + ECONF_NS + '" Id="' + id + '">' + corpo + '</infEvento>')));
+  const sig = b64em(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', a1.key, enc.encode(econfSignedInfo(id, digest, true))));
+  const evento = '<evento xmlns="' + ECONF_NS + '" versao="1.00"><infEvento Id="' + id + '">' + corpo + '</infEvento><Signature xmlns="' + ECONF_DS + '">' + econfSignedInfo(id, digest, false) +
+    '<SignatureValue>' + sig + '</SignatureValue><KeyInfo><X509Data><X509Certificate>' + a1.cert + '</X509Certificate></X509Data></KeyInfo></Signature></evento>';
+  const soap = '<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body>' +
+    '<nfeDadosMsg xmlns="' + ECONF_WSDL + '"><envEvento xmlns="' + ECONF_NS + '" versao="1.00"><idLote>' + horaBrasilia().slice(0, 19).replace(/\D/g, '') + '</idLote>' + evento + '</envEvento></nfeDadosMsg></soap12:Body></soap12:Envelope>';
+  const r = await env.SICOOB_MTLS.fetch(NFENT_EVT_URL, { method: 'POST', headers: { 'Content-Type': 'application/soap+xml; charset=utf-8; action="' + ECONF_WSDL + '/nfeRecepcaoEvento"' }, body: soap });
+  const t = await r.text(), ret = nfentBloco(t, 'retEvento') || nfentBloco(t, 'retEnvEvento');
+  if (!ret) throw new Error('A SEFAZ não respondeu ao registro da ciência (HTTP ' + r.status + ').');
+  return { cStat: tagXml(ret, 'cStat'), motivo: nfentTexto(tagXml(ret, 'xMotivo')), nProt: tagXml(ret, 'nProt') };
+}
+// Botão Lançar: confere no Bling, registra a ciência (se precisar) e devolve o XML completo. Quem importa no Bling é a pessoa, na tela do Bling.
+async function nfentPreparar(env, chave, quem) {
+  chave = String(chave || '').replace(/\D/g, '');
+  if (!nfentChaveOk(chave) || chave.slice(6, 20) === ECONF_CNPJ) return { ok: false, erro: 'Chave inválida.' };
+  const st = Object.assign({ ultNSU: '0', maxNSU: '0', meses: [] }, (await env.BLING_KV.get('nfent:estado', 'json')) || {}), m = nfentMes(chave);
+  const meses = { [m]: { d: (await env.BLING_KV.get('nfent:m:' + m, 'json')) || {} } }, it = meses[m].d[chave];
+  if (!it) return { ok: false, erro: 'Esta nota não está na lista. Bipe a nota primeiro.' };
+  const nb = await nfentNoBling(env, chave);
+  if (nb) { if (it.bling !== nb.id) { it.bling = nb.id; delete it.entrada; meses[m].mexeu = true; await nfentSalvar(env, meses, st); } return { ok: true, jaLancada: true, item: Object.assign({ chave }, it) }; }
+  if (it.cancelada) return { ok: false, erro: 'Esta nota foi cancelada pelo fornecedor.' };
+  let xml = await env.BLING_KV.get('nfent:xml:' + chave);
+  if (!xml) {
+    if (!it.ciencia) {
+      const c = await nfentCiencia(env, chave);
+      if (!['135', '136', '573'].includes(c.cStat)) return { ok: false, semXml: true, erro: 'A SEFAZ não aceitou a ciência: ' + c.motivo + ' (' + c.cStat + ').' };
+      it.ciencia = Date.now(); meses[m].mexeu = true; await nfentSalvar(env, meses, st);
+      await logAcao(env, { origem: 'nfe-entrada', acao: 'ciencia_nfe', detalhe: 'Ciência da NF ' + it.n + ' (' + (it.nome || '') + ') registrada na SEFAZ', por: quem || '' }).catch(() => {});
+    }
+    for (let i = 0; i < 3 && !xml; i++) {
+      if (i || Date.now() - it.ciencia < 5000) await new Promise(r => setTimeout(r, 2500));
+      if (!(await nfentCota(env))) return { ok: false, semXml: true, erro: NFENT_SEM_COTA };
+      const r = await nfentConsultar(env, '<consChNFe><chNFe>' + chave + '</chNFe></consChNFe>');
+      if (r.cStat !== '138') return { ok: false, semXml: true, erro: 'SEFAZ: ' + r.motivo + ' (' + r.cStat + ')' };
+      await nfentGuardar(env, meses, r.docs); xml = it.temXml ? r.docs.find(x => /<(?:\w+:)?nfeProc[\s>]/.test(x)) : null;
+    }
+    await nfentSalvar(env, meses, st);
+    if (!xml) return { ok: false, semXml: true, erro: 'A ciência foi registrada, mas a SEFAZ ainda não liberou o XML. Tente de novo em alguns minutos.' };
+  }
+  return { ok: true, xml, item: Object.assign({ chave }, it) };
+}
+
 // Nota bipada que ainda não está na lista: pergunta só por ela (limite da SEFAZ: 20 por hora).
 async function nfentChave(env, chave) {
   chave = String(chave || '').replace(/\D/g, '');
@@ -5925,16 +5990,13 @@ async function nfentChave(env, chave) {
   if (chave.slice(6, 20) === ECONF_CNPJ) return { ok: false, erro: 'Esta nota foi emitida por nós, não é de fornecedor.' };
   const m = nfentMes(chave), guardado = ((await env.BLING_KV.get('nfent:m:' + m, 'json')) || {})[chave];
   if (guardado && guardado.nome) return { ok: true, item: Object.assign({ chave }, guardado) };
-  const k = 'nfent:hora:' + new Date().toISOString().slice(0, 13), usadas = Number(await env.BLING_KV.get(k)) || 0;
-  if (usadas >= 15) return { ok: false, erro: 'Muitas notas consultadas nesta hora (limite da SEFAZ). Tente de novo na próxima hora.' };
-  await env.BLING_KV.put(k, String(usadas + 1), { expirationTtl: 7200 });
+  if (!(await nfentCota(env))) return { ok: false, erro: NFENT_SEM_COTA };
   const r = await nfentConsultar(env, '<consChNFe><chNFe>' + chave + '</chNFe></consChNFe>');
   if (r.cStat !== '138') return { ok: false, erro: 'SEFAZ: ' + r.motivo + ' (' + r.cStat + ')' };
   const st = Object.assign({ ultNSU: '0', maxNSU: '0', meses: [] }, (await env.BLING_KV.get('nfent:estado', 'json')) || {}), meses = {};
   await nfentGuardar(env, meses, r.docs);
   const it = meses[m] && meses[m].d[chave]; if (!it) return { ok: false, erro: 'A SEFAZ não entregou esta nota para o nosso CNPJ.' };
-  const b = ((await bling(env, '/nfe?tipo=0&chaveAcesso=' + chave).catch(() => null)) || {}).data || [];
-  const nb = b.find(x => String(x.chaveAcesso || '') === chave); if (nb) it.bling = nb.id;
+  const nb = await nfentNoBling(env, chave).catch(() => null); if (nb) it.bling = nb.id;
   await nfentSalvar(env, meses, st);
   return { ok: true, item: Object.assign({ chave }, it) };
 }
