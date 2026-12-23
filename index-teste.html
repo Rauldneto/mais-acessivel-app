@@ -22447,7 +22447,7 @@ function rdsImprimir(){
 // ===================== MÓDULO ENTRADA DE NF (mod36) — Compras › Entrada de NF =====================
 // Raul, 23/12/2026. Etapa 1: histórico das notas emitidas contra o nosso CNPJ (SEFAZ, 1x por dia às 17h35) × entradas no Bling.
 // Servidor: Worker "bling" rotas /nfe-entrada/*. Prefixo enf/ENF. Só leitura: não dá entrada nem manifesta nada (etapas seguintes).
-var ENF={root:null,itens:null,est:{},filtro:'todas',busca:'',carr:false,atu:false,bip:false,erro:'',msg:'',sel:'',max:100};
+var ENF={root:null,itens:null,est:{},filtro:'todas',de:'2026-10-01',busca:'',carr:false,atu:false,bip:false,erro:'',msg:'',sel:'',max:100};
 function enfEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 function enfR(v){return Number(v||0).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
 function enfD(iso){var p=String(iso||'').slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:'—';}
@@ -22498,9 +22498,11 @@ function enfAtualizar(){
     if(enfReceber(r))ENF.msg=r.esperar?'Entradas do Bling atualizadas. A SEFAZ só aceita nova busca em '+r.esperar+' min.':(ENF.est.erroSefaz||ENF.est.erroBling?'':'Lista atualizada.');
     enfDraw();});
 }
+// Período escolhido; esconde avisos soltos da SEFAZ (evento de nota antiga, sem fornecedor nem data)
+function enfBase(){return (ENF.itens||[]).filter(function(x){return (x.nome||x.em)&&(!ENF.de||(x.em||'')>=ENF.de);});}
 function enfFiltrados(){
   var q=enfNorm(ENF.busca).trim(),d=q.replace(/\D/g,'');
-  return (ENF.itens||[]).filter(function(x){
+  return enfBase().filter(function(x){
     if(ENF.filtro!=='todas'&&enfTipo(x)!==ENF.filtro)return false;
     if(!q)return true;
     return enfNorm(x.nome).indexOf(q)>=0||(d&&!/[a-z]/.test(q)&&(String(x.n).indexOf(d.replace(/^0+/,'')||d)===0||String(x.cnpj).indexOf(d)===0||x.chave.indexOf(d)>=0));
@@ -22509,7 +22511,7 @@ function enfFiltrados(){
 // Leitor de código de barras: digita os 44 números e dá Enter
 function enfBipar(){
   var c=ENF.busca.replace(/\D/g,'');if(c.length!==44||ENF.bip)return;
-  var abre=function(){ENF.filtro='todas';ENF.sel=c;ENF.msg='';ENF.erro='';enfDraw();};
+  var abre=function(){ENF.filtro='todas';ENF.de='';var dd=ENF.root&&ENF.root.querySelector('#enfDe');if(dd)dd.value='';ENF.sel=c;ENF.msg='';ENF.erro='';enfDraw();};
   if((ENF.itens||[]).some(function(x){return x.chave===c&&x.nome;}))return abre();
   ENF.bip=true;ENF.msg='Buscando a nota na SEFAZ…';ENF.erro='';enfDraw();
   enfApi('/nfe-entrada/chave?c='+c).then(function(r){ENF.bip=false;ENF.msg='';
@@ -22532,7 +22534,7 @@ function enfLinha(x){
 }
 function enfDraw(){
   var R=ENF.root;if(!R)return;
-  var T=ENF.itens||[],c={todas:T.length,sem:0,com:0,canc:0};T.forEach(function(x){c[enfTipo(x)]++;});
+  var T=enfBase(),c={todas:T.length,sem:0,com:0,canc:0};T.forEach(function(x){c[enfTipo(x)]++;});
   R.querySelector('.enf-inf').innerHTML='JDFER, 35.017.646/0001-66<br>'+(ENF.est.consulta?'Última busca na SEFAZ: '+enfHora(ENF.est.consulta):'Atualiza todo dia às 17h35');
   var ba=R.querySelector('#enfAtu');ba.disabled=ENF.atu||ENF.carr;ba.textContent=ENF.atu?'Atualizando…':'Atualizar agora';
   R.querySelector('#enfFil').innerHTML=[['todas','Todas'],['sem','Não lançadas'],['com','Já lançadas'],['canc','Canceladas']].map(function(f){return '<button class="enf-b'+(ENF.filtro===f[0]?' on':'')+'" aria-pressed="'+(ENF.filtro===f[0])+'" data-f="'+f[0]+'">'+f[1]+(ENF.itens?' ('+c[f[0]]+')':'')+'</button>';}).join('');
@@ -22545,7 +22547,7 @@ function enfDraw(){
   R.querySelector('#enfAv').innerHTML=av;
   var L=enfFiltrados(),h;
   if(!ENF.itens)h='<div class="enf-vz">'+(ENF.erro?'Sem lista para mostrar.':'Carregando as notas…')+'</div>';
-  else if(!T.length)h='<div class="enf-vz">Nenhuma nota guardada ainda. Clique em <b>Atualizar agora</b> para buscar os últimos 3 meses.</div>';
+  else if(!ENF.itens.length)h='<div class="enf-vz">Nenhuma nota guardada ainda. Clique em <b>Atualizar agora</b> para buscar os últimos 3 meses.</div>';
   else if(!L.length)h='<div class="enf-vz">Nenhuma nota encontrada com esse filtro.</div>';
   else h='<table class="enf-t"><thead><tr><th style="width:11%">Emissão</th><th style="width:9%">NF</th><th>Fornecedor</th><th class="n" style="width:12%">Total (R$)</th><th style="width:25%">Situação</th><th style="width:12%">Ação</th></tr></thead><tbody>'+L.slice(0,ENF.max).map(enfLinha).join('')+'</tbody></table>'+(L.length>ENF.max?'<div class="enf-vz"><button class="enf-b" id="enfMais">Mostrar mais '+Math.min(100,L.length-ENF.max)+'</button></div>':'');
   R.querySelector('#enfLista').innerHTML=h;
@@ -22554,8 +22556,9 @@ function renderEntradaNF(){
   enfCss();
   var w=document.createElement('div');w.className='enf';ENF.root=w;
   w.innerHTML='<div class="enf-top"><div><small>Compras, Entrada de NF</small><h2>Notas contra o nosso CNPJ</h2></div><div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center"><div class="enf-inf"></div><button class="enf-b" id="enfAtu">Atualizar agora</button></div></div>'+
-    '<div class="enf-fil"><div id="enfFil" class="enf-fil"></div><input class="enf-in" id="enfBusca" autocomplete="off" aria-label="Bipe a nota ou busque" placeholder="Bipe a nota ou busque por fornecedor, número ou CNPJ"></div><div id="enfAv" style="display:flex;flex-direction:column;gap:8px"></div><div class="enf-tw" id="enfLista"></div>';
+    '<div class="enf-fil"><div id="enfFil" class="enf-fil"></div><label style="display:flex;align-items:center;gap:8px;font-size:15px">Desde <input type="date" id="enfDe" class="enf-in" style="flex:none;width:160px;border-width:1.5px;border-color:#aeb5ba"></label><input class="enf-in" id="enfBusca" autocomplete="off" aria-label="Bipe a nota ou busque" placeholder="Bipe a nota ou busque por fornecedor, número ou CNPJ"></div><div id="enfAv" style="display:flex;flex-direction:column;gap:8px"></div><div class="enf-tw" id="enfLista"></div>';
   var b=w.querySelector('#enfBusca');b.value=ENF.busca;
+  var de=w.querySelector('#enfDe');de.value=ENF.de;de.onchange=function(){ENF.de=de.value;ENF.max=100;enfDraw();};
   b.oninput=function(){ENF.busca=b.value;ENF.max=100;enfDraw();};
   b.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();ENF.busca=b.value;enfBipar();b.select();}};
   w.onclick=function(e){
