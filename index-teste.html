@@ -5982,6 +5982,54 @@ function rppMarcarLido(c){
   rppPatch(c.k,{lido:true,status:c.status}).catch(function(){});
   setTimeout(rppDraw,0);
 }
+// ---- Parecer muda com a Situação: modelo na hora + IA ajusta usando o que foi feito no chamado ----
+var RPP_PAR={memo:{},seq:0};
+function rppNomeColab(c){var n=String(c&&c.u||'').trim().split(/[\s._-]+/)[0]||'';return n?n.charAt(0).toUpperCase()+n.slice(1).toLowerCase():'tudo bem';}
+function rppModeloParecer(c,st){
+  var nome=rppNomeColab(c),n='#'+(c.n||'');var i=c.ia||{};
+  var M={
+    aguardando:'Olá, '+nome+'! Enviamos o passo a passo para resolver o chamado '+n+'. Siga com calma e depois responda aqui se resolveu.',
+    novo:'Olá, '+nome+'! Recebemos o seu chamado '+n+' e ele já está na fila do T.I. Você acompanha a resposta aqui em Meus chamados.',
+    analise:'Olá, '+nome+'! Estamos analisando o seu chamado '+n+'. Assim que tivermos a solução, avisamos você por aqui.',
+    reaberto:'Olá, '+nome+'! Reabrimos o chamado '+n+' e vamos analisar de novo. Obrigado por avisar que o problema continuou.',
+    corrigindo:'Olá, '+nome+'! O erro do chamado '+n+' foi confirmado e a correção já está sendo aplicada. Em alguns minutos avisamos você por aqui.',
+    resolvido:'Olá, '+nome+'! O chamado '+n+' foi resolvido ✅. Clique em 🔄 Atualizar no topo do app e tente de novo. Se o problema continuar, use o botão 🔁 Reabrir.',
+    nao_procede:'Olá, '+nome+'! Analisamos o chamado '+n+' e não encontramos erro no app.'+(i.treinamento?' '+i.treinamento:'')+' Se ainda tiver dúvida, é só abrir um novo chamado.',
+    duplicado:'Olá, '+nome+'! Esse problema já estava registrado'+(c.repetidoDe?' no chamado #'+c.repetidoDe:' em outro chamado')+' e está sendo tratado por lá. Avisamos você quando for resolvido.'
+  };
+  return M[st]||M.analise;
+}
+async function rppParecerIA(c,st,modelo,nota){
+  var i=c.ia||{};
+  var ctx='Chamado #'+c.n+' de '+rppNomeColab(c)+' (tela: '+(c.telaNome||'-')+').\nO que ele disse: '+(c.aconteceu||'-')+
+    '\nResumo da análise: '+(i.resumo||'-')+'\nCausa provável: '+(i.causa||'-')+'\nCorreção/orientação: '+(i.correcao||'-')+(i.treinamento?'\nOrientação de uso: '+i.treinamento:'')+
+    (c.autoResumo?'\nCorreção automática aplicada: '+c.autoResumo:'')+(c.autoMotivo?'\nCorreção automática não aplicada: '+c.autoMotivo:'')+
+    (c.suporteResultado?'\nResultado do passo a passo: '+(c.suporteResultado==='resolveu'?'resolveu':'não resolveu')+(c.suporteObs?' ('+c.suporteObs+')':''):'')+
+    (nota?'\nAnotação interna do administrador (o que foi feito): '+nota:'');
+  var prompt='Escreva o PARECER que o colaborador vai ler no app sobre o chamado dele, para a situação "'+RPP_STATUS[st][1]+'".\n\n'+ctx+
+    '\n\nModelo de base:\n'+modelo+'\n\nRegras: português do Brasil, simpático e direto, 2 a 4 frases, comece com "Olá, '+rppNomeColab(c)+'!", sem termos técnicos (nada de função, código, linha, Firebase, API), '+
+    'não exponha a anotação interna como está — use-a só para dizer em linguagem simples o que foi feito ou o que ele deve fazer. Se for Resolvido, diga o que mudou e peça para clicar em 🔄 Atualizar. '+
+    'Não invente o que não está no contexto. Responda SÓ com o texto do parecer.';
+  var r=await fetch(DSP_IA_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-6',max_tokens:400,messages:[{role:'user',content:prompt}]})});
+  var j=await r.json();if(j&&j.error)throw new Error(j.error.message||'erro');
+  var t=(j.content||[]).filter(function(x){return x.type==='text';}).map(function(x){return x.text;}).join('').trim().replace(/^["“]|["”]$/g,'');
+  if(!t)throw new Error('sem texto');return t.slice(0,1200);
+}
+function rppParecerAuto(w,c,st,forcarIA){
+  var ta=w.querySelector('#rppParecer'),info=w.querySelector('#rppParInfo');if(!ta)return;
+  var memo=RPP_PAR.memo[c.k]||(RPP_PAR.memo[c.k]={});
+  var nota=(w.querySelector('#rppNota')||{}).value||'';
+  if(!forcarIA&&memo[st]){ta.value=memo[st];if(info)info.textContent='';return;}
+  var modelo=rppModeloParecer(c,st);
+  ta.value=modelo;memo[st]=modelo;
+  var meu=++RPP_PAR.seq;if(info)info.innerHTML='✨ IA ajustando o texto...';
+  rppParecerIA(c,st,modelo,nota.trim()).then(function(t){
+    if(meu!==RPP_PAR.seq)return;
+    var sel=w.querySelector('#rppStatus');if(!sel||sel.value!==st)return;
+    if(ta.value!==modelo){if(info)info.textContent='';return;} // você já mexeu no texto: não sobrescreve
+    ta.value=t;memo[st]=t;if(info){info.textContent='✨ Ajustado pela IA — pode editar à vontade';setTimeout(function(){if(info.textContent.indexOf('Ajustado')===0)info.textContent='';},5000);}
+  }).catch(function(){if(meu===RPP_PAR.seq&&info)info.textContent='(usei o modelo pronto — a IA não respondeu)';});
+}
 function rppHtmlDetalhe(c){
   if(!c.lido)setTimeout(function(){rppMarcarLido(c);},800);
   var i=c.ia||{};var g=RPP_GRAV[i.gravidade];
@@ -6008,7 +6056,9 @@ function rppHtmlDetalhe(c){
   if(c.tipoChamado!=='suporte')h+=rppHtmlChat(c);
   else if(c.fontes&&c.fontes.length)h+=rppSec('Fontes pesquisadas',c.fontes.map(function(f){return (f.titulo||'')+' — '+f.url;}).join('\n'));
   h+='<label>Situação</label><select id="rppStatus">'+Object.keys(RPP_STATUS).map(function(s){return '<option value="'+s+'"'+(c.status===s?' selected':'')+'>'+RPP_STATUS[s][0]+' '+RPP_STATUS[s][1]+'</option>';}).join('')+'</select>'+
-     '<label>Parecer para o colaborador <span style="font-weight:500;color:#6b7280">(é o que ele vê)</span></label><textarea id="rppParecer">'+rppEsc(c.parecer||'')+'</textarea>'+
+     '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Parecer para o colaborador <span style="font-weight:500;color:#6b7280">(é o que ele vê · muda sozinho com a Situação)</span>'+
+       '<button class="rpp-btn mini sec" data-a="parecerIA" type="button" style="margin-left:auto;padding:3px 9px" title="Reescreve o parecer usando a situação e a sua anotação interna">✨ Reescrever com IA</button></label>'+
+     '<div id="rppParInfo" style="font-size:12px;color:#6366f1;min-height:16px;margin:-2px 0 3px"></div><textarea id="rppParecer">'+rppEsc(c.parecer||'')+'</textarea>'+
      '<label>Sua anotação interna (o que foi feito, versão corrigida...)</label><textarea id="rppNota">'+rppEsc(c.nota||'')+'</textarea>'+
      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">'+
      '<button class="rpp-btn mini" data-a="enviarResposta" style="background:#16a34a" title="Salva e avisa o colaborador no app com o parecer">📨 Enviar resposta ao colaborador</button>'+
@@ -6079,6 +6129,16 @@ function rppLigarChat(w){
 }
 function rppLigar(w){
   if(RPP.aba==='chamados')rppLigarChat(w);
+  (function(){
+    var c=RPP.aba==='chamados'&&RPP.lista&&RPP.lista.filter(function(x){return x.k===RPP.sel;})[0];if(!c)return;
+    var sel=w.querySelector('#rppStatus'),ta=w.querySelector('#rppParecer');if(!sel||!ta)return;
+    var memo=RPP_PAR.memo[c.k]||(RPP_PAR.memo[c.k]={});
+    if(memo._cur&&memo._k===c.k){sel.value=memo._cur;if(memo[memo._cur]!=null)ta.value=memo[memo._cur];} // mantém o que você estava fazendo se a tela redesenhar
+    if(memo[sel.value]==null)memo[sel.value]=ta.value;
+    memo._k=c.k;memo._cur=sel.value;
+    sel.onchange=function(){memo[memo._cur]=ta.value;memo._cur=sel.value;rppParecerAuto(w,c,sel.value,false);};
+    ta.oninput=function(){memo[sel.value]=ta.value;};
+  })();
   w.querySelectorAll('[data-aba]').forEach(function(b){b.onclick=function(){RPP.aba=b.getAttribute('data-aba');RPP.msg='';if(RPP.aba!=='novo'&&!RPP.lista)rppCarregar();if(RPP.aba==='aprendizado')rppCarregarPlano();rppDraw();};});
   w.querySelectorAll('[data-f]').forEach(function(b){b.onclick=function(){RPP.filtro=b.getAttribute('data-f');RPP.sel=null;rppDraw();};});
   w.querySelectorAll('[data-suporte]').forEach(function(b){b.onclick=function(){rppSuporteResposta(b.getAttribute('data-suporte'),b.getAttribute('data-ok')==='1');};});
@@ -6112,12 +6172,13 @@ function rppLigar(w){
         if(['novo','analise','reaberto'].indexOf(st)>=0&&!confirm('A situação ainda está "'+RPP_STATUS[st][1]+'". Enviar a resposta mesmo assim?\n\n(Para finalizar, mude a Situação para Resolvido ou Não procede antes de enviar.)'))return;
         d.avisoColab=Date.now();
       }
-      rppPatch(c.k,d).then(function(){Object.assign(c,d);RPP.msg=a==='enviarResposta'?'Resposta enviada! '+c.u+' será avisado no app.':'Salvo.';RPP.msgTipo='ok';rppContarNovos();rppDraw();}).catch(function(e){RPP.msg=e.message;RPP.msgTipo='err';rppDraw();});
+      rppPatch(c.k,d).then(function(){Object.assign(c,d);delete RPP_PAR.memo[c.k];RPP.msg=a==='enviarResposta'?'Resposta enviada! '+c.u+' será avisado no app.':'Salvo.';RPP.msgTipo='ok';rppContarNovos();rppDraw();}).catch(function(e){RPP.msg=e.message;RPP.msgTipo='err';rppDraw();});
     }
     else if(a==='copiar'&&c)rppCopiar(rppRelatorioTexto(c),b);
     else if(a==='claude'&&c)rppCopiar('Corrija este erro do app mais-acessivel-app (repositório rauldneto/mais-acessivel-app, arquivo index.html). Confira a causa no código antes de mudar, corrija e me diga como evitar que se repita.\n\n'+rppRelatorioTexto(c),b);
     else if(a==='imprimir'&&c){var j=window.open('','_blank');if(j){j.document.write('<title>Chamado #'+c.n+'</title><pre style="white-space:pre-wrap;font:14px/1.5 -apple-system,Segoe UI,sans-serif;padding:24px">'+rppEsc(rppRelatorioTexto(c))+'</pre>');j.document.close();j.print();}}
     else if(a==='plano')rppGerarPlano();
+    else if(a==='parecerIA'&&c){var sl=w.querySelector('#rppStatus');if(sl)rppParecerAuto(w,c,sl.value,true);}
     else if(a==='chatEnviar'&&c){var tx=w.querySelector('#rppChatTxt');RPP_CHAT.foco=true;rppChatEnviar(c,tx?tx.value:'');}
     else if(a==='autoCorrigir'&&c){
       if(!confirm('Mandar o robô corrigir o chamado #'+c.n+'?\n\nEle só publica se a mudança for pequena e todas as telas passarem no teste. Se não, o chamado volta como pendente.'))return;
