@@ -22598,11 +22598,12 @@ function enfContas(min,volta){
     else ENF.ctErro=r[0]&&r[0].ok?'o servidor ainda não tem esta função':enfErro(r[0]);
     enfCruzar();enfDraw();});
 }
-function enfNumIgual(nd,n){ // "000028746", "NF 4859" e "004859/01" valem para a nota 28746 e 4859
-  var g=String(nd||'').match(/\d+/g);if(!g||!n)return false;
+function enfSemPonto(t){return String(t||'').replace(/(\d)\.(?=\d{3}(?!\d))/g,'$1');}
+function enfNumIgual(nd,n){ // "000028746", "000.028.746", "NF 4859" e "004859/01" valem para a nota 28746 e 4859
+  var g=enfSemPonto(nd).match(/\d+/g);if(!g||!n)return false;
   return g[0].replace(/^0+/,'')===n||(n.length>=3&&g.some(function(x){return x.length<=9&&x.replace(/^0+/,'')===n;}));
 }
-function enfNoTexto(t,n){return n.length>=3&&new RegExp('(?:nfe?|nf-e|nota|danfe)\\D{0,14}0*'+n+'(?!\\d)','i').test(String(t||''));}
+function enfNoTexto(t,n){return n.length>=3&&new RegExp('(?:nfe?|nf-e|nota|danfe)\\D{0,14}0*'+n+'(?!\\d)','i').test(enfSemPonto(t));}
 function enfCruzar(){
   var cp={},notas=(ENF.itens||[]).filter(function(x){return !x.bling&&x.nome;}),usada={},rz=function(d){return String(d||'').slice(0,8);};
   var ct=ENF.contas||[],dp=Object.keys(ENF.desp||{}).map(function(k){return Object.assign({id:k},ENF.desp[k]);}).filter(function(d){return d.status&&d.status!=='juntado';});
@@ -22625,7 +22626,8 @@ function enfCruzar(){
     if(cp[p[1].chave]||(p[2]&&usada['c'+p[2].id])||(p[3]&&usada['d'+p[3].id]))return;pega(p[1],p[2]?[p[2]]:[],p[3],'valor',!p[4]);});
   ENF.cp=cp;
 }
-function enfOutroNum(nd){return /\d{3,}/.test(String(nd||''));}
+// tem número de outra nota (código de Pix não conta)
+function enfOutroNum(nd){return /^\D{0,8}\d{3,9}(\D{1,3}\d{1,3})?$/.test(enfSemPonto(nd).trim());}
 function enfDiaMais(iso,n){var d=new Date((iso||'2000-01-01')+'T12:00:00');d.setDate(d.getDate()+n);return dspIso(d);}
 function enfCp(x){return (ENF.cp||{})[x.chave];}
 function enfCpTxt(o){
