@@ -2000,7 +2000,7 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   return true;
 });
 
-// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.4) ======================
+// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.5) ======================
 // Abre Estoque › Notas fiscais de entrada › Importar XML NF-e numa aba nova, anexa o XML, escolhe a loja "Mais Acessivel" e a unidade "Matriz" (padrão do Raul) e clica em Importar
 // (Raul, 23/12/2026). "Lançar contas" e "Lançar estoque" ficam SEMPRE desmarcados: o Bling não deixa conciliar depois de lançar.
 // Espera o Bling terminar as buscas dele: agir antes deixa a janela quebrada (mostra "importada com sucesso" sem ter importado).
@@ -2050,7 +2050,20 @@ async function nfImportarMAIN(nome, xml) {
     if (!al) return null;
     return /Alert--success/.test(al.className) ? { ok: true, importou: true } : { ok: false, erro: 'O Bling respondeu: ' + al.textContent.replace(/\s+/g, ' ').trim().slice(0, 250) };
   }, 160);
-  return fim || { ok: true, semResposta: true };
+  if (!fim || !fim.importou) return fim || { ok: true, semResposta: true };
+  // Importou: marca "Visualizar nota" e clica em Avançar (abre a nota na edição). Se não der, a tela fica como está para a pessoa clicar.
+  var av = await ate(function() {
+    var d = document.getElementById('slideIn-formPedidoXML'), dl = d && d.closest('.ui-dialog');
+    return visivel(document.getElementById('cardVerNota')) && dl && [].slice.call(dl.querySelectorAll('button')).filter(function(x) { return visivel(x) && !x.disabled && x.textContent.trim() === 'Avançar'; })[0];
+  }, 40);
+  if (!av) return fim;
+  await esp(500);
+  var card = document.getElementById('cardVerNota');
+  if (!card.classList.contains('is-checked')) { card.click(); await esp(400); }
+  if (!card.classList.contains('is-checked')) return fim;
+  av.click();
+  if (await ate(function() { return /^#edit\/\d+/.test(location.hash); }, 60)) fim.aberta = true;
+  return fim;
 }
 chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   if (!msg || msg.action !== 'nfEntradaXml') return;
