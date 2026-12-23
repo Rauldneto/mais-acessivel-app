@@ -22457,10 +22457,10 @@ function enfNorm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036
 function enfTipo(x){return x.bling?'com':x.cancelada?'canc':'sem';}
 function enfNovo(x){return !(ENF.itens||[]).some(function(y){return y.cnpj===x.cnpj&&y.bling;});}
 function enfSit(x){
-  if(x.bling&&x.cancelada)return ['Cancelada, mas tem entrada no Bling','#a31515'];
-  if(x.bling)return [x.entrada?'Entrada em '+enfD(x.entrada):'Com entrada','#14682d'];
+  if(x.bling&&x.cancelada)return ['Cancelada, mas já lançada no Bling','#a31515'];
+  if(x.bling)return [x.entrada?'Já lançada em '+enfD(x.entrada):'Já lançada no Bling','#14682d'];
   if(x.cancelada)return ['Cancelada pelo fornecedor','#4a545a'];
-  return [enfNovo(x)?'Sem entrada, fornecedor novo':'Sem entrada','#a31515'];
+  return [enfNovo(x)?'Não lançada, fornecedor novo':'Não lançada','#a31515'];
 }
 function enfCss(){
   if(document.getElementById('enfCss'))return;
@@ -22526,7 +22526,7 @@ function enfLinha(x){
   var h='<tr><td>'+enfD(x.em)+'</td><td>'+enfEsc(x.n)+'</td><td>'+enfEsc(x.nome||'Fornecedor não informado')+'<br><small>'+enfEsc(enfCnpj(x.cnpj))+'</small></td><td class="n">'+(x.total?enfR(x.total):'—')+'</td>'+
     '<td><b style="color:'+s[1]+'">'+s[0]+'</b>'+(x.tp==='0'?'<br><small>Nota de entrada emitida por eles (ex.: devolução)</small>':'')+(x.cce?'<br><small>Tem carta de correção</small>':'')+'</td>'+
     '<td><button class="enf-b" data-ver="'+x.chave+'" aria-expanded="'+ab+'">'+(ab?'Fechar':'Ver nota')+'</button></td></tr>';
-  if(ab)h+='<tr class="enf-det"><td colspan="6"><div class="enf-dl"><span><b>Chave</b>'+x.chave.replace(/(\d{4})(?=\d)/g,'$1 ')+'</span><span><b>Série</b>'+enfEsc(x.serie)+'</span><span><b>Entrada no Bling</b>'+(x.bling?(x.entrada?enfD(x.entrada):'Sim, sem data informada'):'Ainda não')+'</span><span><b>XML completo</b>'+(x.temXml?'Guardado':'Ainda não liberado pela SEFAZ')+'</span></div>'+
+  if(ab)h+='<tr class="enf-det"><td colspan="6"><div class="enf-dl"><span><b>Chave</b>'+x.chave.replace(/(\d{4})(?=\d)/g,'$1 ')+'</span><span><b>Série</b>'+enfEsc(x.serie)+'</span><span><b>Lançada no Bling</b>'+(x.bling?(x.entrada?enfD(x.entrada):'Sim, sem data informada'):'Ainda não')+'</span><span><b>XML completo</b>'+(x.temXml?'Guardado':'Ainda não liberado pela SEFAZ')+'</span></div>'+
     '<div class="enf-ac"><button class="enf-b" data-cop="'+x.chave+'">Copiar chave</button>'+(x.temXml?'<button class="enf-b" data-xml="'+x.chave+'">Baixar XML</button>':'')+'</div></td></tr>';
   return h;
 }
@@ -22535,7 +22535,7 @@ function enfDraw(){
   var T=ENF.itens||[],c={todas:T.length,sem:0,com:0,canc:0};T.forEach(function(x){c[enfTipo(x)]++;});
   R.querySelector('.enf-inf').innerHTML='JDFER, 35.017.646/0001-66<br>'+(ENF.est.consulta?'Última busca na SEFAZ: '+enfHora(ENF.est.consulta):'Atualiza todo dia às 17h35');
   var ba=R.querySelector('#enfAtu');ba.disabled=ENF.atu||ENF.carr;ba.textContent=ENF.atu?'Atualizando…':'Atualizar agora';
-  R.querySelector('#enfFil').innerHTML=[['todas','Todas'],['sem','Sem entrada'],['com','Com entrada'],['canc','Canceladas']].map(function(f){return '<button class="enf-b'+(ENF.filtro===f[0]?' on':'')+'" aria-pressed="'+(ENF.filtro===f[0])+'" data-f="'+f[0]+'">'+f[1]+(ENF.itens?' ('+c[f[0]]+')':'')+'</button>';}).join('');
+  R.querySelector('#enfFil').innerHTML=[['todas','Todas'],['sem','Não lançadas'],['com','Já lançadas'],['canc','Canceladas']].map(function(f){return '<button class="enf-b'+(ENF.filtro===f[0]?' on':'')+'" aria-pressed="'+(ENF.filtro===f[0])+'" data-f="'+f[0]+'">'+f[1]+(ENF.itens?' ('+c[f[0]]+')':'')+'</button>';}).join('');
   var av='';
   if(ENF.erro)av+='<div class="enf-av er" role="alert">'+enfEsc(ENF.erro)+'</div>';
   if(ENF.est.erroSefaz)av+='<div class="enf-av er">A busca na SEFAZ falhou: '+enfEsc(ENF.est.erroSefaz)+'. Notas novas podem não estar na lista.</div>';
