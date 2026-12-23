@@ -61,6 +61,9 @@ function ler(db, ps) { let d = db; for (const k of ps) { if (!d || typeof d !== 
 function gravar(db, ps, v) { let d = db; ps.slice(0, -1).forEach(k => { d = d[k] = d[k] || {}; }); d[ps[ps.length - 1]] = v; }
 
 const ABAS = ['inicio', 'frete', 'mod10', 'mod2', 'mod7', 'mod8', 'mod9', 'mod3', 'mod4', 'mod5', 'mod11', 'mod12', 'mod13', 'mod20', 'mod14', 'mod15', 'mod16', 'mod17', 'mod18', 'mod19', 'mod22', 'mod25', 'mod32', 'mod33'];
+// Aba nova que ainda pode estar só na versão do Raul: entra no teste quando o app testado já a tem
+const TEM36 = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8').includes('function renderEntradaNF(');
+if (TEM36) ABAS.push('mod36');
 const falhas = [];
 
 async function sessao(browser, usuario, role, abas, banco, celular) {
@@ -240,7 +243,7 @@ try {
 
   // Abas que antes eram só do admin (Raul, 17/12/2026): liberou no cadastro = a pessoa vê e usa o conteúdo (tela + banco).
   {
-    const EXADM = ['mod11', 'mod12', 'mod13', 'mod14', 'mod15', 'mod16', 'mod19', 'mod23', 'mod27', 'mod28', 'mod33', 'mod35'];
+    const EXADM = ['mod11', 'mod12', 'mod13', 'mod14', 'mod15', 'mod16', 'mod19', 'mod23', 'mod27', 'mod28', 'mod33', 'mod35'].concat(TEM36 ? ['mod36'] : []);
     const banco = novoBanco();
     banco.usuarios.u3 = { usuario: 'gerente', uid: 'gerente', ativo: true, role: 'user', abas: ['_v2', 'frete', 'mod10'].concat(EXADM) };
     EXADM.forEach(m => { banco.aclAbas.gerente[m] = true; });

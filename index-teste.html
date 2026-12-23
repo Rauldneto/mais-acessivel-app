@@ -1,6 +1,6 @@
 <!-- MA_VERSAO_TESTE: versão pendente, só abre no computador do admin. Não editar à mão fora do canal. -->
 <!-- v5.4-1785154153 -->
-<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | baixa-cartao-mod35-renderCartaoCredito | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite | rh-ponto-mod33-renderRH | acl-abas-por-usuario-aclAbasSincronizar | meu-ponto-celular-mod34-renderMeuPonto -->
+<!-- FEATURES-ATIVAS (NAO REMOVER ESTE COMENTARIO): historico-sem-limite-30 | persistSaved-grava-so-idAlvo | excluirCotacaoSalva-e-fbDelete | tab-nav-transportadoras-focarCampoTransportadora | transportadora-preserva-linha-parcial | backup-saved_log-append-only | lancar-financeiro-abrirLancarFinanceiro | salvas-ordem-mais-nova-primeiro | fin-busca-cnpj | fin-formas-so-pagamento | fin-categorias-so-frete | fin-sem-material | fin-sem-nro-documento | fin-sem-ocorrencia | energia-solar-mod11-renderEnergiaSolar | leilao-imoveis-mod12-renderLeilaoImoveis | bling-mod17-renderBling | relatorio-despesas-mod19-renderRelDespesas | conciliacao-receber-boletos-dentro-do-mod17 | pagamentos-mod22-renderBling-pag | impostos-vendas-difal-mod31-renderImpostosVendas | conciliacao-pagar-mod23-renderConcPagar | conciliacao-dda-mod27-renderConcDda | baixa-cartao-mod35-renderCartaoCredito | entrada-nf-mod36-renderEntradaNF | frete-compra-mod24-fcAtivo | lead-reativacao-whatsapp-mod26-renderDisparo | lead-google-ads-mod29-renderGoogleAds | lead-site-mod30-renderSite | rh-ponto-mod33-renderRH | acl-abas-por-usuario-aclAbasSincronizar | meu-ponto-celular-mod34-renderMeuPonto -->
 <!-- ANTES DE PUBLICAR QUALQUER MUDANCA NESTE ARQUIVO: busque a versao atual em producao via GitHub API,
      confirme que os marcadores acima (nomes de funcao) ainda existem, e aplique a mudanca por cima dela -
      NUNCA sobrescreva com uma copia local antiga. Um commit em 21/08/2026 (f0ebfff) reverteu por engano
@@ -1652,6 +1652,7 @@ var ACESSO_ABAS=[
   {g:'Compras',e:'🛒',c:'#34c759',itens:[
     {id:'mod20',n:'Cotação compra'},
     {id:'mod24',n:'Frete compra'},
+    {id:'mod36',n:'Entrada de NF',exAdmin:true},
     {id:'mod13',n:'Formação de preço',exAdmin:true}]},
   {g:'Financeiro',e:'💰',c:'#0a7d6b',itens:[
     {sub:'📥 Contas a receber'},
@@ -3712,7 +3713,7 @@ function iniAdmin(){return STATE.roleLogado==='admin';}
 function podeAba(id){return STATE.roleLogado==='admin'||!!(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf(id)>=0);}
 // Mesma regra do menu (renderModuloNav): quais abas este usuário enxerga
 function iniModulos(){
-  var todos=['frete','mod10','mod2','mod7','mod8','mod9','mod26','mod29','mod30','mod3','mod4','mod11','mod12','mod13','mod20','mod14','mod16','mod19','mod23','mod27','mod35','mod17','mod22','mod31','mod5','mod15','mod28','mod34'];
+  var todos=['frete','mod10','mod2','mod7','mod8','mod9','mod26','mod29','mod30','mod3','mod4','mod11','mod12','mod13','mod20','mod36','mod14','mod16','mod19','mod23','mod27','mod35','mod17','mod22','mod31','mod5','mod15','mod28','mod34'];
   if(iniAdmin())return todos;
   var ids=todos;
   if(STATE.abasPermitidas&&STATE.abasPermitidas.length){
@@ -3721,7 +3722,7 @@ function iniModulos(){
     if(p.indexOf('_v2')<0&&p.indexOf('mod17')>=0&&p.indexOf('mod22')<0)p.push('mod22');
     ids=todos.filter(function(id){return p.indexOf(id)>=0;});
   }
-  var soAdmin=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28'];
+  var soAdmin=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28','mod36'];
   var marc=STATE.abasPermitidas||[];
   return ids.filter(function(id){return soAdmin.indexOf(id)<0||marc.indexOf(id)>=0;});
 }
@@ -4273,6 +4274,7 @@ function renderModuloNav(){
     {id:'mod13', icon:'💲', label:'Formação de preço'},
     {id:'mod20', icon:'⚖️', label:'Cotação compra'},
     {id:'mod24', icon:'🚚', label:'Frete compra'},
+    {id:'mod36', icon:'📥', label:'Entrada de NF'},
     {id:'mod14', icon:'💸', label:'Lançamento de despesas'},
     {id:'mod16', icon:'🚚', label:'Lançamento de frete'},
     {id:'mod19', icon:'📊', label:'Relatório de despesas'},
@@ -4292,7 +4294,7 @@ function renderModuloNav(){
     {id:'mod34', icon:'⏰', label:'Meu ponto'}
   ];
   // Mapeamento id antigo -> novo
-  var MAPA_IDS={'mod1':'frete','frete':'frete','mod2':'mod2','mod3':'mod3','mod4':'mod4','mod5':'mod5','mod6':'mod6','mod7':'mod7','mod8':'mod8','mod9':'mod9','mod10':'mod10','mod11':'mod11','mod12':'mod12','mod13':'mod13','mod14':'mod14','mod15':'mod15','mod16':'mod16','mod17':'mod17','mod22':'mod22','mod31':'mod31','mod18':'mod18','mod19':'mod19','mod20':'mod20','mod21':'mod17','mod23':'mod23','mod24':'mod24','mod25':'mod25','mod27':'mod27','mod35':'mod35','mod28':'mod28','mod32':'mod32','mod33':'mod33','mod34':'mod34'};
+  var MAPA_IDS={'mod1':'frete','frete':'frete','mod2':'mod2','mod3':'mod3','mod4':'mod4','mod5':'mod5','mod6':'mod6','mod7':'mod7','mod8':'mod8','mod9':'mod9','mod10':'mod10','mod11':'mod11','mod12':'mod12','mod13':'mod13','mod14':'mod14','mod15':'mod15','mod16':'mod16','mod17':'mod17','mod22':'mod22','mod31':'mod31','mod18':'mod18','mod19':'mod19','mod20':'mod20','mod21':'mod17','mod23':'mod23','mod24':'mod24','mod25':'mod25','mod27':'mod27','mod35':'mod35','mod36':'mod36','mod28':'mod28','mod32':'mod32','mod33':'mod33','mod34':'mod34'};
   // Admin ve tudo; outros so veem abas permitidas
   var MODULOS=TODOS_MODULOS;
   if(STATE.roleLogado!=='admin' && STATE.abasPermitidas && STATE.abasPermitidas.length>0){
@@ -4309,7 +4311,7 @@ function renderModuloNav(){
   }
   // Abas só do administrador: Energia solar e Leilão (pessoais) e Formação de preço (mostra custos)
   // Desde 17/12/2026 podem ser liberadas a outros usuários, mas só se estiverem marcadas no cadastro (nunca por padrão)
-  var ABAS_SO_ADMIN=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28','mod33'];
+  var ABAS_SO_ADMIN=['mod11','mod12','mod13','mod14','mod15','mod16','mod19','mod23','mod27','mod35','mod28','mod33','mod36'];
   if(STATE.roleLogado!=='admin'){
     var marcadasExp=(STATE.abasPermitidas||[]);
     ABAS_SO_ADMIN=ABAS_SO_ADMIN.filter(function(id){return marcadasExp.indexOf(id)<0;});
@@ -4320,14 +4322,14 @@ function renderModuloNav(){
   var GRUPOS=[
     {n:'Vendas',i:'ti-shopping-bag',c:'#ff9500',ids:['frete','mod10','mod2','mod7','mod8','mod4','mod5']},
     {n:'Lead',i:'ti-target-arrow',c:'#007aff',ids:['mod9','mod26','mod29','mod30']},
-    {n:'Compras',i:'ti-shopping-cart',c:'#34c759',ids:['mod13','mod20','mod24']},
+    {n:'Compras',i:'ti-shopping-cart',c:'#34c759',ids:['mod36','mod13','mod20','mod24']},
     {n:'Financeiro',i:'ti-cash',c:'#0a7d6b',ids:['mod16','mod19','mod23','mod27','mod35','mod14','mod17','mod22','mod31'],
      sub:[{n:'Contas a pagar',i:'ti-arrow-up-right',e:'📤',ids:['mod27','mod35','mod23','mod16','mod19','mod14']},{n:'Contas a receber',i:'ti-arrow-down-left',e:'📥',ids:['mod17','mod22']},{n:'Impostos',i:'ti-receipt-tax',e:'🧾',ids:['mod31']}]},
     {n:'RH',i:'ti-users',c:'#ff2d55',ids:['mod33','mod34']},
     {n:'T.I.',i:'ti-cpu',c:'#5856d6',ids:['mod3','mod15','mod28','mod18','mod32','mod25']},
     {n:'Particular',i:'ti-home',c:'#af52de',ids:['mod12','mod11']}
   ];
-  var ICONES={mod34:'ti-clock-check',mod33:'ti-clock-hour-8',mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod35:'ti-credit-card-pay',mod15:'ti-gauge',mod18:'ti-bug',mod32:'ti-clipboard-list',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
+  var ICONES={mod34:'ti-clock-check',mod33:'ti-clock-hour-8',mod31:'ti-receipt-tax',frete:'ti-truck',mod10:'ti-file-invoice',mod2:'ti-shield-check',mod7:'ti-ruler-2',mod8:'ti-package',mod4:'ti-receipt',mod5:'ti-flask',mod9:'ti-gavel',mod26:'ti-speakerphone',mod29:'ti-brand-google',mod30:'ti-world',mod13:'ti-currency-dollar',mod20:'ti-scale',mod24:'ti-truck-loading',mod36:'ti-file-download',mod14:'ti-receipt-2',mod16:'ti-truck-delivery',mod17:'ti-building-bank',mod22:'ti-credit-card',mod19:'ti-report-money',mod23:'ti-arrows-exchange',mod27:'ti-file-dollar',mod35:'ti-credit-card-pay',mod15:'ti-gauge',mod18:'ti-bug',mod32:'ti-clipboard-list',mod25:'ti-message-circle',mod3:'ti-sparkles',mod12:'ti-building-estate',mod11:'ti-sun',mod28:'ti-shield-lock'};
   if(!document.getElementById('navIosCss')){
     var lk=document.createElement('link');lk.rel='stylesheet';lk.href='https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css';lk.onload=function(){document.documentElement.classList.add('ti-ok');};document.head.appendChild(lk);
     var st=document.createElement('style');st.id='navIosCss';
@@ -5314,7 +5316,7 @@ var RPP_SUPORTE=[['sup_email','📧 E-mail'],['sup_windows','🪟 Windows'],['su
 function rppEhSuporte(id){return /^sup_/.test(String(id||''));}
 function rppNomeTela(id){
   if(rppEhSuporte(id)){var x=RPP_SUPORTE.filter(function(s){return s[0]===id;})[0];return x?x[1].replace(/^\S+\s/,'Suporte › '):'Suporte técnico';}
-  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod35:'Baixa Cartão de crédito',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod32:'Registro de Erros',mod28:'Firewall de Domínios',mod33:'RH — Ponto',mod34:'Meu ponto',ext:'Extensão do Chrome',outro:'Outra / não sei'};
+  var nomes={inicio:'Início',frete:'Frete',mod10:'Cotações',mod2:'Análise de Crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod26:'Envio em Massa WhatsApp',mod29:'Google Ads',mod30:'Site',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em Teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod36:'Entrada de NF',mod14:'Lançamento de despesas',mod16:'Lançamento de frete',mod23:'Conciliação contas a Pagar',mod27:'Baixa Contas a Pagar',mod35:'Baixa Cartão de crédito',mod17:'Baixa Contas a Receber',mod22:'Pagamentos (gerar PIX / link)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle',mod18:'Reportar Problema',mod25:'Chat',mod32:'Registro de Erros',mod28:'Firewall de Domínios',mod33:'RH — Ponto',mod34:'Meu ponto',ext:'Extensão do Chrome',outro:'Outra / não sei'};
   return nomes[id]||id||'?';
 }
 
@@ -5900,7 +5902,7 @@ function rppHtmlNovo(){
     '<p style="color:#6b7280;margin:0 0 16px">'+(RPP.ok.resolvido?'Se o erro continuar, abra <b>Meus chamados</b> e clique em <b>🔁 Reabrir</b>.':'O T.I. já foi avisado. Você acompanha a situação em <b>Meus chamados</b>.')+'</p>'+
     '<button class="rpp-btn" data-a="outro">Reportar outro problema</button> <button class="rpp-btn sec" data-a="voltar">Voltar ao que eu estava fazendo</button></div>';
   // Só as abas que este colaborador enxerga no menu (mesma regra do menu), mais o Início e a extensão (se liberada)
-  var telas=['inicio','frete','mod10','mod2','mod4','mod8','mod9','mod26','mod29','mod30','mod7','mod3','mod17','mod22','mod31','mod14','mod16','mod23','mod27','mod35','mod13','mod20','mod15','mod5','mod11','mod12'];
+  var telas=['inicio','frete','mod10','mod2','mod4','mod8','mod9','mod26','mod29','mod30','mod7','mod3','mod17','mod22','mod31','mod14','mod16','mod23','mod27','mod35','mod13','mod20','mod36','mod15','mod5','mod11','mod12'];
   var pode=telas;try{if(typeof iniModulos==='function')pode=iniModulos();}catch(e){}
   telas=telas.filter(function(t){return t==='inicio'||pode.indexOf(t)>=0;});
   if(rppAdmin()||(STATE.abasPermitidas&&STATE.abasPermitidas.indexOf('ext')>=0))telas.push('ext');
@@ -6244,7 +6246,7 @@ var CTL_PRECOS=[
   {p:'claude-sonnet',in:3,out:15},
   {p:'claude-opus-4-5',in:5,out:25},{p:'claude-opus-4-6',in:5,out:25},{p:'claude-opus',in:15,out:75}
 ];
-var CTL_AREAS={mod18:'Reportar Problema',frete:'Frete',mod10:'Cotações (dicas/mensagens)',mod2:'Análise de crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod14:'Despesas (comprovantes)',mod16:'Lançamento de frete (CT-e)',mod23:'Conciliação contas a Pagar (extrato Sicoob × Bling)',mod27:'Baixa Contas a Pagar (DDA: pagar e baixar)',mod35:'Baixa Cartão de crédito (fatura × Bling)',mod17:'Baixa Contas a Receber (PIX, boletos e crédito)',mod22:'Pagamentos (gerar PIX / link de crédito)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle'};
+var CTL_AREAS={mod18:'Reportar Problema',frete:'Frete',mod10:'Cotações (dicas/mensagens)',mod2:'Análise de crédito',mod7:'Norma NBR 9050',mod8:'Produtos',mod9:'Licitação',mod3:'Ace IA',mod4:'Cotação avulsa',mod5:'Modelo em teste',mod11:'Energia solar',mod12:'Leilão de imóveis',mod13:'Formação de preço',mod20:'Cotação compra',mod36:'Entrada de NF',mod14:'Despesas (comprovantes)',mod16:'Lançamento de frete (CT-e)',mod23:'Conciliação contas a Pagar (extrato Sicoob × Bling)',mod27:'Baixa Contas a Pagar (DDA: pagar e baixar)',mod35:'Baixa Cartão de crédito (fatura × Bling)',mod17:'Baixa Contas a Receber (PIX, boletos e crédito)',mod22:'Pagamentos (gerar PIX / link de crédito)',mod31:'Impostos Vendas (DIFAL)',mod15:'Controle'};
 var CTL={cfg:null,ia:null,carregando:false,erro:'',dolar:null,root:null};
 
 function ctlPreco(model){model=model||'';for(var k=0;k<CTL_PRECOS.length;k++){if(model.indexOf(CTL_PRECOS[k].p)===0)return CTL_PRECOS[k];}return {in:3,out:15};}
@@ -22442,6 +22444,134 @@ function rdsImprimir(){
   w.document.open();w.document.write(html);w.document.close();setTimeout(function(){try{w.focus();w.print();}catch(_e){}},400);
 }
 
+// ===================== MÓDULO ENTRADA DE NF (mod36) — Compras › Entrada de NF =====================
+// Raul, 23/12/2026. Etapa 1: histórico das notas emitidas contra o nosso CNPJ (SEFAZ, 1x por dia às 17h35) × entradas no Bling.
+// Servidor: Worker "bling" rotas /nfe-entrada/*. Prefixo enf/ENF. Só leitura: não dá entrada nem manifesta nada (etapas seguintes).
+var ENF={root:null,itens:null,est:{},filtro:'todas',busca:'',carr:false,atu:false,bip:false,erro:'',msg:'',sel:'',max:100};
+function enfEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function enfR(v){return Number(v||0).toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+function enfD(iso){var p=String(iso||'').slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:'—';}
+function enfHora(t){return t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';}
+function enfCnpj(c){c=String(c||'');return c.length===14?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):c;}
+function enfNorm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function enfTipo(x){return x.bling?'com':x.cancelada?'canc':'sem';}
+function enfNovo(x){return !(ENF.itens||[]).some(function(y){return y.cnpj===x.cnpj&&y.bling;});}
+function enfSit(x){
+  if(x.bling&&x.cancelada)return ['Cancelada, mas tem entrada no Bling','#a31515'];
+  if(x.bling)return [x.entrada?'Entrada em '+enfD(x.entrada):'Com entrada','#14682d'];
+  if(x.cancelada)return ['Cancelada pelo fornecedor','#4a545a'];
+  return [enfNovo(x)?'Sem entrada, fornecedor novo':'Sem entrada','#a31515'];
+}
+function enfCss(){
+  if(document.getElementById('enfCss'))return;
+  var st=document.createElement('style');st.id='enfCss';
+  st.textContent=
+  '.enf{font-family:Roboto,"Segoe UI",Arial,sans-serif;color:#202124;max-width:1360px;margin:0 auto;display:flex;flex-direction:column;gap:14px}.enf *{box-sizing:border-box}'+
+  '.enf-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;background:#263238;border-radius:14px;padding:16px 20px;color:#fff}'+
+  '.enf-top h2{margin:0;font-size:26px;line-height:1.15;font-weight:700;color:#fff}.enf-top small{display:block;font-size:14px;color:#cfd8dc}'+
+  '.enf-inf{font-size:14px;line-height:1.4;color:#eceff1}'+
+  '.enf-b{height:44px;padding:0 16px;border-radius:8px;border:1.5px solid #263238;background:#fff;color:#263238;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}.enf-b:hover{background:#eceff1}.enf-b[disabled]{opacity:.55;cursor:default}'+
+  '.enf-b.on{background:#263238;color:#fff}.enf-top .enf-b{background:transparent;border-color:#90a4ae;color:#fff}.enf-top .enf-b:hover{background:#37474f}'+
+  '.enf-b:focus-visible,.enf-in:focus-visible{outline:3px solid #34c759;outline-offset:1px}'+
+  '.enf-fil{display:flex;flex-wrap:wrap;gap:10px}.enf-in{flex:1 1 300px;min-width:0;height:44px;border:2px solid #34c759;border-radius:8px;padding:0 14px;font-size:16px;background:#fff;color:#202124;font-family:inherit}'+
+  '.enf-av{border-radius:10px;padding:11px 14px;font-size:15px;border:1.5px solid #b26a00;background:#fff4d6;color:#5c3700}.enf-av.er{border-color:#a31515;background:#fdeaea;color:#7a1010}'+
+  '.enf-tw{background:#fff;border:1.5px solid #c8ccd0;border-radius:12px;overflow-x:auto}'+
+  '.enf-t{width:100%;min-width:900px;border-collapse:separate;border-spacing:0;font-size:15px;font-variant-numeric:tabular-nums}'+
+  '.enf-t th{background:#263238;color:#fff;font-size:13px;font-weight:700;text-align:left;padding:10px 14px}.enf-t td{padding:9px 14px;border-bottom:1px solid #cfd4d8;vertical-align:middle}.enf-t tr:last-child td{border-bottom:0}.enf-t .n{text-align:right;white-space:nowrap}'+
+  '.enf-t small{color:#4a545a;font-size:13px}.enf-vz{padding:34px 20px;text-align:center;font-size:16px;color:#37474f}'+
+  '.enf-det td{background:#f1f3f4}.enf-dl{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px;margin-bottom:10px}.enf-dl b{display:block;font-size:13px;color:#4a545a;font-weight:500}.enf-ac{display:flex;flex-wrap:wrap;gap:8px}'+
+  '.enf .enf-t td,.enf .enf-t td *,.enf .enf-t th{font-family:Roboto,"Segoe UI",Arial,sans-serif}.enf .enf-t td{font-size:15px}.enf .enf-t th{text-transform:none;letter-spacing:0}.enf-b{white-space:nowrap}'+
+  '@media(max-width:700px){.enf-t{min-width:0}.enf-t thead{display:none}.enf-t tr{display:flex;flex-wrap:wrap;gap:4px 12px;padding:12px 14px;border-bottom:1px solid #cfd4d8}.enf .enf-t td{border:0;padding:0;background:transparent}.enf-t td:nth-child(3){flex:1 1 100%;order:-1;font-weight:700}.enf-t td:nth-child(3) small{font-weight:400}.enf-t td:nth-child(2):before{content:"NF "}.enf-t td.n{margin-left:auto}.enf-t td.n:before{content:"R$ "}.enf-t td:nth-child(5){flex:1 1 55%;align-self:center}.enf-t tr.enf-det{background:#f1f3f4}.enf-t tr.enf-det td{flex:1 1 100%;font-weight:400}.enf-in{flex-basis:100%}.enf-dl span{overflow-wrap:anywhere}}'+
+  '@media(prefers-reduced-motion:no-preference){.enf-b{transition:background .15s}}';
+  document.head.appendChild(st);
+}
+function enfApi(c,o){return (BLG.cfgCarregada?Promise.resolve():blgCarregarCfg()).then(function(){if(!blgUrl())return {ok:false,erro:'Endereço do servidor não configurado.'};return blgApi(c,o);}).catch(function(){return {ok:false,erro:'Sem conexão com o servidor. Tente de novo.'};});}
+function enfErro(r){return /inválida do Worker|404/.test(String((r&&r.erro)||''))||!r||(!r.itens&&!r.item&&!r.xml&&r.ok)?'O servidor ainda não tem esta função: falta publicar a versão nova na Cloudflare.':(r.erro||'Não consegui carregar.');}
+function enfReceber(r){if(r&&r.ok&&Array.isArray(r.itens)){ENF.itens=r.itens;ENF.est=r.estado||{};ENF.em=Date.now();ENF.erro='';return true;}ENF.erro=enfErro(r);return false;}
+function enfCarregar(){
+  if(ENF.carr)return;ENF.carr=true;enfDraw();
+  enfApi('/nfe-entrada/lista').then(function(r){ENF.carr=false;enfReceber(r);enfDraw();});
+}
+function enfAtualizar(){
+  if(ENF.atu)return;ENF.atu=true;ENF.msg='';ENF.erro='';enfDraw();
+  enfApi('/nfe-entrada/atualizar',{method:'POST',body:{}}).then(function(r){ENF.atu=false;
+    if(enfReceber(r))ENF.msg=r.esperar?'Entradas do Bling atualizadas. A SEFAZ só aceita nova busca em '+r.esperar+' min.':(ENF.est.erroSefaz||ENF.est.erroBling?'':'Lista atualizada.');
+    enfDraw();});
+}
+function enfFiltrados(){
+  var q=enfNorm(ENF.busca).trim(),d=q.replace(/\D/g,'');
+  return (ENF.itens||[]).filter(function(x){
+    if(ENF.filtro!=='todas'&&enfTipo(x)!==ENF.filtro)return false;
+    if(!q)return true;
+    return enfNorm(x.nome).indexOf(q)>=0||(d&&!/[a-z]/.test(q)&&(String(x.n).indexOf(d.replace(/^0+/,'')||d)===0||String(x.cnpj).indexOf(d)===0||x.chave.indexOf(d)>=0));
+  });
+}
+// Leitor de código de barras: digita os 44 números e dá Enter
+function enfBipar(){
+  var c=ENF.busca.replace(/\D/g,'');if(c.length!==44||ENF.bip)return;
+  var abre=function(){ENF.filtro='todas';ENF.sel=c;ENF.msg='';ENF.erro='';enfDraw();};
+  if((ENF.itens||[]).some(function(x){return x.chave===c&&x.nome;}))return abre();
+  ENF.bip=true;ENF.msg='Buscando a nota na SEFAZ…';ENF.erro='';enfDraw();
+  enfApi('/nfe-entrada/chave?c='+c).then(function(r){ENF.bip=false;ENF.msg='';
+    if(r&&r.ok&&r.item){ENF.itens=[r.item].concat((ENF.itens||[]).filter(function(x){return x.chave!==c;})).sort(function(a,b){return String(b.em||'').localeCompare(String(a.em||''));});abre();}
+    else{ENF.erro=enfErro(r);enfDraw();}});
+}
+function enfCopiar(c,b){var ok=function(){b.textContent='Chave copiada';setTimeout(function(){b.textContent='Copiar chave';},1800);};
+  if(navigator.clipboard)navigator.clipboard.writeText(c).then(ok,function(){prompt('Copie a chave:',c);});else prompt('Copie a chave:',c);}
+function enfBaixar(c,b){b.disabled=true;enfApi('/nfe-entrada/xml?c='+c).then(function(r){b.disabled=false;
+  if(!r||!r.ok||!r.xml){ENF.erro=enfErro(r);enfDraw();return;}
+  var a=document.createElement('a'),u=URL.createObjectURL(new Blob([r.xml],{type:'application/xml'}));a.href=u;a.download=c+'-nfe.xml';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},4000);});}
+function enfLinha(x){
+  var s=enfSit(x),ab=ENF.sel===x.chave;
+  var h='<tr><td>'+enfD(x.em)+'</td><td>'+enfEsc(x.n)+'</td><td>'+enfEsc(x.nome||'Fornecedor não informado')+'<br><small>'+enfEsc(enfCnpj(x.cnpj))+'</small></td><td class="n">'+(x.total?enfR(x.total):'—')+'</td>'+
+    '<td><b style="color:'+s[1]+'">'+s[0]+'</b>'+(x.tp==='0'?'<br><small>Nota de entrada emitida por eles (ex.: devolução)</small>':'')+(x.cce?'<br><small>Tem carta de correção</small>':'')+'</td>'+
+    '<td><button class="enf-b" data-ver="'+x.chave+'" aria-expanded="'+ab+'">'+(ab?'Fechar':'Ver nota')+'</button></td></tr>';
+  if(ab)h+='<tr class="enf-det"><td colspan="6"><div class="enf-dl"><span><b>Chave</b>'+x.chave.replace(/(\d{4})(?=\d)/g,'$1 ')+'</span><span><b>Série</b>'+enfEsc(x.serie)+'</span><span><b>Entrada no Bling</b>'+(x.bling?(x.entrada?enfD(x.entrada):'Sim, sem data informada'):'Ainda não')+'</span><span><b>XML completo</b>'+(x.temXml?'Guardado':'Ainda não liberado pela SEFAZ')+'</span></div>'+
+    '<div class="enf-ac"><button class="enf-b" data-cop="'+x.chave+'">Copiar chave</button>'+(x.temXml?'<button class="enf-b" data-xml="'+x.chave+'">Baixar XML</button>':'')+'</div></td></tr>';
+  return h;
+}
+function enfDraw(){
+  var R=ENF.root;if(!R)return;
+  var T=ENF.itens||[],c={todas:T.length,sem:0,com:0,canc:0};T.forEach(function(x){c[enfTipo(x)]++;});
+  R.querySelector('.enf-inf').innerHTML='JDFER, 35.017.646/0001-66<br>'+(ENF.est.consulta?'Última busca na SEFAZ: '+enfHora(ENF.est.consulta):'Atualiza todo dia às 17h35');
+  var ba=R.querySelector('#enfAtu');ba.disabled=ENF.atu||ENF.carr;ba.textContent=ENF.atu?'Atualizando…':'Atualizar agora';
+  R.querySelector('#enfFil').innerHTML=[['todas','Todas'],['sem','Sem entrada'],['com','Com entrada'],['canc','Canceladas']].map(function(f){return '<button class="enf-b'+(ENF.filtro===f[0]?' on':'')+'" aria-pressed="'+(ENF.filtro===f[0])+'" data-f="'+f[0]+'">'+f[1]+(ENF.itens?' ('+c[f[0]]+')':'')+'</button>';}).join('');
+  var av='';
+  if(ENF.erro)av+='<div class="enf-av er" role="alert">'+enfEsc(ENF.erro)+'</div>';
+  if(ENF.est.erroSefaz)av+='<div class="enf-av er">A busca na SEFAZ falhou: '+enfEsc(ENF.est.erroSefaz)+'. Notas novas podem não estar na lista.</div>';
+  if(ENF.est.erroBling)av+='<div class="enf-av er">Não consegui conferir as entradas no Bling: '+enfEsc(ENF.est.erroBling)+'</div>';
+  if(ENF.est.consulta&&!ENF.est.emDia&&!ENF.est.erroSefaz)av+='<div class="enf-av">Ainda há notas para buscar na SEFAZ. Clique em Atualizar agora para continuar.</div>';
+  if(ENF.msg)av+='<div class="enf-av" role="status">'+enfEsc(ENF.msg)+'</div>';
+  R.querySelector('#enfAv').innerHTML=av;
+  var L=enfFiltrados(),h;
+  if(!ENF.itens)h='<div class="enf-vz">'+(ENF.erro?'Sem lista para mostrar.':'Carregando as notas…')+'</div>';
+  else if(!T.length)h='<div class="enf-vz">Nenhuma nota guardada ainda. Clique em <b>Atualizar agora</b> para buscar os últimos 3 meses.</div>';
+  else if(!L.length)h='<div class="enf-vz">Nenhuma nota encontrada com esse filtro.</div>';
+  else h='<table class="enf-t"><thead><tr><th style="width:11%">Emissão</th><th style="width:9%">NF</th><th>Fornecedor</th><th class="n" style="width:12%">Total (R$)</th><th style="width:25%">Situação</th><th style="width:12%">Ação</th></tr></thead><tbody>'+L.slice(0,ENF.max).map(enfLinha).join('')+'</tbody></table>'+(L.length>ENF.max?'<div class="enf-vz"><button class="enf-b" id="enfMais">Mostrar mais '+Math.min(100,L.length-ENF.max)+'</button></div>':'');
+  R.querySelector('#enfLista').innerHTML=h;
+}
+function renderEntradaNF(){
+  enfCss();
+  var w=document.createElement('div');w.className='enf';ENF.root=w;
+  w.innerHTML='<div class="enf-top"><div><small>Compras, Entrada de NF</small><h2>Notas contra o nosso CNPJ</h2></div><div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center"><div class="enf-inf"></div><button class="enf-b" id="enfAtu">Atualizar agora</button></div></div>'+
+    '<div class="enf-fil"><div id="enfFil" class="enf-fil"></div><input class="enf-in" id="enfBusca" autocomplete="off" aria-label="Bipe a nota ou busque" placeholder="Bipe a nota ou busque por fornecedor, número ou CNPJ"></div><div id="enfAv" style="display:flex;flex-direction:column;gap:8px"></div><div class="enf-tw" id="enfLista"></div>';
+  var b=w.querySelector('#enfBusca');b.value=ENF.busca;
+  b.oninput=function(){ENF.busca=b.value;ENF.max=100;enfDraw();};
+  b.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();ENF.busca=b.value;enfBipar();b.select();}};
+  w.onclick=function(e){
+    var t=e.target.closest('button');if(!t)return;
+    if(t.id==='enfAtu')enfAtualizar();
+    else if(t.id==='enfMais'){ENF.max+=100;enfDraw();}
+    else if(t.dataset.f){ENF.filtro=t.dataset.f;ENF.max=100;enfDraw();}
+    else if(t.dataset.ver){ENF.sel=ENF.sel===t.dataset.ver?'':t.dataset.ver;enfDraw();}
+    else if(t.dataset.cop)enfCopiar(t.dataset.cop,t);
+    else if(t.dataset.xml)enfBaixar(t.dataset.xml,t);
+  };
+  enfDraw();if(!ENF.itens||Date.now()-(ENF.em||0)>60000)enfCarregar();
+  setTimeout(function(){if(b.isConnected&&!('ontouchstart' in window))b.focus();},60);
+  return w;
+}
+
 // ===================== MÓDULO COTAÇÃO COMPRA (mod20) — Compras › Cotação compra =====================
 // Puxa o pedido de compra do Bling pelo número (Worker "bling", rota /pedido-compra) e compara o fornecedor do pedido
 // com outros fornecedores: preço por item, desconto, IPI, ST, crédito de ICMS, frete, forma/prazo de pagamento e entrega.
@@ -26479,6 +26609,8 @@ function renderApp(){
     main.appendChild(renderConcPagar());
   } else if(STATE.modulo==='mod21'){
     STATE.modulo='mod17';main.appendChild(renderBling('conc'));
+  } else if(STATE.modulo==='mod36'&&podeAba('mod36')){
+    main.appendChild(renderEntradaNF());
   } else if(STATE.modulo==='mod20'){
     main.appendChild(renderCotacaoCompra());
   } else if(STATE.modulo==='mod24'){
