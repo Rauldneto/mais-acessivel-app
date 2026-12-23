@@ -2000,8 +2000,8 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   return true;
 });
 
-// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.3) ======================
-// Abre Estoque › Notas fiscais de entrada › Importar XML NF-e numa aba nova, anexa o XML, escolhe a loja e clica em Importar
+// ====================== ENTRADA DE NF: XML do app → importação do Bling (v3.1.4) ======================
+// Abre Estoque › Notas fiscais de entrada › Importar XML NF-e numa aba nova, anexa o XML, escolhe a loja "Mais Acessivel" e a unidade "Matriz" (padrão do Raul) e clica em Importar
 // (Raul, 23/12/2026). "Lançar contas" e "Lançar estoque" ficam SEMPRE desmarcados: o Bling não deixa conciliar depois de lançar.
 // Espera o Bling terminar as buscas dele: agir antes deixa a janela quebrada (mostra "importada com sucesso" sem ter importado).
 async function nfImportarMAIN(nome, xml) {
@@ -2023,21 +2023,32 @@ async function nfImportarMAIN(nome, xml) {
   await esp(700);
   var um = function(id) { var l = document.querySelectorAll('[id="' + id + '"]'); return l.length === 1 ? l[0] : null; };
   if (!um('formPedidoXML') || !um('btnImportXML') || visivel(document.getElementById('formPedidoXMLVinculacao'))) return falha('A janela de importação do Bling abriu com defeito.');
-  // loja: a única cadastrada (se houver mais de uma, a pessoa escolhe e clica em Importar)
-  var lojas = Object.keys(JSON.parse(document.getElementById('data_lojas_xml').value || '{}')).filter(function(k) { return k !== '0'; });
-  if (lojas.length === 1) { window.selectLojaXML.setValue(lojas[0]); await esp(500); if (String(window.selectLojaXML.value) !== lojas[0]) window.selectLojaXML.value = lojas[0]; await ate(function() { return window.jQuery.active === 0; }, 20); }
+  // Padrão: loja "Mais Acessivel" + unidade "Matriz". Com loja e sem unidade o Bling recusa ("CNPJ não é o mesmo da unidade").
+  // Se não achar o padrão, deixa o XML anexado para a pessoa escolher e clicar em Importar.
+  var nm = function(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); };
+  var achar = function(op, n) { return Object.keys(op || {}).filter(function(k) { return k !== '0' && nm(op[k]) === n; })[0] || ''; };
+  var loja = achar(window.selectLojaXML.options, 'mais acessivel'), unid = '';
+  if (loja) {
+    window.selectLojaXML.setValue(loja);
+    unid = (await ate(function() { return achar(window.selectUnidNegocioXML.options, 'matriz'); }, 60)) || '';
+    if (unid) { await esp(400); window.selectUnidNegocioXML.setValue(unid); await esp(400); }
+  }
+  var padraoOk = function() { return loja && unid && String(window.selectLojaXML.value) === loja && String(window.selectUnidNegocioXML.value) === unid; };
   var dt = new DataTransfer(); dt.items.add(new File([xml], nome, { type: 'text/xml' }));
   var inp = document.querySelector('#formPedidoXML .qq-file-input'); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
   var b = await ate(function() { var x = um('btnImportXML'); return visivel(x) && !x.disabled && x; }, 100);
   if (!b) return falha('O Bling não aceitou o arquivo.');
-  if (lojas.length !== 1) return { ok: true, escolherLoja: true };
+  if (!padraoOk()) return { ok: true, escolherLoja: true };
   ['lancar_contas_xml', 'lancar_estoque_xml'].forEach(function(id) { var c = document.getElementById(id); if (c && c.checked) c.click(); });
   if (['lancar_contas_xml', 'lancar_estoque_xml'].some(function(id) { var c = document.getElementById(id); return !c || c.checked; })) return { ok: true, escolherLoja: true };
   b.click();   // daqui em diante NUNCA repetir sozinho: a nota pode já ter entrado
   var fim = await ate(function() {
     if (visivel(document.getElementById('formPedidoXMLVinculacao'))) return { ok: true, importou: true };
     var e = document.getElementById('errosXMLNFe'), t = visivel(e) ? e.textContent.trim() : '';
-    return t ? { ok: false, erro: 'O Bling respondeu: ' + t.slice(0, 200) } : null;
+    if (t) return { ok: false, erro: 'O Bling respondeu: ' + t.slice(0, 200) };
+    var al = [].slice.call(document.querySelectorAll('.ui-dialog-content .Alert')).filter(function(x) { return visivel(x) && !x.closest('#slideIn-formPedidoXML') && x.textContent.trim(); })[0];
+    if (!al) return null;
+    return /Alert--success/.test(al.className) ? { ok: true, importou: true } : { ok: false, erro: 'O Bling respondeu: ' + al.textContent.replace(/\s+/g, ' ').trim().slice(0, 250) };
   }, 160);
   return fim || { ok: true, semResposta: true };
 }
