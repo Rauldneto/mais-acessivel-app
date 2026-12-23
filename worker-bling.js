@@ -42,7 +42,7 @@
 //     Precisa: escopo cco_extrato liberado no app do portal Sicoob (ou num 2º app: SICOOB_CLIENT_ID_CCO; o nº da conta é descoberto num boleto Sicoob; SICOOB_CONTA opcional) e permissão Contas a pagar (ler/gravar) no app do Bling.
 //   Chat: POST /push/chat {para,de,nome,conv,txt,av} → notificação no Chrome só dos navegadores do destinatário (GET /push/ultimos?u= devolve as dele)
 //   ECONF: GET /econf/pendentes|painel|diag|xml?k=, POST /econf/enviar|auto|certificado|registrar → evento de conciliação à Sefaz
-//   Entrada de NF: GET /nfe-entrada/lista|chave?c=|xml?c=, POST /nfe-entrada/atualizar|preparar → notas emitidas contra o CNPJ (SEFAZ, 1x por dia às 17h35) × entradas no Bling
+//   Entrada de NF: GET /nfe-entrada/lista|chave?c=|xml?c=, contas, POST /nfe-entrada/atualizar|preparar|ver → notas emitidas contra o CNPJ (SEFAZ, 1x por dia às 17h35) × entradas no Bling
 // Gatilho (Settings → Trigger Events → Cron): */5 * * * *  (PIX a cada 5 min; boletos a cada 30 min)
 // Modo: KV "modo" = "simulacao" (padrão: só anota o que faria) ou "real" (executa no Bling).
 //
@@ -61,9 +61,9 @@ const FB_DB = 'https://maisacessivel-1d0ad-default-rtdb.firebaseio.com';
 const FB_JWK = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 // Rotas que só o administrador pode chamar
 // Rota de admin que também vale para quem tem a aba liberada no cadastro (Raul, 17/12/2026: liberou a aba = pode usar).
-const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16', '/nfe-entrada/lista': 'mod36', '/nfe-entrada/atualizar': 'mod36', '/nfe-entrada/chave': 'mod36', '/nfe-entrada/xml': 'mod36', '/nfe-entrada/preparar': 'mod36' };
+const ROTA_ABA = { '/cartao/baixar': 'mod35', '/pagar/grupo': 'mod16', '/nfe-entrada/lista': 'mod36', '/nfe-entrada/atualizar': 'mod36', '/nfe-entrada/chave': 'mod36', '/nfe-entrada/xml': 'mod36', '/nfe-entrada/preparar': 'mod36', '/nfe-entrada/contas': 'mod36', '/nfe-entrada/ver': 'mod36' };
 const ROTAS_ADMIN = ['/modo', '/econf/certificado', '/oauth/troca', '/pagamentos/retroativo', '/boletos/simular', '/boletos/simular/passo', '/diag/sicoob', '/sicoob/diag', '/certificado/mtls', '/cartao/baixar',
-  '/nfe-entrada/lista', '/nfe-entrada/atualizar', '/nfe-entrada/chave', '/nfe-entrada/xml', '/nfe-entrada/preparar'];
+  '/nfe-entrada/lista', '/nfe-entrada/atualizar', '/nfe-entrada/chave', '/nfe-entrada/xml', '/nfe-entrada/preparar', '/nfe-entrada/contas', '/nfe-entrada/ver'];
 let FB_CHAVES = null, FB_CHAVES_ATE = 0;
 const FB_ACL = new Map();
 function b64urlBytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
@@ -755,6 +755,8 @@ export default {
       if (url.pathname === '/nfe-entrada/lista') return resp(await nfentLista(env));
       if (url.pathname === '/nfe-entrada/atualizar' && req.method === 'POST') { const soBling = !!((await req.json().catch(() => ({}))) || {}).soBling, a = await nfentAtualizar(env, 'botão (' + (quemLogin || '?') + ')', !soBling); return resp(a.ok ? Object.assign(await nfentLista(env), { esperar: a.esperar }) : a); }
       if (url.pathname === '/nfe-entrada/preparar' && req.method === 'POST') return resp(await nfentPreparar(env, ((await req.json().catch(() => ({}))) || {}).chave, quemLogin));
+      if (url.pathname === '/nfe-entrada/contas') return resp(await nfentContas(env));
+      if (url.pathname === '/nfe-entrada/ver' && req.method === 'POST') return resp(await nfentVer(env, ((await req.json().catch(() => ({}))) || {}).chave, quemLogin));
       if (url.pathname === '/nfe-entrada/chave') return resp(await nfentChave(env, url.searchParams.get('c')));
       if (url.pathname === '/nfe-entrada/xml') {
         const c = String(url.searchParams.get('c') || '').replace(/\D/g, ''), x = c.length === 44 ? await env.BLING_KV.get('nfent:xml:' + c) : null;
@@ -5962,12 +5964,16 @@ async function nfentPreparar(env, chave, quem) {
   const nb = await nfentNoBling(env, chave);
   if (nb) { if (it.bling !== nb.id) { it.bling = nb.id; delete it.entrada; meses[m].mexeu = true; await nfentSalvar(env, meses, st); } return { ok: true, jaLancada: true, item: Object.assign({ chave }, it) }; }
   if (it.cancelada) return { ok: false, erro: 'Esta nota foi cancelada pelo fornecedor.' };
+  return nfentObterXml(env, chave, st, meses, it, quem);
+}
+// XML guardado; se a SEFAZ ainda não liberou, registra a ciência e busca
+async function nfentObterXml(env, chave, st, meses, it, quem) {
   let xml = await env.BLING_KV.get('nfent:xml:' + chave);
   if (!xml) {
     if (!it.ciencia) {
       const c = await nfentCiencia(env, chave);
       if (!['135', '136', '573'].includes(c.cStat)) return { ok: false, semXml: true, erro: 'A SEFAZ não aceitou a ciência: ' + c.motivo + ' (' + c.cStat + ').' };
-      it.ciencia = Date.now(); meses[m].mexeu = true; await nfentSalvar(env, meses, st);
+      it.ciencia = Date.now(); meses[nfentMes(chave)].mexeu = true; await nfentSalvar(env, meses, st);
       await logAcao(env, { origem: 'nfe-entrada', acao: 'ciencia_nfe', detalhe: 'Ciência da NF ' + it.n + ' (' + (it.nome || '') + ') registrada na SEFAZ', por: quem || '' }).catch(() => {});
     }
     for (let i = 0; i < 3 && !xml; i++) {
@@ -5999,4 +6005,52 @@ async function nfentChave(env, chave) {
   const nb = await nfentNoBling(env, chave).catch(() => null); if (nb) it.bling = nb.id;
   await nfentSalvar(env, meses, st);
   return { ok: true, item: Object.assign({ chave }, it) };
+}
+// Ver nota: XML guardado → PDF do próprio Bling (nota já lançada) → ciência na SEFAZ
+async function nfentVer(env, chave, quem) {
+  chave = String(chave || '').replace(/\D/g, '');
+  if (!nfentChaveOk(chave) || chave.slice(6, 20) === ECONF_CNPJ) return { ok: false, erro: 'Chave inválida.' };
+  const st = Object.assign({ ultNSU: '0', maxNSU: '0', meses: [] }, (await env.BLING_KV.get('nfent:estado', 'json')) || {}), m = nfentMes(chave);
+  const meses = { [m]: { d: (await env.BLING_KV.get('nfent:m:' + m, 'json')) || {} } }, it = meses[m].d[chave];
+  if (!it) return { ok: false, erro: 'Esta nota não está na lista. Bipe a nota primeiro.' };
+  const xml = await env.BLING_KV.get('nfent:xml:' + chave); if (xml) return { ok: true, xml };
+  if (it.bling) {
+    const d = ((await bling(env, '/nfe/' + it.bling).catch(() => null)) || {}).data, l = d && (d.linkPDF || d.linkDanfe);
+    if (/^https:\/\/www\.bling\.com\.br\//.test(l || '')) return { ok: true, link: l };
+  }
+  if (it.cancelada) return { ok: false, erro: 'Esta nota foi cancelada e a SEFAZ não liberou o XML dela.' };
+  return nfentObterXml(env, chave, st, meses, it, quem);
+}
+// Contas a pagar do Bling (em aberto, pagas e parciais) dos fornecedores que têm nota sem entrada: o app cruza e mostra as que já viraram despesa
+const NFENT_CONTAS_DIAS = 120, NFENT_CONTAS_DET = 28;
+async function nfentContas(env) {
+  const raizes = new Set(), l = await nfentLista(env);
+  for (const x of l.itens) if (!x.bling && !x.cancelada) raizes.add(String(x.cnpj || '').slice(0, 8));
+  const lista = (await pagarListar(env, 'dataEmissao', somaDias(hojeLocal(), -NFENT_CONTAS_DIAS), somaDias(hojeLocal(), 1), 9)).filter(c => [1, 2, 3].includes(Number(c.situacao)));
+  // CNPJ dos contatos: 100 por chamada (a lista de contas só traz o id)
+  const cache = (await env.BLING_KV.get('nfent:contatos', 'json')) || {}, dia = 86400e3;
+  const ids = [...new Set(lista.map(c => String((c.contato && c.contato.id) || '')))].filter(id => id && id !== '0' && !(cache[id] && (cache[id].d || Date.now() - cache[id].t < dia)));
+  for (let i = 0; i < ids.length && i < 600; i += 100) {
+    const g = ids.slice(i, i + 100), j = await bling(env, '/contatos?limite=100&criterio=1&' + g.map(x => 'idsContatos[]=' + x).join('&'));
+    g.forEach(x => { cache[x] = { d: '', t: Date.now() }; });
+    ((j && j.data) || []).forEach(c => { if (cache[String(c.id)]) cache[String(c.id)].d = dig(c.numeroDocumento); });
+  }
+  if (ids.length) await env.BLING_KV.put('nfent:contatos', JSON.stringify(cache));
+  // número do documento e histórico só saem no detalhe: guarda e completa aos poucos
+  const det = (await env.BLING_KV.get('nfent:contas', 'json')) || {}, novo = {}, itens = [];
+  let n = 0, falta = 0;
+  for (const c of lista) {
+    const doc = (cache[String((c.contato && c.contato.id) || '')] || {}).d || ''; if (!doc || !raizes.has(doc.slice(0, 8))) continue;
+    let d = det[c.id]; const velho = d && !d.nd && Date.now() - d.t > dia;
+    if (!d || velho) {
+      if (n < NFENT_CONTAS_DET) {
+        n++; const o = ((await bling(env, '/contas/pagar/' + c.id).catch(() => null)) || {}).data;
+        if (o) d = { nd: String(o.numeroDocumento || '').slice(0, 40), h: String(o.historico || '').slice(0, 160), em: soData(o.dataEmissao), t: Date.now() };
+      } else if (!d) falta++;
+    }
+    if (d) novo[c.id] = d;
+    itens.push({ id: c.id, doc, valor: r2(c.valor), venc: soData(c.vencimento), sit: Number(c.situacao), nd: d ? d.nd : '', h: d ? d.h : '', em: d ? d.em : '', det: !!d });
+  }
+  if (n) await env.BLING_KV.put('nfent:contas', JSON.stringify(novo));
+  return { ok: true, contas: itens, falta, hoje: hojeLocal() };
 }
