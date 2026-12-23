@@ -4187,7 +4187,8 @@ async function pagarContaPorId(env, id) {
   if (!c || !c.id) return { ok: false, erro: 'Conta a pagar não encontrada no Bling.' };
   const info = await contatosInfo(env, [String((c.contato && c.contato.id) || '')], 1);
   const k = info.cache[String((c.contato && c.contato.id) || '')] || {};
-  return { ok: true, conta: { id: c.id, valor: r2(c.valor), venc: soData(c.vencimento), situacao: Number(c.situacao), fornecedor: k.n || '', doc: k.d || '', historico: c.historico || '' } };
+  return { ok: true, conta: { id: c.id, valor: r2(c.valor), venc: soData(c.vencimento), situacao: Number(c.situacao), fornecedor: k.n || '', doc: k.d || '', historico: c.historico || '',
+    contatoId: (c.contato && c.contato.id) || '', formaId: (c.formaPagamento && c.formaPagamento.id) || '', contaId: (c.portador && c.portador.id) || '', categoria: (c.categoria && c.categoria.id) || '', emissao: soData(c.dataEmissao), competencia: soData(c.competencia), numero: c.numeroDocumento || '' } };
 }
 
 async function blingPost(env, caminho, corpo) {

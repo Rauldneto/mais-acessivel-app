@@ -22464,7 +22464,7 @@ function enfD(iso){var p=String(iso||'').slice(0,10).split('-');return p.length=
 function enfHora(t){return t?new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';}
 function enfCnpj(c){c=String(c||'');return c.length===14?c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):c;}
 function enfNorm(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
-function enfTipo(x){var o=enfCp(x);return x.bling||(o&&!o.talvez&&!enfEmConf(o))?'com':x.cancelada?'canc':'sem';}
+function enfTipo(x){var o=enfCp(x);return x.bling||(o&&!o.talvez&&!enfEmConf(o))?'com':x.cancelada?'canc':enfMarca(x).st==='recusada'?'rec':'sem';}
 function enfEmConf(o){return !!o&&!o.talvez&&!o.contas.length&&(o.st==='pendente'||o.st==='lendo');}
 function enfNovo(x){return !(ENF.itens||[]).some(function(y){return y.cnpj===x.cnpj&&(y.bling||enfCp(y));})&&!(ENF.contas||[]).some(function(c){return c.doc===x.cnpj;})&&!(ENF.desp&&Object.keys(ENF.desp).some(function(k){var d=ENF.desp[k];return d.status==='lancado'&&dspDig((d.contato&&d.contato.doc)||(d.fornecedor&&d.fornecedor.doc))===x.cnpj;}));}
 function enfSit(x){
@@ -22473,6 +22473,7 @@ function enfSit(x){
   var o=enfCp(x);
   if(o&&!o.talvez&&!enfEmConf(o))return [(x.cancelada?'Cancelada, mas está em contas a pagar':'Já lançada em contas a pagar'),x.cancelada?'#a31515':'#14682d',enfCpTxt(o)];
   if(x.cancelada)return ['Cancelada pelo fornecedor','#4a545a'];
+  var mk=enfMarca(x);if(mk.st==='recusada')return ['Recusada em '+enfHora(mk.em)+(mk.por?' por '+enfEsc(mk.por):''),'#4a545a',mk.motivo?'Motivo: '+mk.motivo:''];
   if(enfEmConf(o))return ['Despesa aberta, falta lançar','#8a4b00','Está em Lançamento de despesas'];
   if(o)return ['Talvez já lançada, confira','#8a4b00','Contas a pagar tem o mesmo fornecedor e valor'+(enfCpTxt(o)?': '+enfCpTxt(o):'')];
   return [enfNovo(x)?'Não lançada, fornecedor novo':'Não lançada','#a31515'];
@@ -22492,7 +22493,7 @@ function enfCss(){
   '.enf-fil{display:flex;flex-wrap:wrap;gap:10px}.enf-in{flex:1 1 300px;min-width:0;height:44px;border:2px solid #34c759;border-radius:8px;padding:0 14px;font-size:16px;background:#fff;color:#202124;font-family:inherit}'+
   '.enf-av{border-radius:10px;padding:11px 14px;font-size:15px;border:1.5px solid #b26a00;background:#fff4d6;color:#5c3700}.enf-av.er{border-color:#a31515;background:#fdeaea;color:#7a1010}'+
   '.enf-tw{background:#fff;border:1.5px solid #c8ccd0;border-radius:12px;overflow-x:auto}'+
-  '.enf-t{width:100%;min-width:1040px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:15px;font-variant-numeric:tabular-nums}'+
+  '.enf-t{width:100%;min-width:1060px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:15px;font-variant-numeric:tabular-nums}'+
   '.enf-t th{background:#263238;color:#fff;font-size:13px;font-weight:700;text-align:left;padding:9px 12px}.enf-t td{padding:4px 12px;border-bottom:1px solid #cfd4d8;vertical-align:middle}.enf-t tr:last-child td{border-bottom:0}.enf-t .n{text-align:right;white-space:nowrap}'+
   '.enf-t small{color:#4a545a;font-size:13px}.enf-vz{padding:34px 20px;text-align:center;font-size:16px;color:#37474f}'+
   '.enf-det td{background:#f1f3f4}.enf-dl{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px;margin-bottom:10px}.enf-dl b{display:block;font-size:13px;color:#4a545a;font-weight:500}.enf-ac{display:flex;flex-wrap:wrap;gap:8px}'+
@@ -22605,14 +22606,12 @@ function enfBaixar(c,b){b.disabled=true;enfApi('/nfe-entrada/xml?c='+c).then(fun
 function enfContas(min,volta){
   if(ENF.ctCarr||(!volta&&ENF.ctEm&&Date.now()-ENF.ctEm<(min||0)*60000))return;ENF.ctCarr=true;
   var ds=podeAba('mod14')?dspFb('despesas').catch(function(){return null;}):Promise.resolve(null);
-  Promise.all([enfApi('/nfe-entrada/contas'),ds]).then(function(r){ENF.ctCarr=false;
+  Promise.all([enfApi('/nfe-entrada/contas'),ds,enfLerMarcas()]).then(function(r){ENF.ctCarr=false;
     if(r[1])ENF.desp=r[1];
     if(r[0]&&r[0].ok&&Array.isArray(r[0].contas)){ENF.contas=r[0].contas;ENF.ctEm=Date.now();ENF.ctErro='';ENF.ctFalta=r[0].falta||0;
       if(ENF.ctFalta&&(volta||0)<8)setTimeout(function(){enfContas(0,(volta||0)+1);},1500);}
     else ENF.ctErro=r[0]&&r[0].ok?'o servidor ainda não tem esta função':enfErro(r[0]);
-    enfCruzar();var ag=ENF.agPagar&&enfNota(ENF.agPagar),oa=ag&&enfCp(ag);
-    if(oa&&!oa.talvez&&oa.contas.length){ENF.agPagar='';ENF.erro='';ENF.msg='NF '+ag.n+' de '+ag.nome+' lançada em contas a pagar ('+enfCpTxt(oa)+').';}
-    enfDraw();});
+    enfCruzar();enfDraw();if(!ENF.ctErro&&!ENF.ctFalta)enfAposSalvar().then(enfVigiar);else enfVigiar();});
 }
 function enfSemPonto(t){return String(t||'').replace(/(\d)\.(?=\d{3}(?!\d))/g,'$1');}
 // lê na hora o Contas a Pagar do Bling e as despesas do app; sem essa resposta não deixa lançar
@@ -22708,7 +22707,7 @@ function enfDespDe(x,xml){
   return d;
 }
 // Despesa no computador: abre a conta a pagar nova no Bling, preenchida. Quem salva é a pessoa, lá.
-async function enfPagarBling(c,forca,avisado){
+async function enfPagarBling(c,forca,avisado,contab){
   if(ENF.lanc)return;var x=enfNota(c);if(!x||!podeAba('mod14'))return;
   ENF.erro='';ENF.msg='';if(!enfExtOk('3.1.6'))return;
   ENF.lanc=c;ENF.passo='Conferindo duplicidade…';enfDraw();
@@ -22726,10 +22725,11 @@ async function enfPagarBling(c,forca,avisado){
         try{a=await dspAcharFornecedor(d);}catch(e){}
         var f=a.match,dt=enfD(d.emissao);
         ENF.passo='Abrindo no Bling…';enfDraw();
+        // marca antes de abrir: quando a conta aparecer no Bling, o app registra e manda à contabilidade
+        var oa=enfCp(x);await enfGravarMarca(c,{st:'aberta',contab:!!contab,antes:oa?oa.contas.map(function(k){return String(k.id);}):[],em:Date.now(),por:STATE.usuarioLogado||''});
         var z=await enfExtPedir({type:'nfEntradaPagar',conta:{idContato:f?f.id:'',contato:f?f.nome:d.fornecedor.nome,valor:enfR(d.valor).replace(/\./g,''),data:dt,competencia:dt,vencimento:dp.length?enfD(dp[0].data):'',historico:d.historico,nroDocumento:x.n,idFormaPagamento:d.formaId||'',idPortador:d.contaId||'',idCategoria:d.categoria||''}},120000);
         if(!z.ok)throw new Error(z.erro||'o Bling não respondeu');
-        ENF.agPagar=c;
-        ENF.msg='Conta a pagar da NF '+x.n+' aberta no Bling, já preenchida. Confira e clique em Salvar lá.'+
+        ENF.msg='Conta a pagar da NF '+x.n+' aberta no Bling, já preenchida. Confira e clique em Salvar lá.'+(contab?' Depois de salvar, volte aqui: eu mando o PDF à contabilidade.':'')+
           (f?'':' Fornecedor sem cadastro no Bling (CNPJ '+enfCnpj(x.cnpj)+'): cadastre pelo + ao lado do nome.')+
           (dp.length>1?' A nota tem '+dp.length+' parcelas ('+dp.map(function(p){return enfD(p.data)+' R$ '+enfR(p.valor);}).join(', ')+'): divida em Ocorrência.':dp.length?'':' A nota não traz vencimento: preencha.')+
           (d.formaId?(d.incertos.indexOf('forma')>=0?' Confira a forma de pagamento: veio do último lançamento deste fornecedor.':''):' Escolha a forma de pagamento.')+
@@ -22860,45 +22860,134 @@ function enfTags(x){
   var o=enfCp(x),t=[],conf=enfEmConf(o),desp=o&&!o.talvez&&!conf;
   if(x.cancelada)t.push(['Cancelada',x.bling||desp?'err':'']);
   if(x.bling||desp)t.push(['Lançado','ok']);
+  else if(enfTipo(x)==='rec')t.push(['Recusada','']);
   else if(!x.cancelada)t.push(['Não lançado','err']);
   if(x.bling)t.push(['Compra','com']);
   if(desp||conf)t.push(['Despesa','des']);
-  if(!x.bling&&!x.cancelada&&o&&o.talvez)t.push(['Conferir','warn']);
+  if(enfTipo(x)==='sem'&&o&&o.talvez)t.push(['Conferir','warn']);
   return t;
 }
 function enfNota(c){return (ENF.itens||[]).filter(function(i){return i.chave===c;})[0];}
+// ---------- marcas do app em cada nota: recusada (não lançar) ou aberta no Bling esperando você salvar ----------
+function enfMarca(x){return (ENF.marcas||{})[x.chave]||{};}
+async function enfLerMarcas(){
+  if(!podeAba('mod14'))return;
+  try{if(!FRT.email)FRT.email=await dspFb('fretesEmail')||{};}catch(e){}
+  try{ENF.marcas=await dspFb('nfEntrada')||{};}catch(e){}
+}
+async function enfGravarMarca(c,m){await dspFb('nfEntrada/'+c,m?{method:'PUT',body:m}:{method:'DELETE'});ENF.marcas=ENF.marcas||{};if(m)ENF.marcas[c]=m;else delete ENF.marcas[c];}
+function enfDialogo(html,acao){
+  var a=ENF.root.querySelector('#enfDlg');if(a)a.remove();
+  var d=document.createElement('dialog');d.id='enfDlg';d.className='enf-dlg';d.setAttribute('aria-labelledby','enfDlgT');d.innerHTML=html;
+  d.onclick=function(e){e.stopPropagation();var b=e.target.closest('[data-op]');if(!b&&e.target!==d)return;var op=b?b.dataset.op:'';if(op)acao(op,d);d.close();};
+  d.onclose=function(){d.remove();};ENF.root.appendChild(d);d.showModal();
+  // no celular a página pode ser mais larga que a tela: centraliza no que está visível
+  var v=window.visualViewport;if(v){d.style.width=Math.min(440,v.width-32)+'px';d.style.margin='0';d.style.left=(v.offsetLeft+(v.width-d.offsetWidth)/2)+'px';d.style.top=(v.offsetTop+Math.max(16,(v.height-d.offsetHeight)/2))+'px';}
+}
+function enfRecusar(c){
+  var x=enfNota(c);if(!x||ENF.lanc||!ENF.root)return;
+  enfDialogo('<h3 id="enfDlgT">Não lançar esta nota?</h3><p>NF '+enfEsc(x.n)+', '+enfEsc(x.nome)+'<br>R$ '+enfR(x.total)+'</p><p>Ela sai das não lançadas e vai para Recusadas. É só um controle do app: não avisa o fornecedor nem a SEFAZ.</p>'+
+    '<label style="display:block;font-size:15px;margin-bottom:14px">Motivo (opcional)<input class="enf-in" id="enfMot" maxlength="120" autocomplete="off" style="display:block;width:100%;margin-top:6px;border-width:1.5px;border-color:#90a4ae"></label>'+
+    '<button type="button" class="enf-b on" data-op="rec" style="margin-bottom:10px">Recusar nota</button><button type="button" class="enf-b" data-op="">Cancelar</button>',function(op,d){
+      var m={st:'recusada',motivo:d.querySelector('#enfMot').value.trim(),em:Date.now(),por:STATE.usuarioLogado||''};ENF.erro='';
+      enfGravarMarca(c,m).then(function(){ENF.msg='NF '+x.n+' de '+x.nome+' recusada. Para voltar atrás, abra o filtro Recusadas.';}).catch(function(e){ENF.erro='Não consegui recusar a nota: '+e.message+'.';}).then(enfDraw);});
+}
+function enfDesrecusar(c){
+  ENF.erro='';ENF.msg='';enfGravarMarca(c,null).then(function(){ENF.msg='A NF '+enfNota(c).n+' voltou para as não lançadas.';}).catch(function(e){ENF.erro='Não consegui: '+e.message+'.';}).then(enfDraw);
+}
+// ---------- contabilidade ----------
+async function enfDanfeFotos(x){
+  var r=await enfApi('/nfe-entrada/ver',{method:'POST',body:{chave:x.chave}});if(!r||!r.ok||!r.xml)return {xml:'',fotos:[],erro:r&&r.link?'o XML desta nota não está guardado no app':enfErro(r)};
+  return {xml:r.xml,fotos:await dspPdf(new File([(await enfDanfe(r.xml,x)).output('blob')],'nf.pdf',{type:'application/pdf'}))};
+}
+// conta salva direto no Bling: guarda em Lançamento de despesas › Lançados, com os dados que ficaram no Bling
+async function enfRegistrar(x,cts,contab){
+  var id='nfe'+x.chave,p=await enfDanfeFotos(x),z=await enfApi('/pagar/conta?id='+cts[0].id),k=z&&z.ok&&z.conta;if(!k)throw new Error('não consegui ler a conta no Bling');
+  var d=enfDespDe(x,p.xml),ag=Date.now();
+  Object.assign(d,{status:'lancado',tipoDoc:'nfe',blingId:String(cts[0].id),blingIds:cts.length>1?cts.map(function(c){return String(c.id);}):null,contato:{id:String(k.contatoId||''),nome:k.fornecedor||x.nome,doc:dspDig(k.doc)||x.cnpj},
+    valor:Math.round(cts.reduce(function(s,c){return s+c.valor;},0)*100)/100,emissao:k.emissao||x.em,competencia:k.competencia||k.emissao||x.em,vencimento:cts[0].venc,numeroDocumento:'NF '+x.n,historico:k.historico||d.historico,
+    formaId:String(k.formaId||''),contaId:String(k.contaId||''),categoria:String(k.categoria||''),parcelas:1,parcelado:null,pagamentos:cts.length>1?cts.map(function(c){return {valor:c.valor,data:c.venc};}):null,
+    incertos:[],pendencias:[],origem:'entrada de NF (Bling)',nfeChave:x.chave,criadoEm:ag,atualizadoEm:ag,lancadoEm:ag,criadoPor:STATE.usuarioLogado||'',lancadoPor:STATE.usuarioLogado||'',nFotos:p.fotos.length});
+  if(!contab)d.semContab=true;
+  if(p.fotos.length)await dspFb('fotos/'+id,{method:'PUT',body:p.fotos});
+  await dspFb('despesas/'+id,{method:'PUT',body:d});DSP.desp[id]=d;ENF.desp=ENF.desp||{};ENF.desp[id]=d;return id;
+}
+async function enfBaseDsp(){if(!FRT.email)FRT.email=await dspFb('fretesEmail')||{};await dspCarregar(true);if(!DSP.carregado||DSP.falhasFb)throw new Error('sem conexão com o banco de dados do app');}
+// garante o PDF da nota e envia pelo mesmo caminho do Lançamento de despesas
+async function enfEmailDe(x,id,interativo){
+  var d=await dspFb('despesas/'+id);if(!d)throw new Error('despesa não encontrada');if(d.emailEm){DSP.desp[id]=d;return false;}
+  var precisa=dspPrecisaNfe(d);
+  if(!d.nFotos||precisa){var p=await enfDanfeFotos(x);if(!p.fotos.length)throw new Error('sem o PDF da nota: '+p.erro);
+    var velhas=d.nFotos?await dspFb('fotos/'+id)||[]:[],f=p.fotos.concat(velhas).slice(0,6),up={nFotos:f.length};
+    if(precisa){up.tipoDoc='nfe';up.nfe55Em=Date.now();up.numeroDocumento='NF '+x.n;up.pendencias=(d.pendencias||[]).filter(function(q){return q!==DSP_PEND_NFE;});}
+    await dspFb('fotos/'+id,{method:'PUT',body:f});await dspFb('despesas/'+id,{method:'PATCH',body:up});Object.assign(d,up);}
+  DSP.desp[id]=d;await dspEnviarEmail(id,!!interativo);if(ENF.desp)ENF.desp[id]=DSP.desp[id];return true;
+}
+async function enfContabil(c){
+  if(ENF.lanc)return;var x=enfNota(c),o=x&&enfCp(x);if(!o||!podeAba('mod14'))return;ENF.erro='';ENF.msg='';ENF.lanc=c;ENF.passo='Enviando…';enfDraw();
+  try{
+    await enfBaseDsp();if(!dspEmailPronto())throw new Error('configure o e-mail da contabilidade em Lançamento de frete › Configurações');
+    var id=o.desp||await enfRegistrar(x,o.contas,true);
+    ENF.msg=await enfEmailDe(x,id,true)?'NF '+x.n+' de '+x.nome+' enviada à contabilidade.':'A NF '+x.n+' já tinha sido enviada à contabilidade.';
+  }catch(e){ENF.erro='Não enviei a NF '+x.n+' à contabilidade: '+(e.message||e)+'.';}
+  ENF.lanc='';ENF.passo='';enfCruzar();enfDraw();
+}
+// Você salvou no Bling a conta que o app abriu: registra a despesa e manda o PDF à contabilidade (uma vez só)
+async function enfAposSalvar(){
+  if(ENF.pos||ENF.lanc)return;var M=ENF.marcas||{},L=Object.keys(M).filter(function(c){return M[c].st==='aberta'&&enfNota(c);});if(!L.length)return;ENF.pos=true;
+  try{for(var i=0;i<L.length;i++){
+    var c=L[i],m=M[c],x=enfNota(c),o=enfCp(x);if(x.bling){await enfGravarMarca(c,null);continue;}
+    var cts=o&&!o.talvez?o.contas.filter(function(k){return (m.antes||[]).indexOf(String(k.id))<0&&!/^Ref\. ao? (NF|pedido)/i.test(k.h||'');}):[];if(!cts.length)continue;
+    if(o.desp&&(ENF.desp[o.desp]||{}).status==='lancado'){await enfGravarMarca(c,null);continue;}
+    // duas abas ou computadores abertos: só quem gravou por último o seu código segue
+    var tk=Date.now()+'-'+Math.random().toString(36).slice(2);await dspFb('nfEntrada/'+c+'/vez',{method:'PUT',body:tk});await new Promise(function(z){setTimeout(z,2000);});
+    var a=await dspFb('nfEntrada/'+c);if(!a||a.st!=='aberta'||a.vez!==tk)continue;
+    ENF.lanc=c;ENF.passo='Registrando…';enfDraw();
+    try{
+      await enfBaseDsp();var id=await enfRegistrar(x,cts,m.contab!==false);await enfGravarMarca(c,null);
+      var tx='NF '+x.n+' de '+x.nome+' lançada em contas a pagar ('+enfCpTxt(o)+').';
+      if(m.contab===false)ENF.msg=tx+' Não enviei à contabilidade, como você marcou.';
+      else{ENF.passo='Enviando à contabilidade…';enfDraw();
+        try{await enfEmailDe(x,id,false);ENF.msg=tx+' PDF enviado à contabilidade.';}
+        catch(e){ENF.msg=tx;ENF.erro='Falta enviar à contabilidade: '+(e.message||e)+'. Use o botão Enviar à contabilidade na nota.';}}
+    }catch(e){ENF.erro='A NF '+x.n+' está no Bling, mas não consegui registrar no app: '+(e.message||e)+'.';}
+    ENF.lanc='';ENF.passo='';enfCruzar();enfDraw();
+  }}catch(e){}finally{ENF.pos=false;ENF.lanc='';ENF.passo='';enfDraw();}
+}
+// enquanto houver conta aberta no Bling há menos de 30 min, confere de novo a cada 20 s (só com a tela à vista)
+function enfVigiar(){
+  clearTimeout(ENF.vig);var M=ENF.marcas||{};
+  if(!document.hidden&&STATE.modulo==='mod36'&&Object.keys(M).some(function(c){return M[c].st==='aberta'&&Date.now()-M[c].em<1800000;}))ENF.vig=setTimeout(function(){if(!document.hidden&&STATE.modulo==='mod36'&&!ENF.lanc)enfContas(0);else enfVigiar();},20000);
+}
+function enfFaltaContab(x){var o=enfCp(x),d=o&&o.desp&&(ENF.desp||{})[o.desp];return !!(d&&!o.talvez&&d.status==='lancado'&&!d.emailEm&&!d.semContab);}
+function enfContabTxt(x){var o=enfCp(x);if(!o||o.talvez||enfEmConf(o))return '';var d=o.desp&&(ENF.desp||{})[o.desp];return finContabInfo(d?Object.assign({id:o.desp},d):null,DSP.lidos,'d').txt.replace(/^[^A-Za-zÀ-ú]+/,'').replace('📬 ','');}
 // Lançar pergunta: compra (nota de entrada no Bling) ou despesa (Lançamento de despesas)
 function enfEscolher(c,forca){
   var x=enfNota(c);if(!x||ENF.lanc||!ENF.root)return;var o=enfCp(x),tv=!!(o&&o.talvez);if(!podeAba('mod14')){enfLancar(c,forca,tv);return;}
-  var a=ENF.root.querySelector('#enfDlg');if(a)a.remove();
-  var d=document.createElement('dialog');d.id='enfDlg';d.className='enf-dlg';d.setAttribute('aria-labelledby','enfDlgT');
-  d.innerHTML='<h3 id="enfDlgT">Lançar como compra ou despesa?</h3><p>NF '+enfEsc(x.n)+', '+enfEsc(x.nome)+'<br>R$ '+enfR(x.total)+'</p>'+(tv?'<div class="enf-av" style="margin-bottom:12px">Atenção: já existe um lançamento deste fornecedor com o mesmo valor. Confira em Ver nota antes de continuar.</div>':'')+
+  var ext=!!extVerAtual(),mail=ext&&dspEmailPronto();
+  enfDialogo('<h3 id="enfDlgT">Lançar como compra ou despesa?</h3><p>NF '+enfEsc(x.n)+', '+enfEsc(x.nome)+'<br>R$ '+enfR(x.total)+'</p>'+(tv?'<div class="enf-av" style="margin-bottom:12px">Atenção: já existe um lançamento deste fornecedor com o mesmo valor. Confira em Ver nota antes de continuar.</div>':'')+
     '<button type="button" class="enf-op" data-op="compra"><b>Compra</b><span>Vai para a nota de entrada no Bling</span></button>'+
-    '<button type="button" class="enf-op" data-op="despesa"><b>Despesa</b><span>'+(extVerAtual()?'Abre uma conta a pagar nova no Bling, já preenchida':'Abre o Lançamento de despesas já preenchido')+'</span></button>'+
-    '<button type="button" class="enf-b" data-op="">Cancelar</button>';
-  d.onclick=function(e){e.stopPropagation();var b=e.target.closest('[data-op]');if(!b&&e.target!==d)return;var op=b?b.dataset.op:'';d.close();
-    if(op==='compra')enfLancar(c,forca,tv);else if(op==='despesa'){if(extVerAtual())enfPagarBling(c,forca,tv);else enfDespesa(c,forca,tv);}};
-  d.onclose=function(){d.remove();};
-  ENF.root.appendChild(d);d.showModal();
-  // no celular a página pode ser mais larga que a tela: centraliza no que está visível
-  var v=window.visualViewport;if(v){d.style.width=Math.min(440,v.width-32)+'px';d.style.margin='0';d.style.left=(v.offsetLeft+(v.width-d.offsetWidth)/2)+'px';d.style.top=(v.offsetTop+Math.max(16,(v.height-d.offsetHeight)/2))+'px';}
+    '<button type="button" class="enf-op" data-op="despesa"><b>Despesa</b><span>'+(ext?'Abre uma conta a pagar nova no Bling, já preenchida':'Abre o Lançamento de despesas já preenchido')+'</span></button>'+
+    (mail?'<label style="display:flex;gap:10px;align-items:center;min-height:44px;margin:-2px 0 10px;font-size:15px;cursor:pointer"><input type="checkbox" id="enfCtb" style="width:20px;height:20px;flex:none"'+(dspCfg().emailContab===false?'':' checked')+'>Se for despesa, enviar o PDF à contabilidade quando eu salvar no Bling</label>':'')+
+    '<button type="button" class="enf-b" data-op="">Cancelar</button>',function(op,d){
+      var cb=d.querySelector('#enfCtb');if(op==='compra')enfLancar(c,forca,tv);else if(ext)enfPagarBling(c,forca,tv,!!(cb&&cb.checked));else enfDespesa(c,forca,tv);});
 }
 function enfLinha(x){
   var s=enfSit(x),ab=ENF.sel===x.chave,o=enfCp(x);
   var dica=[s[0],s[2],x.tp==='0'?'Nota de entrada emitida por eles (ex.: devolução)':'',x.cce?'Tem carta de correção':''].filter(Boolean).join('. ');
   var h='<tr><td>'+enfD(x.em)+'</td><td>'+enfEsc(x.n)+'</td><td><div class="enf-fo"><span title="'+enfEsc(x.nome)+'">'+enfEsc(x.nome||'Fornecedor não informado')+'</span><small>'+enfEsc(enfCnpj(x.cnpj))+'</small></div></td><td class="n">'+(x.total?enfR(x.total):'—')+'</td>'+
     '<td><div class="enf-tgs" title="'+enfEsc(dica)+'">'+enfTags(x).map(function(t){return '<span class="enf-tg '+t[1]+'">'+t[0]+'</span>';}).join('')+'</div></td>'+
-    '<td><div class="enf-ac">'+(enfPodeLancar(x)?'<button class="enf-b lan" data-lan="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>'+(ENF.lanc===x.chave?enfEsc(ENF.passo):'Lançar')+'</button>':'')+(enfEmConf(o)&&podeAba('mod14')?'<button class="enf-b lan" data-abd="'+enfEsc(o.desp)+'">Abrir despesa</button>':'')+'<button class="enf-b" data-ver="'+x.chave+'" aria-expanded="'+ab+'">'+(ab?'Fechar':'Ver nota')+'</button></div></td></tr>';
-  if(ab)h+='<tr class="enf-det"><td colspan="6"><div class="enf-dl"><span><b>Situação</b>'+enfEsc(dica)+'</span><span><b>Chave</b>'+x.chave.replace(/(\d{4})(?=\d)/g,'$1 ')+'</span><span><b>Série</b>'+enfEsc(x.serie)+'</span><span><b>Nota de entrada no Bling</b>'+(x.bling?(x.entrada?enfD(x.entrada):'Sim, sem data informada'):'Ainda não')+'</span>'+(o?'<span><b>Contas a pagar</b>'+enfEsc((enfCpTxt(o)||'em conferência')+(o.contas.length===1?', R$ '+enfR(o.contas[0].valor):''))+'<br><small>'+(o.m==='num'?'Mesmo fornecedor e número da nota':'Mesmo fornecedor e valor'+(o.talvez?', mas data ou número diferente':', data próxima'))+'</small></span>':'')+'<span><b>XML completo</b>'+(x.temXml?'Guardado':'Ainda não liberado pela SEFAZ')+'</span></div>'+
-    '<div class="enf-ac"><button class="enf-b on" data-pdf="'+x.chave+'">Ver PDF</button>'+(o&&o.desp&&!enfEmConf(o)&&podeAba('mod14')?'<button class="enf-b" data-abd="'+enfEsc(o.desp)+'">Abrir despesa</button>':'')+(o&&o.m==='valor'&&!o.talvez&&!x.bling&&x.tp!=='0'&&!x.cancelada?'<button class="enf-b" data-lanf="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>Não é esta conta: lançar</button>':'')+'<button class="enf-b" data-cop="'+x.chave+'">Copiar chave</button>'+(x.temXml?'<button class="enf-b" data-xml="'+x.chave+'">Baixar XML</button>':'')+(enfPodeLancar(x)&&!x.temXml?'<button class="enf-b" data-man="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>Já tenho o XML: mandar ao Bling</button>':'')+'</div></td></tr>';
+    '<td><div class="enf-ac">'+(enfPodeLancar(x)?'<button class="enf-b lan" data-lan="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>'+(ENF.lanc===x.chave?enfEsc(ENF.passo):'Lançar')+'</button>':'')+(podeAba('mod14')&&enfTipo(x)==='sem'&&!enfEmConf(o)&&ENF.lanc!==x.chave?'<button class="enf-b" data-rec="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>Recusar</button>':'')+(podeAba('mod14')&&enfTipo(x)==='rec'?'<button class="enf-b" data-dre="'+x.chave+'">Desfazer</button>':'')+(podeAba('mod14')&&(enfFaltaContab(x)||(ENF.lanc===x.chave&&enfTipo(x)==='com'))?'<button class="enf-b" data-ctb="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>'+(ENF.lanc===x.chave?enfEsc(ENF.passo):'Enviar à contabilidade')+'</button>':'')+(enfEmConf(o)&&podeAba('mod14')?'<button class="enf-b lan" data-abd="'+enfEsc(o.desp)+'">Abrir despesa</button>':'')+'<button class="enf-b" data-ver="'+x.chave+'" aria-expanded="'+ab+'">'+(ab?'Fechar':'Ver nota')+'</button></div></td></tr>';
+  if(ab)h+='<tr class="enf-det"><td colspan="6"><div class="enf-dl"><span><b>Situação</b>'+enfEsc(dica)+'</span><span><b>Chave</b>'+x.chave.replace(/(\d{4})(?=\d)/g,'$1 ')+'</span><span><b>Série</b>'+enfEsc(x.serie)+'</span><span><b>Nota de entrada no Bling</b>'+(x.bling?(x.entrada?enfD(x.entrada):'Sim, sem data informada'):'Ainda não')+'</span>'+(o?'<span><b>Contas a pagar</b>'+enfEsc((enfCpTxt(o)||'em conferência')+(o.contas.length===1?', R$ '+enfR(o.contas[0].valor):''))+'<br><small>'+(o.m==='num'?'Mesmo fornecedor e número da nota':'Mesmo fornecedor e valor'+(o.talvez?', mas data ou número diferente':', data próxima'))+'</small></span>':'')+(enfContabTxt(x)?'<span><b>Contabilidade</b>'+enfEsc(enfContabTxt(x))+'</span>':'')+'<span><b>XML completo</b>'+(x.temXml?'Guardado':'Ainda não liberado pela SEFAZ')+'</span></div>'+
+    '<div class="enf-ac"><button class="enf-b on" data-pdf="'+x.chave+'">Ver PDF</button>'+(podeAba('mod14')&&o&&!o.talvez&&!o.desp&&o.contas.length&&!x.bling?'<button class="enf-b" data-ctb="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>Enviar à contabilidade</button>':'')+(o&&o.desp&&!enfEmConf(o)&&podeAba('mod14')?'<button class="enf-b" data-abd="'+enfEsc(o.desp)+'">Abrir despesa</button>':'')+(o&&o.m==='valor'&&!o.talvez&&!x.bling&&x.tp!=='0'&&!x.cancelada?'<button class="enf-b" data-lanf="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>Não é esta conta: lançar</button>':'')+'<button class="enf-b" data-cop="'+x.chave+'">Copiar chave</button>'+(x.temXml?'<button class="enf-b" data-xml="'+x.chave+'">Baixar XML</button>':'')+(enfPodeLancar(x)&&!x.temXml?'<button class="enf-b" data-man="'+x.chave+'"'+(ENF.lanc?' disabled':'')+'>Já tenho o XML: mandar ao Bling</button>':'')+'</div></td></tr>';
   return h;
 }
 function enfDraw(){
   var R=ENF.root;if(!R)return;
-  var T=enfBase(),c={todas:T.length,sem:0,com:0,canc:0};T.forEach(function(x){c[enfTipo(x)]++;});
+  var T=enfBase(),c={todas:T.length,sem:0,com:0,rec:0,canc:0};T.forEach(function(x){c[enfTipo(x)]++;});
   R.querySelector('.enf-inf').innerHTML='JDFER, 35.017.646/0001-66<br>'+(ENF.est.consulta?'Última busca na SEFAZ: '+enfHora(ENF.est.consulta):'Atualiza todo dia às 17h35');
   var ba=R.querySelector('#enfAtu');ba.disabled=ENF.atu||ENF.carr;ba.textContent=ENF.atu?'Atualizando…':'Atualizar agora';
-  R.querySelector('#enfFil').innerHTML=[['todas','Todas'],['sem','Não lançadas'],['com','Lançadas'],['canc','Canceladas']].map(function(f){return '<button class="enf-b'+(ENF.filtro===f[0]?' on':'')+'" aria-pressed="'+(ENF.filtro===f[0])+'" data-f="'+f[0]+'">'+f[1]+(ENF.itens?' ('+c[f[0]]+')':'')+'</button>';}).join('');
+  R.querySelector('#enfFil').innerHTML=[['todas','Todas'],['sem','Não lançadas'],['com','Lançadas'],['rec','Recusadas'],['canc','Canceladas']].map(function(f){return '<button class="enf-b'+(ENF.filtro===f[0]?' on':'')+'" aria-pressed="'+(ENF.filtro===f[0])+'" data-f="'+f[0]+'">'+f[1]+(ENF.itens?' ('+c[f[0]]+')':'')+'</button>';}).join('');
   var av='';
   if(ENF.erro)av+='<div class="enf-av er" role="alert">'+enfEsc(ENF.erro)+'</div>';
   if(ENF.est.erroSefaz)av+='<div class="enf-av er">A busca na SEFAZ falhou: '+enfEsc(ENF.est.erroSefaz)+'. Notas novas podem não estar na lista.</div>';
@@ -22907,15 +22996,15 @@ function enfDraw(){
   if(ENF.ctErro)av+='<div class="enf-av er">Não consegui conferir o Contas a Pagar do Bling: '+enfEsc(ENF.ctErro)+' Uma despesa já lançada pode aparecer como não lançada.</div>';
   else if(ENF.itens&&(!ENF.contas||ENF.ctFalta))av+='<div class="enf-av" role="status">Conferindo o Contas a Pagar do Bling…</div>';
   if(ENF.msg)av+='<div class="enf-av" role="status">'+enfEsc(ENF.msg)+'</div>';
-  R.querySelector('#enfAv').innerHTML=av;R.querySelector('#enfDica').style.display=ENF.filtro==='com'||ENF.filtro==='canc'?'none':'';
+  R.querySelector('#enfAv').innerHTML=av;R.querySelector('#enfDica').style.display=ENF.filtro!=='todas'&&ENF.filtro!=='sem'?'none':'';
   var L=enfFiltrados(),h;
   if(!ENF.itens)h='<div class="enf-vz">'+(ENF.erro?'Sem lista para mostrar.':'Carregando as notas…')+'</div>';
   else if(!ENF.itens.length)h='<div class="enf-vz">Nenhuma nota guardada ainda. Clique em <b>Atualizar agora</b> para buscar os últimos 3 meses.</div>';
   else if(!L.length)h='<div class="enf-vz">Nenhuma nota encontrada com esse filtro.</div>';
-  else h='<table class="enf-t"><thead><tr><th style="width:104px">Emissão</th><th style="width:88px">NF</th><th>Fornecedor</th><th class="n" style="width:112px">Total (R$)</th><th style="width:206px">Situação</th><th style="width:232px">Ação</th></tr></thead><tbody>'+L.slice(0,ENF.max).map(enfLinha).join('')+'</tbody></table>'+(L.length>ENF.max?'<div class="enf-vz"><button class="enf-b" id="enfMais">Mostrar mais '+Math.min(100,L.length-ENF.max)+'</button></div>':'');
+  else h='<table class="enf-t"><thead><tr><th style="width:104px">Emissão</th><th style="width:88px">NF</th><th>Fornecedor</th><th class="n" style="width:112px">Total (R$)</th><th style="width:196px">Situação</th><th style="width:292px">Ação</th></tr></thead><tbody>'+L.slice(0,ENF.max).map(enfLinha).join('')+'</tbody></table>'+(L.length>ENF.max?'<div class="enf-vz"><button class="enf-b" id="enfMais">Mostrar mais '+Math.min(100,L.length-ENF.max)+'</button></div>':'');
   R.querySelector('#enfLista').innerHTML=h;
 }
-document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.modulo==='mod36'&&ENF.root&&ENF.root.isConnected){enfConferir(ENF.aguarda ? 0.3 : 5);if(ENF.agPagar)enfContas(0.1);}});
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&STATE.modulo==='mod36'&&ENF.root&&ENF.root.isConnected){enfConferir(ENF.aguarda ? 0.3 : 5);if(Object.keys(ENF.marcas||{}).some(function(c){return ENF.marcas[c].st==='aberta';}))enfContas(0.05);}});
 function renderEntradaNF(){
   enfCss();
   var w=document.createElement('div');w.className='enf';ENF.root=w;
@@ -22932,6 +23021,9 @@ function renderEntradaNF(){
     else if(t.dataset.f){ENF.filtro=t.dataset.f;ENF.max=100;enfDraw();}
     else if(t.dataset.ver){ENF.sel=ENF.sel===t.dataset.ver?'':t.dataset.ver;enfDraw();}
     else if(t.dataset.lan)enfEscolher(t.dataset.lan);
+    else if(t.dataset.rec)enfRecusar(t.dataset.rec);
+    else if(t.dataset.dre)enfDesrecusar(t.dataset.dre);
+    else if(t.dataset.ctb)enfContabil(t.dataset.ctb);
     else if(t.dataset.lanf)enfEscolher(t.dataset.lanf,true);
     else if(t.dataset.man)enfXmlManual(t.dataset.man);
     else if(t.dataset.abd)enfAbrirDesp(t.dataset.abd);
