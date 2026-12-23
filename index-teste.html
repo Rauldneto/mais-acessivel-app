@@ -5826,6 +5826,9 @@ function rppCss(){
   '.rpp-li.rpp-nova{border:2px solid #16a34a;background:#f0fdf4}.rpp-novatag{font-size:11px;font-weight:800;color:#fff;background:#16a34a;border-radius:20px;padding:2px 8px;align-self:flex-start;white-space:nowrap}'+
   '.rpp-passos{margin:10px 0 0;padding-left:22px;font-size:14px;line-height:1.55}.rpp-passos li{margin:6px 0}.rpp-fontes{font-size:11.5px;color:#6b7280;margin-top:6px}.rpp-fontes a{color:#4f46e5}'+
   '.rpp-teste{margin-top:12px;padding:10px 12px;border:1.5px dashed #14b8a6;border-radius:10px;background:#f0fdfa}'+
+  '.rpp-resumo{margin-top:12px;border:1.5px solid #c7d2fe;background:#f5f7ff;border-radius:12px;padding:10px 14px}.rpp-resumo-h{font-weight:800;font-size:13px;color:#3730a3;margin-bottom:4px}'+
+  '.rpp-resumo ul{list-style:none;margin:0;padding:0}.rpp-resumo li{display:flex;gap:8px;font-size:13.5px;line-height:1.45;padding:5px 0;border-top:1px dashed #e0e7ff}.rpp-resumo li:first-child{border-top:0}.rpp-resumo .ic{flex:0 0 20px}'+
+  '.rpp-claude{margin-top:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1.5px solid #f3c9b8;background:#fdf6f2;border-radius:12px;padding:12px 14px}.rpp-claude small{display:block;color:#7c4a35;font-size:12.5px;margin-top:2px}'+
   '.rpp-okbox{text-align:center;padding:28px 16px}.rpp-okbox .big{font-size:44px}.rpp-okbox h3{font-size:20px;margin:6px 0}'+
   '.rpp-st{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:20px;color:#fff;white-space:nowrap}'+
   '.rpp-li{display:flex;gap:12px;align-items:flex-start;padding:11px 12px;border:1px solid #e5e7eb;border-radius:11px;margin-bottom:7px;cursor:pointer;background:#fff}'+
@@ -6030,6 +6033,23 @@ function rppParecerAuto(w,c,st,forcarIA){
     ta.value=t;memo[st]=t;if(info){info.textContent='✨ Ajustado pela IA — pode editar à vontade';setTimeout(function(){if(info.textContent.indexOf('Ajustado')===0)info.textContent='';},5000);}
   }).catch(function(){if(meu===RPP_PAR.seq&&info)info.textContent='(usei o modelo pronto — a IA não respondeu)';});
 }
+// Resumo da análise: print + print x relato + causa num quadro só, com os pontos principais
+function rppCurto(t,max){
+  t=String(t||'').replace(/\s+/g,' ').trim();if(t.length<=max)return t;
+  var f=t.match(/[^.!?]+[.!?]+/g)||[t],o='';
+  for(var x=0;x<f.length;x++){if((o+f[x]).length>max)break;o+=f[x];}
+  return (o||t.slice(0,max).replace(/\s+\S*$/,'')+'…').trim();
+}
+function rppHtmlResumoIA(c){
+  var i=c.ia||{};if(!i.print_mostra&&!i.confere&&!i.causa)return '';
+  var conf=String(i.confere||'').toLowerCase();
+  var bate=/contradiz|não confere|nao confere|não confirma|nao confirma|diverg/.test(conf)?'✖️':/confirma|confere|condiz|coerente|bate/.test(conf)?'✔️':'❔';
+  var li=function(ic,tit,txt){return txt?'<li><span class="ic">'+ic+'</span><div><b>'+tit+':</b> '+rppEsc(txt)+'</div></li>':'';};
+  return '<div class="rpp-resumo"><div class="rpp-resumo-h">🧾 Resumo da análise</div><ul>'+
+    li('📸','No print',rppCurto(i.print_mostra,230))+
+    li(bate,bate==='✔️'?'Confere com o relato':bate==='✖️'?'Não confere com o relato':'Print x relato',rppCurto(i.confere,180))+
+    li('🔍','Causa provável',rppCurto(i.causa,230))+'</ul></div>';
+}
 function rppHtmlDetalhe(c){
   if(!c.lido)setTimeout(function(){rppMarcarLido(c);},800);
   var i=c.ia||{};var g=RPP_GRAV[i.gravidade];
@@ -6047,13 +6067,13 @@ function rppHtmlDetalhe(c){
   if(c.reaberturas&&c.reaberturas.length)h+=rppSec('🔁 Reaberto pelo colaborador',c.reaberturas.map(function(r){return rppData(r.t)+' — '+r.u+(r.obs?': '+r.obs:'');}).join('\n'));
   if(c.tipoChamado==='suporte'){h+=rppSec('🧩 Passo a passo enviado ao colaborador',(c.passos||[]).map(function(p,i){return (i+1)+'. '+String(p).replace(/\*\*/g,'');}).join('\n')||'(nenhum)');if(c.suporteResultado)h+=rppSec('Resultado',c.suporteResultado==='resolveu'?'✅ Resolveu com os passos':'❌ Não resolveu'+(c.suporteObs?' — '+c.suporteObs:''));}
   h+=rppSec('O que o colaborador disse','Estava fazendo: '+(c.fazendo||'-')+'\nAconteceu: '+(c.aconteceu||'-')+(c.esperado?'\nEsperava: '+c.esperado:''));
-  h+=rppSec('📸 O que o print mostra',i.print_mostra)+rppSec('Print x relato',i.confere)+rppSec('🔍 Causa provável',i.causa)+
-     rppSec('🔧 Correção sugerida',i.correcao)+rppSec('🛡️ Como evitar que se repita',i.prevencao)+rppSec('🎓 Orientação para o colaborador',i.treinamento);
+  h+=rppHtmlResumoIA(c)+rppSec('🎓 Orientação para o colaborador',i.treinamento);
   if(c.tipoChamado==='suporte'){}
   else if(c.logs&&c.logs.length)h+=rppSec('Erros técnicos capturados',c.logs.map(function(l){return new Date(l.t).toLocaleTimeString('pt-BR')+' ['+l.k+(l.tl?' em '+rppNomeTela(l.tl):'')+(l.x?' x'+l.x:'')+'] '+l.m;}).join('\n'),'rpp-logs');
   else h+=rppSec('Erros técnicos capturados','Nenhum erro técnico registrado pelo app antes do chamado.');
   if(c.trilha&&c.trilha.length)h+=rppSec('Telas abertas antes',c.trilha.map(rppNomeTela).join(' → '));
-  if(c.tipoChamado!=='suporte')h+=rppHtmlChat(c);
+  if(c.tipoChamado!=='suporte')h+='<div class="rpp-claude"><div><b>💬 Resolver com o Claude</b><small>Copia o chamado completo e abre o Claude. Lá é só colar (Ctrl+V) e a gente resolve juntos.</small></div>'+
+    '<button class="rpp-btn" data-a="levarClaude" style="background:#d97757">💬 Levar para o Claude</button></div>';
   else if(c.fontes&&c.fontes.length)h+=rppSec('Fontes pesquisadas',c.fontes.map(function(f){return (f.titulo||'')+' — '+f.url;}).join('\n'));
   h+='<label>Situação</label><select id="rppStatus">'+Object.keys(RPP_STATUS).map(function(s){return '<option value="'+s+'"'+(c.status===s?' selected':'')+'>'+RPP_STATUS[s][0]+' '+RPP_STATUS[s][1]+'</option>';}).join('')+'</select>'+
      '<label style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Parecer para o colaborador <span style="font-weight:500;color:#6b7280">(é o que ele vê · muda sozinho com a Situação)</span>'+
@@ -6065,7 +6085,6 @@ function rppHtmlDetalhe(c){
      '<button class="rpp-btn mini sec" data-a="salvar">💾 Só salvar</button>'+
      (c.avisoColab?'<span style="font-size:12px;color:#16a34a;align-self:center">'+(c.vistoColab>=c.avisoColab?'👁️ Visto por '+rppEsc(c.u)+' em '+rppData(c.vistoColab):'📨 Enviado em '+rppData(c.avisoColab)+' · ainda não visto')+'</span>':'')+
      '<button class="rpp-btn mini sec" data-a="copiar">📋 Copiar relatório</button>'+
-     '<button class="rpp-btn mini sec" data-a="claude" title="Copia o relatório pronto para colar no chat do Claude e ele corrigir o código">🤖 Copiar para o Claude corrigir</button>'+
      '<button class="rpp-btn mini sec" data-a="imprimir">🖨️ Imprimir</button>'+
      (rppAutoPode(RPP.cfg)&&c.tipoChamado!=='suporte'&&['novo','analise','reaberto'].indexOf(c.status)>=0?'<button class="rpp-btn mini" data-a="autoCorrigir" style="background:#0891b2" title="Aprova e manda o robô corrigir este chamado (com as mesmas travas e testes)">🤖 Corrigir automaticamente</button>':'')+'</div>'+
      (RPP.msg?'<div class="rpp-msg '+RPP.msgTipo+'">'+rppEsc(RPP.msg)+'</div>':'')+
@@ -6175,6 +6194,13 @@ function rppLigar(w){
       rppPatch(c.k,d).then(function(){Object.assign(c,d);delete RPP_PAR.memo[c.k];RPP.msg=a==='enviarResposta'?'Resposta enviada! '+c.u+' será avisado no app.':'Salvo.';RPP.msgTipo='ok';rppContarNovos();rppDraw();}).catch(function(e){RPP.msg=e.message;RPP.msgTipo='err';rppDraw();});
     }
     else if(a==='copiar'&&c)rppCopiar(rppRelatorioTexto(c),b);
+    else if(a==='levarClaude'&&c){
+      var txC='Chamado #'+c.n+' do app mais-acessivel-app (repositório Rauldneto/mais-acessivel-app, arquivo index.html). Confira a causa no código, me explique em poucas linhas e proponha a correção antes de mudar.\n\n'+rppRelatorioTexto(c);
+      var jan=window.open('https://claude.ai/code','_blank');
+      var ok=function(){b.textContent='✓ Copiado — cole no Claude (Ctrl+V)';setTimeout(function(){b.textContent='💬 Levar para o Claude';},4000);};
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txC).then(ok,function(){if(jan)jan.blur();prompt('Copie o texto e cole no Claude:',txC);});
+      else prompt('Copie o texto e cole no Claude:',txC);
+    }
     else if(a==='claude'&&c)rppCopiar('Corrija este erro do app mais-acessivel-app (repositório rauldneto/mais-acessivel-app, arquivo index.html). Confira a causa no código antes de mudar, corrija e me diga como evitar que se repita.\n\n'+rppRelatorioTexto(c),b);
     else if(a==='imprimir'&&c){var j=window.open('','_blank');if(j){j.document.write('<title>Chamado #'+c.n+'</title><pre style="white-space:pre-wrap;font:14px/1.5 -apple-system,Segoe UI,sans-serif;padding:24px">'+rppEsc(rppRelatorioTexto(c))+'</pre>');j.document.close();j.print();}}
     else if(a==='plano')rppGerarPlano();
