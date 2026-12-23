@@ -151,6 +151,17 @@
       } catch (err) { window.postMessage({ source: 'ma-ext', type: 'waRespostasResp', reqId: req.reqId, ok: false, msg: 'Extensão foi atualizada: recarregue o app.' }, '*'); }
       return;
     }
+    if (req.type === 'nfEntradaPagar') { // Entrada de NF, despesa: abre a conta a pagar preenchida no Bling, sem salvar (v3.1.6)
+      try {
+        chrome.runtime.sendMessage({ action: 'nfEntradaPagar', conta: req.conta || {} }, function(resp) {
+          var erro = chrome.runtime.lastError ? chrome.runtime.lastError.message : null;
+          window.postMessage(Object.assign({ source: 'ma-ext', type: 'nfEntradaResp', reqId: req.reqId }, resp || { ok: false, erro: erro || 'Sem resposta da extensão' }), '*');
+        });
+      } catch (err) {
+        window.postMessage({ source: 'ma-ext', type: 'nfEntradaResp', reqId: req.reqId, ok: false, erro: 'Extensão foi atualizada: recarregue o app (🔄 Atualizar).' }, '*');
+      }
+      return;
+    }
     if (req.type === 'nfEntradaXml') { // Entrada de NF: importa o XML na tela do Bling (v3.1.3)
       try {
         chrome.runtime.sendMessage({ action: 'nfEntradaXml', nome: req.nome || '', xml: req.xml || '' }, function(resp) {

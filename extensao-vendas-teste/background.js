@@ -2085,3 +2085,63 @@ chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
   })();
   return true;
 });
+
+// ====================== ENTRADA DE NF, DESPESA: abre "Conta a pagar" nova no Bling já preenchida (v3.1.6) ======================
+// NUNCA salva: a pessoa confere e clica em Salvar no Bling (Raul, 23/12/2026).
+async function contaPagarMAIN(d) {
+  var esp = function(ms) { return new Promise(function(r) { setTimeout(r, ms); }); };
+  var ate = async function(f, n) { for (var i = 0; i < n; i++) { var v = null; try { v = f(); } catch (e) {} if (v) return v; await esp(250); } return null; };
+  var visivel = function(e) { return !!(e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'); };
+  var falha = function(m) { return { ok: false, repetir: true, erro: m }; };
+  if (!(await ate(function() { return document.readyState === 'complete' && window.useBillSlideIn && window.createBillSlideIn && typeof window.abrirPopupEdicaoContaPagar === 'function' && window.jQuery; }, 120))) return falha('A tela de contas a pagar do Bling não abriu.');
+  var calmo = 0;
+  for (var i = 0; i < 160 && calmo < 6; i++) { calmo = window.jQuery.active === 0 ? calmo + 1 : 0; await esp(250); }
+  await window.abrirPopupEdicaoContaPagar();
+  var campo = function() { return document.querySelector('#bills-slide-in #contactSlideIn') || document.getElementById('contactSlideIn'); };
+  if (!(await ate(function() { return visivel(campo()); }, 60))) return falha('O formulário de conta a pagar do Bling não abriu.');
+  await esp(700);
+  var loja = window.useBillSlideIn, cat = String(d.idCategoria || '');
+  // sem categoria no histórico do app: pergunta ao Bling a última usada com este fornecedor (é o que a tela dele faz)
+  if (!cat && d.idContato && typeof window.xajax_setCategoria === 'function') {
+    cat = await Promise.race([new Promise(function(r) { try { window.xajax_setCategoria(d.idContato, function(x) { r(String((x && Number(x.idCategoria)) || '')); }); } catch (e) { r(''); } }), esp(6000).then(function() { return ''; })]);
+  }
+  var pag = { idFormaPagamento: String(d.idFormaPagamento || ''), idPortador: String(d.idPortador || ''), idCategoria: cat };
+  var conta = Object.assign({ permissaoIE: loja.getBill().permissaoIE, contato: d.contato || '', valor: d.valor || '', data: d.data || '', competencia: d.competencia || '', vencimento: d.vencimento || '', observacoes: d.historico || '', nroDocumento: d.nroDocumento || '' }, pag);
+  if (d.idContato) conta.idContato = String(d.idContato);
+  loja.setIsClone(false); loja.setTemplate(pag); loja.setBill(conta); window.createBillSlideIn();
+  if (!(await ate(function() { return visivel(campo()) && loja.getBill().id !== undefined; }, 60))) return falha('O formulário de conta a pagar do Bling não abriu.');
+  // compara com "d" e não com "conta"/"pag": o Bling altera esses objetos por dentro
+  // ao abrir, o Bling troca emissão e competência pela data de hoje e limpa o nome sem cadastro: repõe até ficar parado
+  var b = loja.getBill(), quero = { data: d.data || '', competencia: d.competencia || '', vencimento: d.vencimento || '', valor: d.valor || '', nroDocumento: d.nroDocumento || '', idFormaPagamento: String(d.idFormaPagamento || ''), idPortador: String(d.idPortador || ''), idCategoria: cat }, falta = [], firme = 0;
+  for (var k = 0; k < 24 && firme < 8; k++) {
+    await esp(300);
+    falta = Object.keys(quero).filter(function(c) { return String(b[c] || '') !== String(quero[c] || ''); });
+    falta.forEach(function(c) { b[c] = quero[c]; }); firme = falta.length ? 0 : firme + 1;
+  }
+  var nome = campo();
+  if (!d.idContato && d.contato && nome && !nome.value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nome, d.contato); nome.dispatchEvent(new Event('input', { bubbles: true })); b.contato = d.contato;
+  }
+  return { ok: true, categoria: !!cat, falta: falta };
+}
+chrome.runtime.onMessage.addListener(function(msg, sender, responder) {
+  if (!msg || msg.action !== 'nfEntradaPagar') return;
+  if (!sender || !sender.url || sender.url.indexOf(APP_URL) !== 0) { responder({ ok: false, erro: 'Origem não autorizada' }); return; }
+  (async function() {
+    try {
+      var d = {}, m = msg.conta || {};
+      ['idContato', 'contato', 'valor', 'data', 'competencia', 'vencimento', 'historico', 'nroDocumento', 'idFormaPagamento', 'idPortador', 'idCategoria'].forEach(function(k) { d[k] = String(m[k] == null ? '' : m[k]).slice(0, 2000); });
+      var t = await chrome.tabs.create({ url: 'https://www.bling.com.br/contas.pagar.php#list', active: true }), r = null;
+      for (var tent = 0; tent < 2; tent++) {
+        if (tent) { await chrome.tabs.reload(t.id); await esperar(1500); }
+        t = await aguardarCarregar(t.id);
+        if (!/contas\.pagar\.php/.test(t.url || '')) throw new Error('Entre no Bling nessa aba que abriu e clique em Lançar de novo.');
+        var res = await chrome.scripting.executeScript({ target: { tabId: t.id }, world: 'MAIN', func: contaPagarMAIN, args: [d] });
+        r = (res && res[0] && res[0].result) || { ok: false, erro: 'O Bling não respondeu.' };
+        if (r.ok || !r.repetir) break;
+      }
+      responder(r);
+    } catch (e) { responder({ ok: false, erro: String(e.message || e) }); }
+  })();
+  return true;
+});
