@@ -724,7 +724,7 @@ export default {
           const itens = await itensAbertos(env, ctx);
           const restante = it => Math.round((Number(it.aReceber || 0) - Number(it.pago || 0)) * 100) / 100;
           const alias = x.doc ? await env.BLING_KV.get('alias:' + x.doc) : null;
-          const ok = itens.filter(it => { const d = String(it.doc || '').replace(/\D/g, ''); return d && (d === x.doc || d === alias) && (it.formas || []).some(f => f === 'pix' || f === 'credito') && Math.abs(restante(it) - x.valor) <= 0.01; });
+          const ok = itens.filter(it => { const d = String(it.doc || '').replace(/\D/g, ''); return d && (mesmoDoc(d, x.doc) || d === alias) && (it.formas || []).some(f => f === 'pix' || f === 'credito') && Math.abs(restante(it) - x.valor) <= 0.01; });
           if (ok.length) { reg = regDeItem(ok[0]); await registrarPagamento(env, reg, p, 'direto'); abertos++; }
           else reg = await casarRecebida(env, p, ctx, x.doc).catch(() => null);
           if (!reg) continue;
@@ -2113,6 +2113,8 @@ async function verificarPagamentos(env, opt) {
   return { novos, vistos, pendentes, inicio, fim };
 }
 
+// mesma empresa: CNPJ igual OU mesma raiz (8 primeiros dígitos = matriz e filiais) — Raul, 29/12/2026 (VEPP pagou pela filial /0005)
+function mesmoDoc(a, b) { a = String(a || '').replace(/\D/g, ''); b = String(b || '').replace(/\D/g, ''); if (!a || !b) return false; if (a === b) return true; return a.length === 14 && b.length === 14 && a.slice(0, 8) === b.slice(0, 8); }
 function docPagador(p) { const g = p.pagador || {}; return String(g.cnpj || g.cpf || '').replace(/\D/g, ''); }
 function diaLocal(horario) { const t = Date.parse(horario || ''); return isNaN(t) ? new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) : new Date(t - 3 * 3600e3).toISOString().slice(0, 10); }
 
@@ -2180,7 +2182,7 @@ async function conciliarDireto(env, p, ctx) {
   const alias = doc ? await env.BLING_KV.get('alias:' + doc) : null;
   const itens = await itensAbertos(env, ctx);
   const restante = it => Math.round((Number(it.aReceber || 0) - Number(it.pago || 0)) * 100) / 100;
-  const docOk = it => { const d = String(it.doc || '').replace(/\D/g, ''); return d && (d === doc || d === alias); };
+  const docOk = it => { const d = String(it.doc || '').replace(/\D/g, ''); return d && (mesmoDoc(d, doc) || d === alias); };
   const aceitaPix = it => (it.formas || []).some(f => f === 'pix' || f === 'credito');
   const exatos = itens.filter(it => aceitaPix(it) && docOk(it) && Math.abs(restante(it) - valor) <= 0.01)
     .sort((a, b) => String(a.data).localeCompare(String(b.data)));
