@@ -271,11 +271,22 @@ function montaBaruc(c, nomeContato) {
     tipoDoc: docB.length === 11 ? 'CPF' : 'CNPJ',
     celular: String(c.celular || '').trim(), fone: String(c.fone || '').trim(),
     email: String(c.email || '').split(/[;,\s]+/).filter(Boolean).join('; '),
-    contato: fld('contato_ac'), vendedor: fld('nomeVendedor'), numero: fld('numeroProposta')
+    contato: fld('contato_ac') || ((c.contatosPessoa || [])[0] || {}).nome || String(c.informacoesContato || (typeof c.contatos === 'string' ? c.contatos : '') || '').trim(),
+    vendedor: fld('nomeVendedor') || (typeof c.nomeVendedor === 'string' ? c.nomeVendedor : '') || '', numero: fld('numeroProposta')
   };
 }
-async function dadosBaruc() {
+// v3.0.9: também na tela Clientes e Fornecedores (contatos.php) — cadastro aberto (#edit/ID) ou UM marcado (☑) na lista
+function contatoDaTela() {
+  var m = location.hash.match(/#edit\/(\d+)/);
+  if (m) return { id: m[1] };
+  var marcados = Array.from(document.querySelectorAll('input[type=checkbox][name^="marcadodatatable"]')).filter(function(e) { return e.checked && /^\d+$/.test(e.value); });
+  if (!marcados.length) return { erro: 'Abra um cadastro ou marque (☑) um cliente na lista.' };
+  if (marcados.length > 1) return { erro: 'Marque só UM cliente na lista (estão marcados ' + marcados.length + ').' };
+  return { id: marcados[0].value };
+}
+async function dadosBaruc(req) {
   var idContato = fld('idContato'), nomeContato = fld('contato');
+  if (req && req.doContato) { var ct = contatoDaTela(); if (ct.erro) return { ok: false, erro: ct.erro }; idContato = ct.id; nomeContato = (document.querySelector('[name="nome"]') || {}).value || ''; }
   if (vazio(idContato) || idContato === '0') return { ok: false, erro: 'Escolha o cliente na proposta primeiro (selecione da lista, não digite só o nome).' };
   var H = { Accept: 'application/json' }, c = null, falha = '';
   // 1º o cadastro completo; se o Bling recusar (ex.: HTTP 400), tenta a ficha da tela de edição
@@ -791,7 +802,7 @@ chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
     return true; // resposta assíncrona
   }
   if (request.action === 'dadosBaruc') {
-    dadosBaruc().then(sendResponse).catch(function(e) { sendResponse({ ok: false, erro: String(e.message || e) }); });
+    dadosBaruc(request).then(sendResponse).catch(function(e) { sendResponse({ ok: false, erro: String(e.message || e) }); });
     return true;
   }
   if (request.action === 'ping') { sendResponse({ ok: true }); return true; }

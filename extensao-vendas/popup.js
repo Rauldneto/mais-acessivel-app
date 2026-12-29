@@ -185,10 +185,10 @@ function mostrarCheck(res,tabId,dados,continuar){
 // ====================== 🏢 DADOS DO CLIENTE PARA A BARUC (antes de montar a cotação) ======================
 // Assim que o cliente for escolhido na proposta, o colaborador já manda os dados para a Jéssica cadastrar
 // na Baruc; quando for fazer o check, o código da Baruc já voltou.
-function mostrarBaruc(tabId,dados){
+function mostrarBaruc(tabId,dados,doContato){
   var _baArgs=[].slice.call(arguments);
   dynamicWrap.innerHTML='<p class="status">⏳ Buscando o cadastro do cliente...</p>';
-  chrome.tabs.sendMessage(tabId,{action:'dadosBaruc'},function(r){
+  chrome.tabs.sendMessage(tabId,{action:'dadosBaruc',doContato:!!doContato},function(r){
     var volta='<button class="btn btn-sec" id="baVoltar">← Voltar</button>';
     if(chrome.runtime.lastError||!r){dynamicWrap.innerHTML='<div class="erro">⚠️ Não consegui ler a página do Bling. Recarregue (F5) e tente de novo.</div>'+volta;}
     else if(!r.ok){dynamicWrap.innerHTML='<div class="erro">⚠️ '+esc(r.erro||'Falhou')+'</div>'+(r.semCadastro?'<button class="btn btn-ok" id="baDeNovo">🔄 Tentar de novo</button>':'')+volta;
@@ -217,8 +217,16 @@ function mostrarBaruc(tabId,dados){
       };
       }
     }
-    document.getElementById('baVoltar').onclick=function(){mostrarProposta(tabId,dados);};
+    document.getElementById('baVoltar').onclick=function(){if(doContato)mostrarContatos(tabId);else mostrarProposta(tabId,dados);};
   });
+}
+
+// Tela Clientes e Fornecedores do Bling: mandar cliente (inclusive antigo) para a Baruc
+function mostrarContatos(tabId){
+  dynamicWrap.innerHTML='<div class="info"><div class="num" style="font-size:16px">👥 Clientes e Fornecedores</div>'+
+    '<div class="det">Abra um cadastro ou marque (☑) <b>um</b> cliente na lista.</div></div>'+
+    '<button class="btn" id="btnBaruc" style="background:#fff7ed;color:#9a3412;border:1.5px solid #fdba74">🏢 Dados do cliente para a Baruc</button><hr class="sep">';
+  document.getElementById('btnBaruc').onclick=function(){mostrarBaruc(tabId,null,true);};
 }
 
 // ====================== 📋 TEXTO PARA CADASTRO NA BARUC ======================
@@ -399,6 +407,7 @@ chrome.tabs.query({active:true,currentWindow:true},function(tabs){
   var url=(tab&&tab.url)||'';
   var mDoc=url.indexOf('bling.com.br')>=0&&url.match(/(vendas|notas\.fiscais|nfe)\.php[^#]*#edit\/(\d+)/);
   if(mDoc){dynamicWrap.innerHTML='';dynamicWrap.appendChild(montarBotaoPagamento(mDoc[1]==='vendas'?'pedido':'nota',mDoc[2]));return;}
+  if(url.indexOf('bling.com.br')>=0&&url.indexOf('contatos.php')>=0){mostrarContatos(tab.id);return;}
   // Só libera os botões na tela de proposta (orcamentos.php#edit/... ou #add)
   if(url.indexOf('bling.com.br')===-1||url.indexOf('orcamentos.php')===-1||!/#(edit|add)/.test(url)){
     dynamicWrap.innerHTML=AVISO_SEM_PROPOSTA;

@@ -271,7 +271,7 @@ function montaBaruc(c, nomeContato) {
     tipoDoc: docB.length === 11 ? 'CPF' : 'CNPJ',
     celular: String(c.celular || '').trim(), fone: String(c.fone || '').trim(),
     email: String(c.email || '').split(/[;,\s]+/).filter(Boolean).join('; '),
-    contato: fld('contato_ac') || ((c.contatosPessoa || [])[0] || {}).nome || '',
+    contato: fld('contato_ac') || ((c.contatosPessoa || [])[0] || {}).nome || String(c.informacoesContato || (typeof c.contatos === 'string' ? c.contatos : '') || '').trim(),
     vendedor: fld('nomeVendedor') || (typeof c.nomeVendedor === 'string' ? c.nomeVendedor : '') || '', numero: fld('numeroProposta')
   };
 }
