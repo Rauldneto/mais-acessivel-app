@@ -2461,9 +2461,13 @@ async function propostaComercial(env, numero) {
   if (cliente.id) {
     try {
       const c = ((await bling(env, '/contatos/' + cliente.id)) || {}).data || {};
-      const eg = (c.endereco && c.endereco.geral) || {};
+      const eg = (c.endereco && c.endereco.geral) || {}, ec = (c.endereco && c.endereco.cobranca) || {};
+      const end = e => ({ endereco: e.endereco || '', numero: e.numero || '', complemento: e.complemento || '', bairro: e.bairro || '', cep: e.cep || '', cidade: e.municipio || '', uf: e.uf || '' });
       cliente.nome = c.nome || c.fantasia || ''; cliente.doc = c.numeroDocumento || '';
       cliente.uf = eg.uf || ''; cliente.cidade = eg.municipio || '';
+      // para a impressão da cotação (aba Tendfer): telefone e endereços
+      cliente.fantasia = c.fantasia || ''; cliente.fone = c.telefone || c.celular || ''; cliente.celular = c.celular || ''; cliente.email = c.email || '';
+      cliente.ie = c.ie || ''; cliente.endereco = end(eg); cliente.enderecoCobranca = (ec.endereco || ec.cep) ? end(ec) : end(eg);
     } catch (e) { cliente.nome = 'Cliente ' + cliente.id; }
   }
   let vendedor = '';
@@ -2499,6 +2503,13 @@ async function propostaComercial(env, numero) {
       prazoEntrega: pr.prazoEntrega || '', observacaoInterna: pr.observacaoInterna || '',
       formasPagamento: formas, parcelas: (pr.parcelas || []).length,
       parcelasObs: (pr.parcelas || []).map(x => x.observacoes || '').filter(Boolean).slice(0, 3).join(' · '),
+      // para a impressão da cotação (aba Tendfer)
+      parcelasDet: (pr.parcelas || []).map(x => ({ vencimento: x.dataVencimento || '', valor: Number(x.valor || 0), observacoes: x.observacoes || '', dias: x.numeroDias,
+        forma: ((formas.find(f => x.formaPagamento && String(f.id) === String(x.formaPagamento.id)) || {}).nome) || '' })),
+      observacoes: pr.observacoes || '', introducao: pr.introducao || '', garantia: pr.garantia || 0,
+      desconto: Number(pr.desconto || 0), outrasDespesas: Number(pr.outrasDespesas || 0), totalOutrosItens: Number(pr.totalOutrosItens || 0),
+      dataProximoContato: (pr.dataProximoContato && !/^0000/.test(pr.dataProximoContato)) ? pr.dataProximoContato : '',
+      freteModalidade: tr.freteModalidade, volumes: Number(tr.quantidadeVolumes || 0), pesoBruto: Number(tr.pesoBruto || 0),
     },
   };
 }
