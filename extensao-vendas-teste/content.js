@@ -396,18 +396,26 @@ async function checarProposta() {
     r.push(item('Cliente', 'Cliente', 'erro', 'Selecione um cliente cadastrado (não digite só o nome)'));
   } else {
     var c = null, falhaApi = '';
-    try {
-      var x = await fetch('/Api/v3/contatos/' + idContato, { credentials: 'include' });
-      if (!x.ok) falhaApi = 'HTTP ' + x.status;
-      else {
+    // Chamado #17: se o Bling recusar o cadastro completo (ex.: HTTP 400), tenta a ficha da tela de edição (igual aos dados da Baruc)
+    for (var urlCad of ['/Api/v3/contatos/' + idContato, '/Api/v3/contatos/listagem/' + idContato]) {
+      try {
+        var x = await fetch(urlCad, { credentials: 'include', headers: { Accept: 'application/json' } });
+        if (!x.ok) { falhaApi = 'HTTP ' + x.status; continue; }
         var resp = await x.json();
         var d = resp && resp.data;
         // só aceita se for realmente um cadastro (evita ler resposta de erro como cliente sem dados)
-        if (d && (d.id || d.nome)) c = d; else falhaApi = 'resposta sem cadastro';
-      }
-    } catch (e) { falhaApi = 'sem conexão'; }
+        if (d && (d.id || d.nome)) { c = d; break; }
+        falhaApi = 'resposta sem cadastro';
+      } catch (e) { falhaApi = 'sem conexão'; }
+    }
+    if (c && vazio(c.cpf_cnpj)) c.cpf_cnpj = c.cnpj || c.numeroDocumento || ''; // a ficha de edição pode trazer o documento com outro nome
     if (!c) {
-      r.push(item('Cliente', 'Cadastro do cliente', 'aviso', 'Não consegui abrir o cadastro no Bling (' + falhaApi + '). Confira telefone, e-mail e CPF/CNPJ manualmente'));
+      // Sem abrir o cadastro não dá para perguntar se está atualizado: só passa se o cliente já foi confirmado antes
+      // (senão o Check dava "PROPOSTA COMPLETA" e o app continuava cobrando "Cadastro não confirmado")
+      var slF = await cadSelo(idContato, '');
+      r.push(slF.selo
+        ? item('Cliente', 'Cadastro do cliente', 'aviso', 'Não consegui abrir o cadastro no Bling (' + falhaApi + '), mas ele já foi confirmado por ' + (slF.selo.u || '?') + '. Confira telefone, e-mail e CPF/CNPJ manualmente')
+        : item('Cliente', 'Cadastro do cliente', 'erro', 'O Bling não abriu o cadastro (' + falhaApi + ') e o telefone/e-mail ainda não foram confirmados. Recarregue a página (F5) e clique em Conferir de novo'));
     } else {
       var faltas = [];
       if (vazio(c.cpf_cnpj)) faltas.push('CPF/CNPJ');
