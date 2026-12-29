@@ -15215,6 +15215,7 @@ function renderCotacaoAvulsa(){
   // url → abre o app externo num iframe; modo → usa o módulo de cotação (o mesmo de Compras › Cotação compra), puxando a cotação do Bling
   var FORNECEDORES=[
     {id:'baruc', label:'Baruc', url:'https://rauldneto.github.io/mais-acessivel-cotacao-avulsa/'},
+    {id:'tendfer', label:'Tendfer', render:function(){return renderTendfer();}},
     {id:'outros', label:'Cotação avulsa', modo:'proposta'}
   ];
   if(!FORNECEDORES.some(function(f){return f.id===CAV_SUB;}))CAV_SUB=FORNECEDORES[0].id;
@@ -15240,6 +15241,7 @@ function renderCotacaoAvulsa(){
     });
     contentArea.innerHTML='';
     var atual=FORNECEDORES.find(function(f){return f.id===CAV_SUB;});
+    if(atual.render){wrap.style.maxWidth='none';contentArea.style.overflow='visible';contentArea.appendChild(atual.render());return;}
     wrap.style.maxWidth=atual.modo?'none':'1100px';
     if(atual.modo){
       contentArea.style.overflow='visible';
@@ -15258,6 +15260,157 @@ function renderCotacaoAvulsa(){
   wrap.appendChild(tabBar);
   wrap.appendChild(contentArea);
   return wrap;
+}
+
+// ===== ABA TENDFER (Vendas › Cotação avulsa › Tendfer): imprime a cotação do Bling em nome da TENDFER =====
+// O colaborador faz a cotação (proposta comercial) no Bling da Mais Acessível; aqui digita o número e sai o documento
+// com o cabeçalho da Tendfer, pronto para imprimir / salvar em PDF. Só leitura: nada é alterado no Bling.
+var TF_EMPRESA={ // dados do cabeçalho (modelo "Orçamento 11 - RTG")
+  linha1:'47.456.803 RENATA SIMAO FONSECA ME',fantasia:'TENDFER DISTRIBUIDORA',cnpj:'47.456.803/0001-19',
+  endereco:'Rua FL 42, nº 00, Qd. 12, Lt. 03, Sala 01',cidade:'Residencial das Acácias - CEP 74595-286 - Goiânia - GO',
+  fone:'(62) 3517-3971',email:'contato@tendfer.com.br',logo:'img/logo-tendfer.png'
+};
+// "frete por conta" — códigos do Bling (transporte.freteModalidade)
+var TF_MOD_FRETE={0:'0 - Contratação do frete por conta do remetente (CIF)',1:'1 - Contratação do frete por conta do destinatário (FOB)',
+  2:'2 - Contratação do frete por conta de terceiros',3:'3 - Transporte próprio por conta do remetente',4:'4 - Transporte próprio por conta do destinatário',9:'9 - Sem ocorrência de transporte'};
+var TF={num:'',carr:false,erro:'',p:null,hist:null};
+function tfEsc(v){return String(v==null?'':v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function tfMoeda(v){return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function tfNum(v,d){return (Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});}
+function tfData(d){var m=String(d||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'/'+m[2]+'/'+m[1]:'';}
+function tfDoc(d){var x=String(d||'').replace(/\D/g,'');if(x.length===14)return x.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5');if(x.length===11)return x.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');return d||'';}
+function tfCep(c){var x=String(c||'').replace(/\D/g,'');return x.length===8?x.slice(0,5)+'-'+x.slice(5):c||'';}
+function tfFone(f){var x=String(f||'').replace(/\D/g,'');if(x.length===11)return '('+x.slice(0,2)+') '+x.slice(2,7)+'-'+x.slice(7);if(x.length===10)return '('+x.slice(0,2)+') '+x.slice(2,6)+'-'+x.slice(6);return f||'';}
+// Documento (HTML) no layout da Tendfer. Usado na prévia e na impressão.
+function tfDocumento(p){
+  var c=p.cliente||{},e=c.endereco||{},ec=c.enderecoCobranca||e,E=TF_EMPRESA;
+  // total do item = qtd × unitário (igual ao total da proposta no Bling); o desconto do item é mostrado como veio (%)
+  var itens=(p.itens||[]).map(function(i){return {r:i.codigo,d:i.descricao,u:i.unidade,q:i.quantidade,v:i.valor,dp:Number(i.desconto)||0,t:i.quantidade*i.valor};});
+  var qtd=itens.reduce(function(a,i){return a+i.q;},0),totItens=itens.reduce(function(a,i){return a+i.t;},0);
+  var descGeral=Number(p.desconto)||0,frete=Number(p.frete)||0,outros=(Number(p.outrasDespesas)||0)+(Number(p.totalOutrosItens)||0);
+  var total=Number(p.total)||(totItens-descGeral+frete+outros);
+  var par=p.parcelasDet||((p.formasPagamento||[]).length?[{forma:p.formasPagamento.map(function(f){return f.nome;}).join(' / '),vencimento:'',valor:p.total,observacoes:p.parcelasObs||''}]:[]);
+  // entrega só quando for diferente do endereço do cadastro
+  var mesmo=function(a,b){var n=function(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');};return n(a.endereco)+n(a.numero)+n(String(a.cep).replace(/\D/g,''))===n(b.endereco)+n(b.numero)+n(String(b.cep).replace(/\D/g,''));};
+  var ent=p.entrega&&(p.entrega.endereco||p.entrega.cep)&&!mesmo(p.entrega,e)?p.entrega:null;
+  var bloco=function(t){return '<div class="tf-sec">'+t+'</div>';};
+  var cp=function(l,v,cls){return '<span class="tf-c'+(cls?' '+cls:'')+'"><i>'+l+':</i> <b>'+tfEsc(v)+'</b></span>';};
+  var endH=function(x){return '<div class="tf-lin">'+cp('Endereço',[x.endereco,x.complemento].filter(Boolean).join(' - ')||'—','w2')+cp('Número',x.numero||'—')+'</div>'+
+    '<div class="tf-lin">'+cp('Bairro',x.bairro||'—')+cp('CEP',tfCep(x.cep)||'—')+cp('Cidade',x.cidade||'—')+cp('Estado',x.uf||'—')+'</div>';};
+  var temTr=!!(p.transportador||frete||p.volumes||p.pesoBruto||(p.freteModalidade!=null&&p.freteModalidade!==''&&TF_MOD_FRETE[p.freteModalidade]));
+  var agora=new Date();
+  return '<div class="tf-doc">'+
+   '<div class="tf-top"><img class="tf-logo" src="'+tfEsc(E.logo)+'" alt="TENDFER">'+
+     '<div class="tf-emp">'+tfEsc(E.linha1)+'<br>'+tfEsc(E.fantasia)+'<br>CNPJ: '+tfEsc(E.cnpj)+'<br>'+tfEsc(E.endereco)+'<br>'+tfEsc(E.cidade)+'<br>'+tfEsc(E.fone)+(E.email?' · '+tfEsc(E.email):'')+'</div></div>'+
+   bloco('ORÇAMENTO DE VENDA')+
+   '<div class="tf-lin">'+cp('Orçamento',p.numero)+cp('Vendedor',p.vendedor||'—','w2')+'</div>'+
+   '<div class="tf-lin">'+cp('Cliente',c.nome||'—','w3')+'</div>'+
+   '<div class="tf-lin">'+cp(String(c.doc||'').replace(/\D/g,'').length===11?'CPF':'CNPJ',tfDoc(c.doc)||'—')+(c.ie?cp('IE',c.ie):'')+'</div>'+
+   '<div class="tf-lin">'+cp('Telefone',tfFone(c.fone)||'—')+(c.email?cp('E-mail',c.email,'w2'):'')+'</div>'+
+   '<div class="tf-lin">'+cp('Emissão',tfData(p.data))+cp('Prazo de entrega',p.prazoEntrega||'—')+(p.dataProximoContato?cp('Validade',tfData(p.dataProximoContato)):'')+'</div>'+
+   (p.aosCuidadosDe?'<div class="tf-lin">'+cp('Aos cuidados de',p.aosCuidadosDe,'w3')+'</div>':'')+
+   (e.endereco||e.cep?endH(e):'')+
+   (ent?bloco('ENDEREÇO DE ENTREGA')+endH(ent):'')+
+   bloco('ITENS DO ORÇAMENTO')+
+   '<table class="tf-tab"><thead><tr><th>Referência</th><th>Descrição</th><th class="c">Unidade</th><th class="n">Quantidade</th><th class="n">Unitário</th><th class="n">Desconto</th><th class="n">Total</th></tr></thead><tbody>'+
+     itens.map(function(i){return '<tr><td>'+tfEsc(i.r)+'</td><td>'+tfEsc(i.d)+'</td><td class="c">'+tfEsc(i.u)+'</td><td class="n">'+tfNum(i.q,3)+'</td><td class="n">'+tfMoeda(i.v)+'</td><td class="n">'+(i.dp?tfNum(i.dp,2)+'%':'—')+'</td><td class="n">'+tfMoeda(i.t)+'</td></tr>';}).join('')+
+   '</tbody></table>'+
+   '<div class="tf-caixa"><span>Quantidade de Itens: <b>'+tfNum(qtd,3)+'</b></span><span>Valor total dos itens: <b>'+tfMoeda(totItens)+'</b></span></div>'+
+   bloco('VALOR TOTAL DE ORÇAMENTO')+
+   '<table class="tf-tot"><tr><th>Total dos Itens</th><th>Desconto</th><th>Frete</th><th>Outros</th><th class="n">Valor Total</th></tr>'+
+     '<tr><td>'+tfMoeda(totItens)+'</td><td>'+tfMoeda(descGeral)+'</td><td>'+tfMoeda(frete)+'</td><td>'+tfMoeda(outros)+'</td><td class="n"><span class="tf-vt">'+tfMoeda(total)+'</span></td></tr></table>'+
+   (temTr?bloco('TRANSPORTADOR / VOLUMES')+
+     '<div class="tf-lin">'+cp('Transportador',p.transportador||'—','w3')+'</div>'+
+     '<div class="tf-lin">'+cp('Frete por conta',TF_MOD_FRETE[p.freteModalidade]||'—','w3')+'</div>'+
+     '<div class="tf-lin">'+cp('Quantidade de volumes',p.volumes?tfNum(p.volumes,0):'—')+cp('Peso bruto',p.pesoBruto?tfNum(p.pesoBruto,3)+' kg':'—')+cp('Valor do frete',tfMoeda(frete))+'</div>':'')+
+   bloco('FORMA / CONDIÇÕES DE PAGAMENTO')+
+   '<table class="tf-tab tf-pag"><thead><tr><th>Descrição</th><th>Vencimento</th><th>Valor</th><th>Observação</th></tr></thead><tbody>'+
+     (par.length?par.map(function(x,k){return '<tr><td>'+tfEsc((x.forma||'Pagamento')+' ['+(k+1)+' / '+par.length+']')+'</td><td>'+tfData(x.vencimento)+'</td><td style="white-space:nowrap">'+tfMoeda(x.valor)+'</td><td>'+tfEsc(x.observacoes)+'</td></tr>';}).join(''):'<tr><td colspan="4">—</td></tr>')+
+   '</tbody></table>'+
+   bloco('OBSERVAÇÕES')+
+   '<div class="tf-obs">'+tfEsc([p.introducao,p.observacoes].filter(Boolean).join('\n\n')).replace(/\n/g,'<br>')+'</div>'+
+   '<div class="tf-ass"><div>Assinatura do Comprador</div><div>Assinatura do Recebedor</div></div>'+
+   '<div class="tf-rod"><span>TENDFER DISTRIBUIDORA</span><span>Impresso em: '+agora.toLocaleDateString('pt-BR')+' '+agora.toLocaleTimeString('pt-BR')+'</span></div>'+
+  '</div>';
+}
+var TF_CSS='.tf-doc{font-family:Verdana,Arial,sans-serif;color:#111;background:#fff;width:190mm;margin:0 auto;font-size:10.5px;line-height:1.35}'+
+  '.tf-doc,.tf-doc *{font-family:Verdana,Arial,sans-serif!important;letter-spacing:normal}.tf-doc table{table-layout:auto!important;width:100%!important}'+
+  '.tf-doc td,.tf-doc th{background:transparent!important;border-left:0!important;border-right:0!important;vertical-align:top}'+
+  '.tf-doc .n,.tf-doc .c,.tf-tot td{white-space:nowrap!important}.tf-tab td:first-child{white-space:nowrap!important}.tf-tab:not(.tf-pag) td:nth-child(2){width:99%}'+
+  '.tf-pag{table-layout:fixed!important}.tf-pag th:nth-child(1){width:30%}.tf-pag th:nth-child(2){width:16%}.tf-pag th:nth-child(3){width:16%}.tf-pag td:first-child{white-space:normal!important}'+
+  '.tf-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px}.tf-logo{width:62mm;height:auto}'+
+  '.tf-emp{text-align:right;font-size:10px;letter-spacing:.6px;line-height:1.5}'+
+  '.tf-sec{border-left:5px solid #555;border-bottom:2px solid #999;padding:3px 8px;font-weight:800;font-size:11px;margin:12px 0 7px}'+
+  '.tf-lin{display:flex;gap:22px;padding:2px 0 2px 26px;flex-wrap:wrap}.tf-c i{font-style:normal;color:#333}.tf-c b{font-weight:800}'+
+  '.tf-tab{width:100%;border-collapse:collapse;font-size:9.5px}.tf-tab th{text-align:left;font-weight:800;padding:5px 4px;border-bottom:1px solid #ddd}.tf-tab td{padding:4px;border-bottom:1px solid #eee}'+
+  '.tf-tab .n,.tf-tot .n{text-align:right}.tf-tab .c{text-align:center}'+
+  '.tf-caixa{display:flex;justify-content:space-between;gap:20px;margin:10px 0 0 auto;width:60%;border:1px solid #aaa;border-radius:6px;padding:6px 10px;font-size:10px}'+
+  '.tf-tot{width:100%;border-collapse:collapse;font-size:10px}.tf-tot th{text-align:left;padding:4px;font-weight:800}.tf-tot td{padding:4px;font-weight:800}'+
+  '.tf-vt{border:1px solid #888;border-radius:6px;padding:5px 8px;display:inline-block}'+
+  '.tf-obs{min-height:70px;padding:2px 8px;white-space:normal}'+
+  '.tf-ass{display:flex;justify-content:space-around;margin-top:40px;font-weight:800;font-size:10px}.tf-ass div{border-top:1px solid #777;padding-top:5px;width:36%;text-align:center}'+
+  '.tf-rod{display:flex;justify-content:space-between;margin-top:14px;font-size:9.5px;font-weight:700}';
+function tfImprimir(){
+  var p=TF.p;if(!p)return;
+  var w=window.open('','_blank');if(!w){alert('O navegador bloqueou a janela de impressão. Libere pop-ups para este site.');return;}
+  var base=location.href.replace(/[#?].*$/,'').replace(/[^\/]*$/,'');
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><base href="'+base+'"><title>Orçamento '+tfEsc(p.numero)+' - TENDFER - '+tfEsc((p.cliente&&p.cliente.nome)||'')+'</title>'+
+    '<style>@page{size:A4;margin:10mm}body{margin:0}'+TF_CSS+'</style></head><body>'+tfDocumento(p)+
+    '<script>window.onload=function(){setTimeout(function(){window.print();},300);};<\/script></body></html>');
+  w.document.close();
+  tfGuardar(p);
+}
+// guarda um resumo das cotações impressas (para achar e reimprimir depois)
+function tfGuardar(p){
+  var r={numero:String(p.numero),cliente:(p.cliente&&p.cliente.nome)||'',total:p.total||0,data:p.data||'',impressoEm:Date.now(),por:(STATE.usuarioLogado||STATE.loginUser||'')};
+  try{fetch(FIREBASE_DB+'/cotacoesTendfer/'+encodeURIComponent(r.numero)+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(r)}).then(function(){TF.hist=null;}).catch(function(){});}catch(e){}
+}
+function tfBuscar(n){
+  n=String(n||'').replace(/\D/g,'');if(!n){TF.erro='Digite o número da cotação.';tfDraw();return;}
+  TF.num=n;TF.carr=true;TF.erro='';TF.p=null;tfDraw();
+  var cfg=(typeof BLG!=='undefined'&&BLG.cfgCarregada)?Promise.resolve():blgCarregarCfg();
+  cfg.then(function(){return blgApi('/proposta?numero='+n);}).then(function(r){
+    TF.carr=false;
+    if(!r||!r.ok||!r.proposta){TF.erro=(r&&r.erro)||'Não consegui puxar a cotação do Bling.';tfDraw();return;}
+    TF.p=r.proposta;
+    if(!TF.p.parcelasDet)TF.erro='⚠ O Worker do Bling ainda é a versão antiga: telefone, endereços e parcelas não vieram. Atualize o Worker na Cloudflare.';
+    tfDraw();
+  }).catch(function(e){TF.carr=false;TF.erro='Falhou: '+(e&&e.message||e);tfDraw();});
+}
+function tfDraw(){
+  var el=document.getElementById('tfCorpo');if(!el)return;
+  var h='';
+  if(TF.erro)h+='<div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:9px 12px;margin-bottom:10px">'+tfEsc(TF.erro)+'</div>';
+  if(TF.carr)h+='<div style="padding:16px;color:#475569">⏳ Puxando a cotação nº '+tfEsc(TF.num)+' do Bling…</div>';
+  else if(TF.p){
+    h+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:14px">Cotação nº '+tfEsc(TF.p.numero)+' · '+tfEsc((TF.p.cliente&&TF.p.cliente.nome)||'')+' · '+tfMoeda(TF.p.total)+'</b><span style="flex:1"></span>'+
+      '<button type="button" id="tfImp" style="background:#141D2F;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-weight:700;font-size:14px;cursor:pointer">🖨️ Imprimir / salvar PDF</button></div>'+
+      '<div style="background:#e2e8f0;padding:18px;border-radius:10px;overflow:auto"><div style="background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.15);padding:10mm;width:210mm;margin:0 auto;box-sizing:border-box">'+tfDocumento(TF.p)+'</div></div>';
+  }else{
+    h+='<div style="padding:4px 2px 12px;color:#475569">A cotação é feita no Bling da Mais Acessível. Digite o número dela: o app monta o orçamento com o cabeçalho da <b>TENDFER</b>, pronto para imprimir ou salvar em PDF e mandar ao cliente. Nada é alterado no Bling.</div>';
+    if(TF.hist&&TF.hist.length)h+='<div style="font-weight:800;margin:6px 0">Impressas recentemente</div><table style="border-collapse:collapse;font-size:13px">'+
+      TF.hist.slice(0,30).map(function(x){return '<tr data-tfn="'+tfEsc(x.numero)+'" style="cursor:pointer;border-bottom:1px solid #e2e8f0"><td style="padding:6px 10px"><b>nº '+tfEsc(x.numero)+'</b></td><td style="padding:6px 10px">'+tfEsc(x.cliente)+'</td><td style="padding:6px 10px;text-align:right">'+tfMoeda(x.total)+'</td><td style="padding:6px 10px;color:#64748b">'+new Date(x.impressoEm).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(x.por?' · '+tfEsc(x.por):'')+'</td></tr>';}).join('')+'</table>';
+  }
+  el.innerHTML=h;
+  var bi=document.getElementById('tfImp');if(bi)bi.onclick=tfImprimir;
+  el.querySelectorAll('tr[data-tfn]').forEach(function(tr){tr.onclick=function(){var inp=document.getElementById('tfNum');if(inp)inp.value=tr.dataset.tfn;tfBuscar(tr.dataset.tfn);};});
+}
+function renderTendfer(){
+  var w=document.createElement('div');w.style.cssText='padding:16px 18px 40px';
+  if(!document.getElementById('tfCss')){var st=document.createElement('style');st.id='tfCss';st.textContent=TF_CSS;document.head.appendChild(st);}
+  w.innerHTML='<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px"><img src="img/logo-tendfer.png" alt="TENDFER" style="height:38px">'+
+    '<span style="flex:1"></span><label for="tfNum" style="font-weight:700;font-size:13px">Nº da cotação (Bling)</label>'+
+    '<input id="tfNum" inputmode="numeric" placeholder="Ex.: 7227" value="'+tfEsc(TF.num)+'" style="width:140px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px">'+
+    '<button type="button" id="tfBusc" style="background:#BC925F;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer">🔎 Puxar cotação</button></div><div id="tfCorpo"></div>';
+  setTimeout(function(){
+    var inp=document.getElementById('tfNum'),b=document.getElementById('tfBusc');
+    if(b)b.onclick=function(){tfBuscar(inp.value);};
+    if(inp)inp.addEventListener('keydown',function(e){if(e.key==='Enter')tfBuscar(inp.value);});
+    tfDraw();
+    if(!TF.hist)fetch(FIREBASE_DB+'/cotacoesTendfer.json').then(function(r){return r.ok?r.json():null;}).then(function(d){
+      TF.hist=Object.keys(d||{}).map(function(k){return d[k];}).filter(function(x){return x&&x.numero;}).sort(function(a,b){return (b.impressoEm||0)-(a.impressoEm||0);});if(!TF.p)tfDraw();}).catch(function(){TF.hist=[];});
+  },0);
+  return w;
 }
 
 // ===== ABA PRODUTOS (sub-aba Pesquisa de produtos) =====
