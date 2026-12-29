@@ -15943,11 +15943,15 @@ function tfFone(f){var x=String(f||'').replace(/\D/g,'');if(x.length===11)return
 // Documento (HTML) no layout da Tendfer. Usado na prévia e na impressão.
 function tfDocumento(p){
   var c=p.cliente||{},e=c.endereco||{},ec=c.enderecoCobranca||e,E=TF_EMPRESA;
-  var itens=(p.itens||[]).map(function(i){var bruto=i.quantidade*i.valor,desc=bruto*(Number(i.desconto)||0)/100;return {r:i.codigo,d:i.descricao,u:i.unidade,q:i.quantidade,v:i.valor,desc:desc,t:bruto-desc};});
+  // total do item = qtd × unitário (igual ao total da proposta no Bling); o desconto do item é mostrado como veio (%)
+  var itens=(p.itens||[]).map(function(i){return {r:i.codigo,d:i.descricao,u:i.unidade,q:i.quantidade,v:i.valor,dp:Number(i.desconto)||0,t:i.quantidade*i.valor};});
   var qtd=itens.reduce(function(a,i){return a+i.q;},0),totItens=itens.reduce(function(a,i){return a+i.t;},0);
   var descGeral=Number(p.desconto)||0,frete=Number(p.frete)||0,outros=(Number(p.outrasDespesas)||0)+(Number(p.totalOutrosItens)||0);
   var total=Number(p.total)||(totItens-descGeral+frete+outros);
-  var par=p.parcelasDet||[];
+  var par=p.parcelasDet||((p.formasPagamento||[]).length?[{forma:p.formasPagamento.map(function(f){return f.nome;}).join(' / '),vencimento:'',valor:p.total,observacoes:p.parcelasObs||''}]:[]);
+  // entrega só quando for diferente do endereço do cadastro
+  var mesmo=function(a,b){var n=function(x){return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,'');};return n(a.endereco)+n(a.numero)+n(String(a.cep).replace(/\D/g,''))===n(b.endereco)+n(b.numero)+n(String(b.cep).replace(/\D/g,''));};
+  var ent=p.entrega&&(p.entrega.endereco||p.entrega.cep)&&!mesmo(p.entrega,e)?p.entrega:null;
   var bloco=function(t){return '<div class="tf-sec">'+t+'</div>';};
   var cp=function(l,v,cls){return '<span class="tf-c'+(cls?' '+cls:'')+'"><i>'+l+':</i> <b>'+tfEsc(v)+'</b></span>';};
   var endH=function(x){return '<div class="tf-lin">'+cp('Endereço',[x.endereco,x.complemento].filter(Boolean).join(' - ')||'—','w2')+cp('Número',x.numero||'—')+'</div>'+
@@ -15963,11 +15967,11 @@ function tfDocumento(p){
    '<div class="tf-lin">'+cp('Telefone',tfFone(c.fone)||'—')+(c.email?cp('E-mail',c.email,'w2'):'')+'</div>'+
    '<div class="tf-lin">'+cp('Emissão',tfData(p.data))+cp('Prazo de entrega',p.prazoEntrega||'—')+(p.dataProximoContato?cp('Validade',tfData(p.dataProximoContato)):'')+'</div>'+
    (p.aosCuidadosDe?'<div class="tf-lin">'+cp('Aos cuidados de',p.aosCuidadosDe,'w3')+'</div>':'')+
-   bloco('ENDEREÇO DE COBRANÇA')+endH(ec)+
-   bloco('ENDEREÇO DE ENTREGA')+endH(e)+
+   (e.endereco||e.cep?endH(e):'')+
+   (ent?bloco('ENDEREÇO DE ENTREGA')+endH(ent):'')+
    bloco('ITENS DO ORÇAMENTO')+
    '<table class="tf-tab"><thead><tr><th>Referência</th><th>Descrição</th><th class="c">Unidade</th><th class="n">Quantidade</th><th class="n">Unitário</th><th class="n">Desconto</th><th class="n">Total</th></tr></thead><tbody>'+
-     itens.map(function(i){return '<tr><td>'+tfEsc(i.r)+'</td><td>'+tfEsc(i.d)+'</td><td class="c">'+tfEsc(i.u)+'</td><td class="n">'+tfNum(i.q,3)+'</td><td class="n">'+tfMoeda(i.v)+'</td><td class="n">'+tfMoeda(i.desc)+'</td><td class="n">'+tfMoeda(i.t)+'</td></tr>';}).join('')+
+     itens.map(function(i){return '<tr><td>'+tfEsc(i.r)+'</td><td>'+tfEsc(i.d)+'</td><td class="c">'+tfEsc(i.u)+'</td><td class="n">'+tfNum(i.q,3)+'</td><td class="n">'+tfMoeda(i.v)+'</td><td class="n">'+(i.dp?tfNum(i.dp,2)+'%':'—')+'</td><td class="n">'+tfMoeda(i.t)+'</td></tr>';}).join('')+
    '</tbody></table>'+
    '<div class="tf-caixa"><span>Quantidade de Itens: <b>'+tfNum(qtd,3)+'</b></span><span>Valor total dos itens: <b>'+tfMoeda(totItens)+'</b></span></div>'+
    bloco('VALOR TOTAL DE ORÇAMENTO')+
@@ -15975,7 +15979,7 @@ function tfDocumento(p){
      '<tr><td>'+tfMoeda(totItens)+'</td><td>'+tfMoeda(descGeral)+'</td><td>'+tfMoeda(frete)+'</td><td>'+tfMoeda(outros)+'</td><td class="n"><span class="tf-vt">'+tfMoeda(total)+'</span></td></tr></table>'+
    bloco('FORMA / CONDIÇÕES DE PAGAMENTO')+
    '<table class="tf-tab tf-pag"><thead><tr><th>Descrição</th><th>Vencimento</th><th>Valor</th><th>Observação</th></tr></thead><tbody>'+
-     (par.length?par.map(function(x,k){return '<tr><td>'+tfEsc((x.forma||'Pagamento')+' ['+(k+1)+' / '+par.length+']')+'</td><td>'+tfData(x.vencimento)+'</td><td>'+tfNum(x.valor,2)+'</td><td>'+tfEsc(x.observacoes)+'</td></tr>';}).join(''):'<tr><td colspan="4">—</td></tr>')+
+     (par.length?par.map(function(x,k){return '<tr><td>'+tfEsc((x.forma||'Pagamento')+' ['+(k+1)+' / '+par.length+']')+'</td><td>'+tfData(x.vencimento)+'</td><td style="white-space:nowrap">'+tfMoeda(x.valor)+'</td><td>'+tfEsc(x.observacoes)+'</td></tr>';}).join(''):'<tr><td colspan="4">—</td></tr>')+
    '</tbody></table>'+
    bloco('OBSERVAÇÕES')+
    '<div class="tf-obs">'+tfEsc([p.introducao,p.observacoes].filter(Boolean).join('\n\n')).replace(/\n/g,'<br>')+'</div>'+
@@ -15984,6 +15988,10 @@ function tfDocumento(p){
   '</div>';
 }
 var TF_CSS='.tf-doc{font-family:Verdana,Arial,sans-serif;color:#111;background:#fff;width:190mm;margin:0 auto;font-size:10.5px;line-height:1.35}'+
+  '.tf-doc,.tf-doc *{font-family:Verdana,Arial,sans-serif!important;letter-spacing:normal}.tf-doc table{table-layout:auto!important;width:100%!important}'+
+  '.tf-doc td,.tf-doc th{background:transparent!important;border-left:0!important;border-right:0!important;vertical-align:top}'+
+  '.tf-doc .n,.tf-doc .c,.tf-tot td{white-space:nowrap!important}.tf-tab td:first-child{white-space:nowrap!important}.tf-tab:not(.tf-pag) td:nth-child(2){width:99%}'+
+  '.tf-pag{table-layout:fixed!important}.tf-pag th:nth-child(1){width:30%}.tf-pag th:nth-child(2){width:16%}.tf-pag th:nth-child(3){width:16%}.tf-pag td:first-child{white-space:normal!important}'+
   '.tf-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px}.tf-logo{width:62mm;height:auto}'+
   '.tf-emp{text-align:right;font-size:10px;letter-spacing:.6px;line-height:1.5}'+
   '.tf-sec{border-left:5px solid #555;border-bottom:2px solid #999;padding:3px 8px;font-weight:800;font-size:11px;margin:12px 0 7px}'+

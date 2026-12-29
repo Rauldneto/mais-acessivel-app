@@ -2510,6 +2510,9 @@ async function propostaComercial(env, numero) {
       desconto: Number(pr.desconto || 0), outrasDespesas: Number(pr.outrasDespesas || 0), totalOutrosItens: Number(pr.totalOutrosItens || 0),
       dataProximoContato: (pr.dataProximoContato && !/^0000/.test(pr.dataProximoContato)) ? pr.dataProximoContato : '',
       freteModalidade: tr.freteModalidade, volumes: Number(tr.quantidadeVolumes || 0), pesoBruto: Number(tr.pesoBruto || 0),
+      // endereço de entrega da própria proposta, se o Bling mandar (etiqueta do transporte)
+      entrega: (tr.etiqueta && (tr.etiqueta.endereco || tr.etiqueta.cep)) ? { nome: tr.etiqueta.nome || '', endereco: tr.etiqueta.endereco || '', numero: tr.etiqueta.numero || '', complemento: tr.etiqueta.complemento || '',
+        bairro: tr.etiqueta.bairro || '', cep: tr.etiqueta.cep || '', cidade: tr.etiqueta.municipio || '', uf: tr.etiqueta.uf || '' } : null,
     },
   };
 }
