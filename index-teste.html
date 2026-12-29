@@ -15933,6 +15933,9 @@ var TF_EMPRESA={ // dados do cabeçalho (modelo "Orçamento 11 - RTG")
   endereco:'Rua FL 42, nº 00, Qd. 12, Lt. 03, Sala 01',cidade:'Residencial das Acácias - CEP 74595-286 - Goiânia - GO',
   fone:'(62) 3517-3971',email:'contato@tendfer.com.br',logo:'img/logo-tendfer.png'
 };
+// "frete por conta" — códigos do Bling (transporte.freteModalidade)
+var TF_MOD_FRETE={0:'0 - Contratação do frete por conta do remetente (CIF)',1:'1 - Contratação do frete por conta do destinatário (FOB)',
+  2:'2 - Contratação do frete por conta de terceiros',3:'3 - Transporte próprio por conta do remetente',4:'4 - Transporte próprio por conta do destinatário',9:'9 - Sem ocorrência de transporte'};
 var TF={num:'',carr:false,erro:'',p:null,hist:null};
 function tfEsc(v){return String(v==null?'':v).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function tfMoeda(v){return 'R$ '+(Number(v)||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -15957,6 +15960,7 @@ function tfDocumento(p){
   var cp=function(l,v,cls){return '<span class="tf-c'+(cls?' '+cls:'')+'"><i>'+l+':</i> <b>'+tfEsc(v)+'</b></span>';};
   var endH=function(x){return '<div class="tf-lin">'+cp('Endereço',[x.endereco,x.complemento].filter(Boolean).join(' - ')||'—','w2')+cp('Número',x.numero||'—')+'</div>'+
     '<div class="tf-lin">'+cp('Bairro',x.bairro||'—')+cp('CEP',tfCep(x.cep)||'—')+cp('Cidade',x.cidade||'—')+cp('Estado',x.uf||'—')+'</div>';};
+  var temTr=!!(p.transportador||frete||p.volumes||p.pesoBruto||(p.freteModalidade!=null&&p.freteModalidade!==''&&TF_MOD_FRETE[p.freteModalidade]));
   var agora=new Date();
   return '<div class="tf-doc">'+
    '<div class="tf-top"><img class="tf-logo" src="'+tfEsc(E.logo)+'" alt="TENDFER">'+
@@ -15978,6 +15982,10 @@ function tfDocumento(p){
    bloco('VALOR TOTAL DE ORÇAMENTO')+
    '<table class="tf-tot"><tr><th>Total dos Itens</th><th>Desconto</th><th>Frete</th><th>Outros</th><th class="n">Valor Total</th></tr>'+
      '<tr><td>'+tfMoeda(totItens)+'</td><td>'+tfMoeda(descGeral)+'</td><td>'+tfMoeda(frete)+'</td><td>'+tfMoeda(outros)+'</td><td class="n"><span class="tf-vt">'+tfMoeda(total)+'</span></td></tr></table>'+
+   (temTr?bloco('TRANSPORTADOR / VOLUMES')+
+     '<div class="tf-lin">'+cp('Transportador',p.transportador||'—','w3')+'</div>'+
+     '<div class="tf-lin">'+cp('Frete por conta',TF_MOD_FRETE[p.freteModalidade]||'—','w3')+'</div>'+
+     '<div class="tf-lin">'+cp('Quantidade de volumes',p.volumes?tfNum(p.volumes,0):'—')+cp('Peso bruto',p.pesoBruto?tfNum(p.pesoBruto,3)+' kg':'—')+cp('Valor do frete',tfMoeda(frete))+'</div>':'')+
    bloco('FORMA / CONDIÇÕES DE PAGAMENTO')+
    '<table class="tf-tab tf-pag"><thead><tr><th>Descrição</th><th>Vencimento</th><th>Valor</th><th>Observação</th></tr></thead><tbody>'+
      (par.length?par.map(function(x,k){return '<tr><td>'+tfEsc((x.forma||'Pagamento')+' ['+(k+1)+' / '+par.length+']')+'</td><td>'+tfData(x.vencimento)+'</td><td style="white-space:nowrap">'+tfMoeda(x.valor)+'</td><td>'+tfEsc(x.observacoes)+'</td></tr>';}).join(''):'<tr><td colspan="4">—</td></tr>')+
